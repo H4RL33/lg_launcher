@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 2,
-  "revision": "d2dd7363e1a1e6c5e7a6a42521db3b4adcc1416c",
+  "version": 3,
+  "revision": "12eac11883aa4a1d5952e7c2eabfcd287126cfe4",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -647,7 +647,7 @@
     {"title":"The Talos Principle: Reawakened","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3, XeSS","note":""},
     {"title":"The Thaumaturge","steamId":0,"status":"Notes","page":"The-Thaumaturge","inputs":"DLSS, FSR3, XeSS","note":"FSR3 inputs require FSR3 UE Tweaks to stop crashing. Requires Non-Linear sRGB Input to fix flickering screen during dialogue with FSR4."},
     {"title":"The Unworthy Demo","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4","note":"Game locks upscaler preset to DLAA, use Upscale Ratio Override to select your own preset. FSR FG output doesn't work."},
-    {"title":"The Witcher 3: Wild Hunt","steamId":0,"status":"Reported","page":"The-Witcher-3-Wild-Hunt","inputs":"DLSS, XeSS","note":""},
+    {"title":"The Witcher 3: Wild Hunt - Remastered","steamId":0,"status":"Reported","page":"The-Witcher-3-Wild-Hunt-‐-Remastered","inputs":"DLSS, XeSS","note":""},
     {"title":"Thief's Shelter","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Unity DX11 game"},
     {"title":"Thymesia","steamId":0,"status":"Reported","page":"Thymesia","inputs":"FSR2","note":""},
     {"title":"Time Breaker","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
