@@ -99,6 +99,8 @@ Edit game shows total playtime as whole hours and minutes. An unchanged duration
 
 The Tags field saves a manual override or uses Steam tags scoped to the App ID shown in the form. The Scale picker saves an optional library classification.
 
+The Steam App ID field accepts a numeric ID or a title query in Add game, Edit game, and tracked-transfer registration. Typing a title starts a debounced search. Press Enter to search immediately or use **Search Steam** to search the game title when no title query is entered. Selecting a result fills the ID. Editing the query or closing the dialog cancels the prior lookup. Steam genres and tags use the selected or manually entered numeric ID.
+
 **Manage metadata** opens from the game context menu and the left side of the **Edit game** footer. Opening it from Edit game preserves the parent form and returns focus there when the child dialog closes. [Game media](steam.md)
 
 Confirmation dialogs can use the shared red button treatment for the submit action. The cached mod download confirmation uses that treatment.

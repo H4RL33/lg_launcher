@@ -22,6 +22,8 @@ Optional game properties store the added date, manual tags, scale, and Steam rel
 
 `Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
 
+`Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
+
 Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
@@ -39,6 +41,8 @@ Measures the volume containing the profile directory, including Windows volume m
 - **Purpose** — Centralises unauthenticated Steam title matching, genre and tag lookup, and downloads/cache management for game icons, headers, portraits, backdrops, and logos. It validates and de-duplicates metadata and image URLs and bounds concurrent requests. Individual feature views can render from cache and offer an explicit refresh.
 - **Depends on** — `HttpClient`, `System.Text.Json`, filesystem APIs, Steam Store, Community, and asset endpoints, and the Desktop artwork decode validator.
 - **Used by** — Desktop’s search/matching, game editor, artwork, logos, tags, genres, and refresh partials. `tests/CoreTests.cs` checks local parser fixtures, matching, asset selection, and transactional artwork refresh with injected responses.
+
+Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match.
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 

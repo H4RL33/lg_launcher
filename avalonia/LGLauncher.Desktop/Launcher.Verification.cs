@@ -734,12 +734,23 @@ internal sealed partial class Launcher
             Require(recentCards.Select(card => card.Title).SequenceEqual(extraGames.Take(8).Append(game).Select(entry => entry.Title)),
                 "Recently played was capped, out of order, or included a game outside the window.");
             await WaitFor(() => recentCards[0].Logo is Bitmap && recentCards[0].Artwork is Bitmap, "Recent card media did not load.");
+            var artworkView = recentCards[0].GetVisualDescendants().OfType<Image>()
+                .Single(image => image.Source == recentCards[0].Artwork);
+            Require(artworkView.GetVisualParent() is Panel artworkLayers &&
+                !artworkLayers.Children.OfType<Border>().Any(border => border.Background is LinearGradientBrush),
+                "The Recently played artwork still had a horizontal gradient over it.");
             var logoView = recentCards[0].GetVisualDescendants().OfType<Image>().Single(image => image.Name == "LandscapeLogo");
+            Point? LogoCenter() => logoView.TranslatePoint(new Point(logoView.Bounds.Width / 2, logoView.Bounds.Height / 2), recentCards[0]);
             Require(recentCards[0].Logo is Bitmap logoBitmap && logoBitmap.PixelSize.Width <= RecentlyPlayedLogoWidth &&
-                logoBitmap.PixelSize.Height <= RecentlyPlayedLogoHeight && logoView.Bounds.Left < recentCards[0].Bounds.Width / 2 &&
-                Math.Abs(logoView.Bounds.Center.Y - recentCards[0].Bounds.Height / 2) <= 1 &&
+                logoBitmap.PixelSize.Height <= RecentlyPlayedLogoHeight && LogoCenter() is { } center &&
+                center.X < recentCards[0].Bounds.Width / 2 && Math.Abs(center.Y - recentCards[0].Bounds.Height / 2) <= 1 &&
                 !recentCards[0].GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle").IsVisible,
-                "The bounded game logo was not positioned at the centre-left or left the title visible beside it.");
+                $"The bounded game logo did not sit at the centre-left or hide the title. Logo centre {LogoCenter()}, card {recentCards[0].Bounds.Size}.");
+            recentCards[0].LogoVerticalPosition = 25;
+            UpdateLayout();
+            Require(LogoCenter() is { } raised && raised.Y - logoView.Bounds.Height / 2 >= 0 &&
+                raised.Y < recentCards[0].Bounds.Height / 2 - 4,
+                "Adjusting a Recently played logo did not raise it within the artwork.");
             foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
                 (Width, Height) = size;
