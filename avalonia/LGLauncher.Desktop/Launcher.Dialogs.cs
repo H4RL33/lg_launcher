@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -256,7 +257,8 @@ internal sealed partial class Launcher
     private async void EditGame(Game game, bool adding) => await ShowGameEditor(game, adding,
         (id, token) => _steam.GetGenres(id, token));
 
-    private async Task ShowGameEditor(Game game, bool adding, Func<int, CancellationToken, Task<List<string>?>> getSteamGenres)
+    private async Task ShowGameEditor(Game game, bool adding, Func<int, CancellationToken, Task<List<string>?>> getSteamGenres,
+        Func<string, CancellationToken, Task<List<SteamMatch>>>? searchSteam = null)
     {
         var metadata = adding ? null : ActionButton("Manage metadata", () => _ = ShowGameMetadata(game), "quiet");
         if (metadata != null) metadata.HorizontalAlignment = HorizontalAlignment.Left;
@@ -336,39 +338,7 @@ internal sealed partial class Launcher
             body.Children.Add(playtimeError);
         }
         var app = ModalTextField(game.SteamId > 0 ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null, "Steam App ID");
-        app.MaxLength = 10;
-        var search = new Button { Content = "Search Steam", Classes = { "lg" }, IsEnabled = _playing.Count == 0 };
-        Field(body, "Steam App ID (optional)", Beside(app, search));
-        var matches = new ListBox { DisplayMemberBinding = new Binding(nameof(SteamMatch.Label)), MaxHeight = 120, IsVisible = false, Classes = { "lg" } };
-        AutomationProperties.SetName(matches, "Steam search results");
-        body.Children.Add(matches);
-        var lookup = Label("", muted: true);
-        lookup.IsVisible = false;
-        body.Children.Add(lookup);
-        search.Click += async (_, _) =>
-        {
-            lookup.IsVisible = true;
-            var query = title.Text?.Trim() ?? "";
-            if (query.Length == 0) { lookup.Text = "Enter a game title to search Steam."; return; }
-            search.IsEnabled = false;
-            matches.IsVisible = false;
-            lookup.Text = "Searching Steam…";
-            try
-            {
-                var found = await _steam.Search(query, token);
-                if (token.IsCancellationRequested) return;
-                matches.ItemsSource = found;
-                matches.IsVisible = found.Count > 0;
-                lookup.Text = found.Count > 0 ? "Select a match to fill in its App ID." : "No Steam matches found.";
-            }
-            catch (HttpRequestException) { if (!token.IsCancellationRequested) lookup.Text = "Steam is unavailable. You can enter an App ID manually."; }
-            catch (OperationCanceledException) { if (!token.IsCancellationRequested) lookup.Text = "Steam search timed out."; }
-            finally { if (!token.IsCancellationRequested) search.IsEnabled = true; }
-        };
-        matches.SelectionChanged += (_, _) =>
-        {
-            if (matches.SelectedItem is SteamMatch match) app.Text = match.Id.ToString(CultureInfo.InvariantCulture);
-        };
+        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token);
         var savedGenreText = String.Join(", ", game.GenreNames);
         var genreField = ModalTextField(savedGenreText, "Genres");
         genreField.PlaceholderText = "Genres, separated by commas";
@@ -477,7 +447,7 @@ internal sealed partial class Launcher
             var id = 0;
             var typedId = app.Text?.Trim() ?? "";
             if (typedId.Length > 0 && !TrySteamAppId(typedId, out id))
-            { error.Text = "Steam App ID must be a positive number."; return; }
+            { error.Text = "Select a Steam search result or enter a positive App ID."; return; }
             var genres = ParseGenreInput(genreField.Text);
             var usingFetchedGenres = fetchedGenres != null && genreField.Text == fetchedGenreText;
             var editedGenres = !usingFetchedGenres && genreField.Text != originalGenres;
@@ -628,6 +598,79 @@ internal sealed partial class Launcher
             {
                 if (!token.IsCancellationRequested) steamGenres.IsEnabled = steamTags.IsEnabled = submit.IsEnabled = true;
             }
+        }
+    }
+
+    private void WireSteamAppSearch(StackPanel body, TextBox app, TextBox title,
+        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime)
+    {
+        app.MaxLength = 150;
+        app.PlaceholderText = "App ID or game title";
+        AutomationProperties.SetHelpText(app, "Enter an App ID or search by game title.");
+        var search = new Button { Content = "Search Steam", Classes = { "lg" }, IsEnabled = _playing.Count == 0 };
+        Field(body, "Steam App ID (optional)", Beside(app, search));
+        var matches = new ListBox
+        {
+            DisplayMemberBinding = new Binding(nameof(SteamMatch.Label)), MaxHeight = 120,
+            IsVisible = false, Classes = { "lg" }
+        };
+        AutomationProperties.SetName(matches, "Steam search results");
+        body.Children.Add(matches);
+        var status = Label("", muted: true);
+        status.IsVisible = false;
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        body.Children.Add(status);
+        CancellationTokenSource? pending = null;
+
+        app.TextChanged += (_, _) => _ = Search(app.Text?.Trim() ?? "", asTyped: true);
+        app.KeyDown += async (_, args) =>
+        {
+            if (args.Key != Key.Enter || AppQuery() is not { } query) return;
+            args.Handled = true;
+            await Search(query);
+        };
+        search.Click += async (_, _) => await Search(AppQuery() ?? title.Text?.Trim() ?? "");
+        matches.SelectionChanged += (_, _) =>
+        {
+            if (matches.SelectedItem is not SteamMatch match) return;
+            app.Text = match.Id.ToString(CultureInfo.InvariantCulture);
+            app.Focus();
+        };
+
+        string? AppQuery() => app.Text is { } value && value.Any(Char.IsLetter) ? value.Trim() : null;
+
+        async Task Search(string query, bool asTyped = false)
+        {
+            pending?.Cancel();
+            matches.IsVisible = false;
+            matches.ItemsSource = null;
+            status.IsVisible = false;
+            if (lifetime.IsCancellationRequested || asTyped && (!query.Any(Char.IsLetter) || query.Length < 2)) return;
+
+            status.IsVisible = true;
+            if (_playing.Count > 0) { status.Text = "Steam search is paused during gameplay."; return; }
+            if (query.Length < 2) { status.Text = "Enter at least two characters to search Steam."; return; }
+
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            pending = request;
+            status.Text = "Searching Steam…";
+            try
+            {
+                if (asTyped) await Task.Delay(350, request.Token);
+                var found = await find(query, request.Token);
+                if (request.IsCancellationRequested) return;
+                matches.ItemsSource = found;
+                matches.IsVisible = found.Count > 0;
+                status.Text = found.Count > 0 ? "Select a match to fill in its App ID." : "No Steam matches found.";
+                if (matches.IsVisible && app.IsFocused)
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (app.IsFocused && matches.IsEffectivelyVisible) matches.BringIntoView();
+                    }, DispatcherPriority.Loaded);
+            }
+            catch (HttpRequestException) { if (!request.IsCancellationRequested) status.Text = "Steam is unavailable. You can enter an App ID manually."; }
+            catch (OperationCanceledException) { if (!request.IsCancellationRequested) status.Text = "Steam search timed out."; }
+            finally { if (ReferenceEquals(pending, request)) pending = null; }
         }
     }
 

@@ -52,6 +52,8 @@ Builds the Manage metadata dialog. It uses the internal file picker for local ba
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
 
+**Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
+
 The game title sits at the right of the dialog heading and shows the full name on hover. Image recommendations are centred vertically beside their field labels when there is room on the same line.
 
 - **Depends on** — `MediaFileField`, the modal and storage helpers, `LibraryStore`, the bitmap decoder, `ThemeAudioImport`, and `ThemeMusicPlayer` for audio validation.

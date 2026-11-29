@@ -23,7 +23,7 @@ internal sealed partial class Launcher
         <rss version="2.0"><channel><title>Developer news</title>
         <item><title>New build available</title><link>https://example.org/articles/build</link>
         <pubDate>Thu, 19 Nov 2026 12:00:00 GMT</pubDate>
-        <description><![CDATA[<p>Release notes &amp; <strong>highlights</strong>.</p>
+        <description><![CDATA[<p>Release notes &amp; <strong>highlights</strong> for Before <em>Zoom</em>.</p>
         <script>hidden text</script><p><em>Second paragraph.</em></p>
         <p>Downloads are available as a <a href="magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"><b>fixture</b> magnet</a>
         or a <a href="../files/fixture.torrent">torrent descriptor</a>.</p>
@@ -219,6 +219,8 @@ internal sealed partial class Launcher
         var firstArticleCard = shelf.GetVisualDescendants().OfType<Button>().First(button =>
             Avalonia.Automation.AutomationProperties.GetName(button) == "New build available");
         var cardText = firstArticleCard.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        Require(cardText.Any(label => label.Text == "Mentions Before Zoom"),
+            "A Home RSS card did not identify a library title mentioned in the article body.");
         Require(cardText.Single(label => label.Classes.Contains("lg-muted")).FontWeight == FontWeight.Normal &&
             cardText.Single(label => label.Text == "New build available").FontWeight == FontWeight.SemiBold,
             "The RSS card caption inherited the heavier action weight, or its title lost emphasis.");
@@ -230,6 +232,8 @@ internal sealed partial class Launcher
         var articleButton = PageBody.Children.OfType<Button>().First();
         Require(Avalonia.Automation.AutomationProperties.GetName(articleButton) == "New build available",
             "The RSS view did not show articles newest first.");
+        Require(articleButton.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Mentions Before Zoom"),
+            "The RSS list did not identify a library title mentioned in the article body.");
         articleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         UpdateLayout();
         var articleText = PageBody.GetVisualDescendants().OfType<SelectableTextBlock>()

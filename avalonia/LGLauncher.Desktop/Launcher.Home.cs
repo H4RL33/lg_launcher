@@ -73,6 +73,7 @@ internal sealed partial class Launcher
             var card = new LandscapeGameCard
             {
                 Title = game.Title,
+                LogoVerticalPosition = game.EffectiveRecentLogoPosition,
                 Command = new LauncherCommand(() => SelectGame(game)),
                 ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
             };
