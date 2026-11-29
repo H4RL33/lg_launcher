@@ -20,7 +20,7 @@ internal sealed partial class Launcher : Window
     private enum Page
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
-        LibrarySettings, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game
+        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game, Notifications
     }
 
     private readonly LibraryStore _store;
@@ -65,7 +65,10 @@ internal sealed partial class Launcher : Window
         _store = store;
         _library = library;
         _steam = new SteamCatalog(store.ArtworkDirectory, CanDecodeSteamArtwork);
+        _artworkOptimizer = new ArtworkOptimizer(store.ArtworkDirectory, _steam.ArtworkPublishLock);
+        _steam.ArtworkPublished += OnFetchedArtwork;
         _rssReader = new RssReader(Program.DataDirectory);
+        _notifications = new LauncherNotifications(Path.Combine(Program.DataDirectory, "notifications.json"));
         _rssTimer.Tick += (_, _) =>
         {
             if (!_rssRefreshing) RequestRssRefresh();
@@ -117,6 +120,7 @@ internal sealed partial class Launcher : Window
         };
         Click(RssNav, () => Navigate(Page.Rss));
         Click(OpenReviews, () => Navigate(Page.Discoveries));
+        InitializeNotifications();
         Click(SettingsNav, () => Navigate(Page.Settings));
         Click(GameModsButton, () => { if (_game is { } game) _ = ShowGameMods(game); });
         Click(RequestModButton, () => OpenModNotes(ModRequestPage));
@@ -185,6 +189,7 @@ internal sealed partial class Launcher : Window
             TryAutomaticUpdate();
             AnimateView(MainShell, fadeOnly: true);
             QueueSteamMetadata();
+            UpdateArtworkOptimization();
             RestartRssTimer();
             RequestRssRefresh();
         };
@@ -201,6 +206,7 @@ internal sealed partial class Launcher : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            UpdateArtworkOptimization();
             if (!_saveFailed) FlushPendingSteamGenres();
             DisposeWebTransfers();
             DisposeWebBrowser();
@@ -216,6 +222,7 @@ internal sealed partial class Launcher : Window
             _watcher?.Dispose();
             CancelMotion();
             _tray?.Dispose();
+            _windowsNotifications?.Dispose();
             _sessions.Dispose();
             StopThemeMusic();
             DisposeGameLogos();
@@ -267,7 +274,7 @@ internal sealed partial class Launcher : Window
         WebWorkspaceHost.IsVisible = webPage;
         UpdateWebBrowserVisibility();
         var settingsPage = _page is Page.Settings or Page.Appearance or Page.Widgets or Page.Behaviour or Page.RssSettings or
-            Page.LibrarySettings or Page.BrowserSettings or Page.TransferSettings or Page.FileViewerSettings or Page.Mods or Page.About;
+            Page.Storage or Page.LibrarySettings or Page.BrowserSettings or Page.TransferSettings or Page.FileViewerSettings or Page.Mods or Page.About;
         RssNav.Classes.Set("selected", _page is Page.Rss or Page.RssArticle);
         SettingsNav.Classes.Set("selected", settingsPage);
         SearchSurface.IsVisible = !webPage && !settingsPage && !_editingArtwork && _page != Page.RssArticle;
@@ -303,6 +310,7 @@ internal sealed partial class Launcher : Window
             Page.BrowserSettings => "Browser",
             Page.TransferSettings => "Transfer Manager",
             Page.FileViewerSettings => "File Viewer",
+            Page.Storage => "Storage",
             Page.LibrarySettings => "Library settings",
             Page.Mods => "Mods",
             Page.About => "About",
@@ -313,7 +321,7 @@ internal sealed partial class Launcher : Window
             if (returningToMods) RefreshModsSettings();
             return;
         }
-        PageTitle.Classes.Set("full-width", settingsPage || _page == Page.RssArticle);
+        PageTitle.Classes.Set("full-width", settingsPage || _page is Page.RssArticle or Page.Notifications);
         _cardGrid = null;
         SmoothScroll.Cancel(ContentScroll);
         PageBody.Children.Clear();
@@ -324,11 +332,13 @@ internal sealed partial class Launcher : Window
             case Page.Discoveries: RenderDiscoveries(); break;
             case Page.Rss: RenderRss(); break;
             case Page.RssArticle: RenderRssArticle(); break;
+            case Page.Notifications: RenderNotifications(); break;
             case Page.Settings:
                 PageTitle.Text = "Settings";
                 PageBody.Children.Add(SettingsRow("Appearance", "LG.Icon.Palette", Page.Appearance));
                 PageBody.Children.Add(SettingsRow("App Behaviour", "LG.Icon.Controls", Page.Behaviour));
                 PageBody.Children.Add(SettingsRow("Library", "LG.Icon.Library", Page.LibrarySettings));
+                PageBody.Children.Add(SettingsRow("Storage", "LG.Icon.FolderOpen", Page.Storage));
                 PageBody.Children.Add(SettingsRow("RSS", "LG.Icon.Rss", Page.RssSettings));
                 var browserIcon = Symbol("LG.Icon.ExternalLink", 19);
                 browserIcon.Data = LucideIconCatalog.Find("globe")?.Geometry ?? browserIcon.Data;
@@ -357,6 +367,11 @@ internal sealed partial class Launcher : Window
                 PageTitle.Text = "RSS settings";
                 PageBody.Children.Add(SettingsBack());
                 PageBody.Children.Add(BuildRssSettings());
+                break;
+            case Page.Storage:
+                PageTitle.Text = "Storage";
+                PageBody.Children.Add(SettingsBack());
+                PageBody.Children.Add(BuildStorage());
                 break;
             case Page.LibrarySettings:
                 PageTitle.Text = "Library settings";
@@ -725,7 +740,9 @@ internal sealed partial class Launcher : Window
             var found = await Task.Run(() => Discovery.Scan(folder, work.Token, IsWebDownloadIncomplete), work.Token);
             if (_scan != work || _closed) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
+            var previous = _discoveries;
             _discoveries = found.Where(item => !excluded.Contains(item.Path)).ToList();
+            RecordNewDiscoveries(previous);
             RefreshDiscoveriesAfterScan();
             if (StatusText.Text == "Scanning library folder…") Status("");
         }
@@ -775,6 +792,7 @@ internal sealed partial class Launcher : Window
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
             ApplyGameplayTransferPreference();
+            UpdateArtworkOptimization();
             game.LastPlayedUtc = DateTime.UtcNow;
             if (Save()) Status("Launched " + game.Title + ".");
             if (_scan != null) { _rescan = true; _scan.Cancel(); _scan = null; }
@@ -808,6 +826,7 @@ internal sealed partial class Launcher : Window
             if (_rescan) { _rescan = false; Scan(); }
             foreach (var pending in _pendingMatches.ToArray()) TryMatch(pending);
             QueueSteamMetadata();
+            UpdateArtworkOptimization();
             if (_rssRefreshPending) RequestRssRefresh();
         }
         Render();

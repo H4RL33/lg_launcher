@@ -54,6 +54,8 @@ internal static class CoreTests
             return bytes.SequenceEqual(replacement);
         }, client);
 
+        var published = new List<string>();
+        steam.ArtworkPublished += published.Add;
         var rejected = steam.GetPortrait(620, CancellationToken.None, refresh: true).GetAwaiter().GetResult();
         Check(rejected == null && File.ReadAllBytes(portrait).SequenceEqual(original),
             "An undecodable Steam image does not replace an existing portrait");
@@ -73,7 +75,7 @@ internal static class CoreTests
 
         cancelValidation = false;
         var refreshed = steam.GetPortrait(620, CancellationToken.None, refresh: true).GetAwaiter().GetResult();
-        Check(refreshed == portrait && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
+        Check(refreshed == portrait && published.SequenceEqual(new[] { portrait }) && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
             !Directory.EnumerateFiles(artwork, "*.tmp", SearchOption.AllDirectories).Any(),
             "A readable Steam image replaces the existing portrait and removes staged files");
 
@@ -151,6 +153,7 @@ internal static class CoreTests
         Directory.CreateDirectory(root);
         try
         {
+            VerifyNotifications(root);
             VerifyGamePlaytime();
             VerifyRecentlyPlayed(root);
             var folder = Directory.CreateDirectory(Path.Combine(root, "Star Voyage"));
@@ -215,6 +218,18 @@ internal static class CoreTests
             Check(SteamCatalog.ScreenshotUrls(2380050, screenshots).Single() == cdn + "ss_example.jpg",
                 "The screenshot fallback uses full-size game artwork from Steam");
             VerifySteamArtworkRefresh(root);
+            var profileRoot = Directory.CreateDirectory(Path.Combine(root, "storage")).FullName;
+            var imported = Directory.CreateDirectory(Path.Combine(profileRoot, "artwork", "custom")).FullName;
+            File.WriteAllBytes(Path.Combine(imported, "sample.img"), new byte[41]);
+            Directory.CreateDirectory(Path.Combine(profileRoot, "music"));
+            File.WriteAllBytes(Path.Combine(profileRoot, "music", "sample.wav"), new byte[9]);
+            File.WriteAllBytes(Path.Combine(profileRoot, "library.json"), new byte[20]);
+            var actualVolume = ProfileStorage.Measure(profileRoot);
+            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
+                "Storage reads the volume containing the fixture profile");
+            var usage = ProfileStorage.Measure(profileRoot, 1000, 300);
+            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Other == 630 && usage.Free == 300,
+                "Volume categories count nested game media once and include other used and free space");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
@@ -395,5 +410,27 @@ internal static class CoreTests
             }
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void VerifyNotifications(string root)
+    {
+        var path = Path.Combine(root, "notification-fixture.json");
+        var history = new LauncherNotifications(path);
+        var item = new LauncherNotification(LauncherNotificationKind.Transfer, "transfer-1", "Download complete", "Test archive");
+        Check(history.Add([item, item]).Count == 1 && history.Items.Count == 1, "Notification history deduplicates an event");
+        history = new LauncherNotifications(path);
+        Check(history.Add([item]).Count == 0 && history.Items.Count == 1 && !history.Items[0].Read,
+            "Notification deduplication and unread state persist across restart");
+        history.MarkRead("transfer-1");
+        Check(new LauncherNotifications(path).Items.Single().Read, "Reading a notification persists its read state");
+        var feed = Guid.NewGuid();
+        history.Add([], feed, ["baseline"]);
+        Check(new LauncherNotifications(path).ObservedRss(feed)?.SequenceEqual(["baseline"]) == true,
+            "The RSS notification cursor persists independently of the cached feed");
+        var titles = LauncherNotifications.MatchGameTitles(
+            "We can control the ship. STAR—VOYAGE and Portal 2 were updated. Portal 20 and HADES also shipped.",
+            ["Control", "Star Voyage", "Portal 2", "Portal 20", "Portal 3", "Hades"]);
+        Check(titles.SequenceEqual(["Star Voyage", "Portal 2", "Portal 20", "Hades"]),
+            "RSS title matching handles punctuation, case, word boundaries, and multiple games");
     }
 }

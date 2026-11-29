@@ -4,11 +4,19 @@
 
 The launcher executable includes isolated verification entry points so checks can exercise real Avalonia controls and the Windows update handoff against disposable data. The PowerShell scripts create or copy the fixtures, run the executable, and inspect the results. Keep added checks independent of live Steam or RSS servers and of the user's real profile.
 
+## `avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs`
+
+The desktop migration fixture opens Storage on an older profile, enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, shrinks a fetched shelf backdrop to the renderer's dimensions and captures the page at 730, 1230 and 1600 DIPs.
+
+[Storage fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.cs`
 
 Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
+
+The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
 
 Update fixtures check the Stable and Next endpoints, exact package identity, preview revision ordering, same-base stable promotion, and rejection of older, draft, or unrelated releases.
 

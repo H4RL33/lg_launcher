@@ -56,6 +56,12 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 [Desktop settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Settings.cs) · [Steam and artwork](steam.md)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
+
+Builds the Storage destination in Settings. The segmented volume bar uses theme brushes, a readable name and a four-row legend with byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread and refreshes measured savings as the cache changes. The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
+
+[Storage settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.cs) · [Artwork optimization](steam.md#avalonialglauncherdesktopartworkoptimizercs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs`
 
 Builds the Browser, Transfer Manager, and File Viewer pages using the shared preference rows, choice menus, and dialogs. Browser defaults to an empty homepage, no search provider, a visible tab strip, and enabled uBO Lite and pop-up blocking. The homepage and search template are inline fields. The choice menu uses embedded provider favicons. DDG and DDG-NOAI share DuckDuckGo’s favicon. None and Custom keep symbolic icons, and the template enables when Custom is selected. Transfer Manager defaults to IPv4, all addresses, DHT on, and a stop ratio of 1.0. Bind, protocol, and DHT are read when the torrent engine starts. The shared number spinner saves on step, Enter, or focus loss and applies the ratio live. File Viewer shows hidden items and filename extensions by default. Its Quick Access section changes the launcher downloads directory through the folder picker. The profile stores saved settings and retains previous values if saving fails.

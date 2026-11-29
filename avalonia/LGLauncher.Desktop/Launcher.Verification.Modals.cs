@@ -11,6 +11,52 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private async Task VerifyNotificationHistory(string preview)
+    {
+        var originalSize = new Size(Width, Height);
+        var captures = Path.GetDirectoryName(preview)!;
+        var fixture = new[]
+        {
+            new LauncherNotification(LauncherNotificationKind.Transfer, "notification-transfer", "Download complete", "Test archive"),
+            new LauncherNotification(LauncherNotificationKind.Discovery, "notification-discovery", "New game to review", "Star Voyage"),
+            new LauncherNotification(LauncherNotificationKind.Update, "notification-update", "Launcher update available", "v0.1.20"),
+            new LauncherNotification(LauncherNotificationKind.Rss, "notification-rss", "A new update for Star Voyage", "Mentions Star Voyage")
+        };
+        Require(RecordNotifications(fixture) && RecordNotifications(fixture) && NotificationCount.Text == "4",
+            "The notification bell did not show the number of distinct unread events.");
+        OpenNotifications.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(_page == Page.Notifications && PageBody.Children.OfType<Button>().Count() == 5,
+            "The notification bell did not show all four events and the read action.");
+        try
+        {
+            foreach (var width in new[] { 730, 1230, 1600 })
+            {
+                Width = width;
+                Height = 740;
+                UpdateLayout();
+                Require(PageBody.Children.OfType<Button>().All(row => row.Bounds.Width <= PageBody.Bounds.Width + 1),
+                    "A notification row overflowed its page.");
+                Capture(Path.Combine(captures, $"notifications-{width}.png"));
+            }
+        }
+        finally
+        {
+            Width = originalSize.Width;
+            Height = originalSize.Height;
+        }
+        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1")
+        {
+            using var windows = new WindowsNotifications(this);
+            await windows.VerifyShellDelivery(() => OpenNotification(fixture[2]));
+        }
+        else OpenNotification(fixture[2]);
+        Require(_page == Page.About && NotificationCount.Text == "3", "Reading an update notification did not open About.");
+        Navigate(Page.Notifications);
+        MarkNotificationsRead();
+        Require(!NotificationCount.IsVisible && _notifications.Items.All(item => item.Read),
+            "Marking notification history as read did not clear the unread count.");
+    }
+
     private async Task VerifyLauncherModals(Game game, string preview)
     {
         await VerifyAutomaticUpdatePrompt(preview);

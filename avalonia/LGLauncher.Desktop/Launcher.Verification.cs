@@ -62,11 +62,17 @@ internal sealed partial class Launcher
                     .Single(toggle => AutomationProperties.GetName(toggle) == "Hardware rendering").IsChecked == false,
                     "App Behaviour did not restore the saved rendering preference.");
             }
-            if (Program.VerificationMode == "--verify-setup") await VerifySetupUpdates(preview);
+            if (Program.VerificationMode == "--verify-setup")
+            {
+                await VerifySetupUpdates(preview);
+                if (Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1")
+                    await VerifyNotificationHistory(preview);
+            }
             Capture(preview);
             return;
         }
 
+        await VerifyStorage(preview);
         var game = _library.Games.Single(entry => entry.Id == "manual");
         var older = _library.Games.Single(entry => entry.Id == "prezoom");
         var dynamicCollection = _library.Collections.Single(collection => collection.Id == "racing");
@@ -426,11 +432,12 @@ internal sealed partial class Launcher
         Require(!_chromeArtwork.IsVisible && Equals(LibrarySurface.Background, this.FindResource("LG.Sidebar")),
             "Settings retained the game's frosted artwork.");
         Require(PageBody.Children.OfType<Button>().Select(Avalonia.Automation.AutomationProperties.GetName).SequenceEqual(
-            ["Appearance", "App Behaviour", "Library", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
+            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
             "Settings did not show the expected sections.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "settings.png"));
         await VerifyMods(game, preview);
         await VerifyRss(preview);
+        await VerifyNotificationHistory(preview);
         Navigate(Page.Appearance);
         UpdateLayout();
         Require(_viewMotion.Count == 0 && ContentScroll.Opacity == 1, "Navigation moved with animations disabled.");
