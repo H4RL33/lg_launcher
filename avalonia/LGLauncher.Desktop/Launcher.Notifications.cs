@@ -134,29 +134,57 @@ internal sealed partial class Launcher
     private static void MigrateRssNotificationKeys(Guid feed, RssSnapshot? previous,
         (RssArticle Article, string Key)[] entries, HashSet<string> known)
     {
+        if (!entries.Any(entry => entry.Article.PublisherId != null && !known.Contains(entry.Key))) return;
+        var prior = previous?.Articles.Where(article => article.PublisherId == null)
+            .Select(article => (Key: LegacyRssNotificationKey(feed, article), Details: Fingerprint(article)))
+            .Where(entry => known.Contains(entry.Key)).ToHashSet() ?? [];
+        if (prior.Count > 0)
+        {
+            var uniquePrior = prior.GroupBy(entry => entry.Details).Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single());
+            foreach (var sameDetails in entries.GroupBy(entry => Fingerprint(entry.Article)))
+            {
+                if (sameDetails.Count() != 1 || !uniquePrior.TryGetValue(sameDetails.Key, out var old)) continue;
+                var entry = sameDetails.Single();
+                if (entry.Article.PublisherId == null && entry.Key != old.Key) continue;
+                known.Add(entry.Key);
+                prior.Remove(old);
+            }
+        }
+
         var groups = entries.Where(entry => entry.Article.PublisherId != null && !known.Contains(entry.Key))
             .GroupBy(entry => LegacyRssNotificationKey(feed, entry.Article))
             .Where(group => known.Contains(group.Key)).ToArray();
         if (groups.Length == 0) return;
 
-        var prior = previous?.Articles.Where(article => article.PublisherId == null)
-            .ToLookup(article => LegacyRssNotificationKey(feed, article));
+        var priorByLink = prior.ToLookup(entry => entry.Key, entry => entry.Details);
         var current = entries.ToDictionary(entry => entry.Key, entry => entry.Article, StringComparer.Ordinal);
         foreach (var group in groups)
         {
-            var fingerprints = prior?[group.Key].Select(Fingerprint).ToHashSet() ?? [];
-            var previousCount = fingerprints.Count;
-            var hasLinkOnlyEntry = current.TryGetValue(group.Key, out var linkOnlyEntry);
-            var consumedLinkOnlyEntry = linkOnlyEntry != null && fingerprints.Remove(Fingerprint(linkOnlyEntry));
-            foreach (var entry in group)
+            current.TryGetValue(group.Key, out var linkOnlyEntry);
+            if (previous == null)
             {
-                if (fingerprints.Remove(Fingerprint(entry.Article))) known.Add(entry.Key);
+                // With only a legacy cursor, its URL can account for at most one observed entry.
+                if (linkOnlyEntry == null) known.Add(group.Last().Key);
+                continue;
             }
 
-            // Each legacy entry can account for one ID. Older entries are the fallback when the feed edited old text.
-            var unmatched = fingerprints.Count - (hasLinkOnlyEntry && !consumedLinkOnlyEntry ? 1 : 0);
-            if (previousCount == 0 && !hasLinkOnlyEntry) unmatched = 1;
-            known.UnionWith(group.Reverse().Where(entry => !known.Contains(entry.Key)).Take(unmatched).Select(entry => entry.Key));
+            var fingerprints = priorByLink[group.Key].ToHashSet();
+            if (linkOnlyEntry != null) fingerprints.Remove(Fingerprint(linkOnlyEntry));
+            foreach (var sameDetails in group.GroupBy(entry => Fingerprint(entry.Article)))
+            {
+                if (sameDetails.Count() == 1 && fingerprints.Remove(sameDetails.Key)) known.Add(sameDetails.Single().Key);
+            }
+
+            // A stable URL and an unambiguous dated headline can recognize an edited article body.
+            var dated = fingerprints.Where(entry => entry.Published.HasValue)
+                .GroupBy(entry => (entry.Title, entry.Published)).Where(matches => matches.Count() == 1)
+                .Select(matches => matches.Key).ToHashSet();
+            foreach (var sameHeadline in group.Where(entry => !known.Contains(entry.Key))
+                .GroupBy(entry => (entry.Article.Title, entry.Article.Published)))
+            {
+                if (sameHeadline.Count() == 1 && dated.Contains(sameHeadline.Key)) known.Add(sameHeadline.Single().Key);
+            }
         }
 
         static (string Title, DateTimeOffset? Published, string Text) Fingerprint(RssArticle article) =>

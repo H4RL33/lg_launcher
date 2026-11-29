@@ -507,7 +507,30 @@ internal sealed partial class Launcher
                 "Migrating a legacy cursor repeated an existing article or skipped a distinct new item with the same link.");
             var (repeated, _) = BuildRssObservation(feed.Id, snapshot, snapshot, observed);
             Require(repeated.Length == 0, "Rechecking the migrated feed repeated a notification.");
+
+            var moved = snapshot.Articles[1] with { Link = "https://new.example.org/news" };
+            var (afterMove, _) = BuildRssObservation(feed.Id, previous,
+                snapshot with { Articles = [snapshot.Articles[0], moved] }, recorded);
+            Require(afterMove.SingleOrDefault().Article?.Title == "Second item",
+                "Migrating a changed permalink replayed the existing entry or suppressed the new entry at the old URL.");
+
+            var (afterReplacement, _) = BuildRssObservation(feed.Id, previous,
+                snapshot with { Articles = [snapshot.Articles[0]] }, recorded);
+            Require(afterReplacement.SingleOrDefault().Article?.Title == "Second item",
+                "An older entry at the same URL suppressed an unrelated new entry during migration.");
         }
+
+        var (cursorOnly, _) = BuildRssObservation(feed.Id, null, snapshot, [legacyKey]);
+        Require(cursorOnly.SingleOrDefault().Article?.Title == "Second item",
+            "A cursor without a cache reused its URL for more than one publisher ID.");
+
+        var published = new DateTimeOffset(2026, 11, 19, 12, 0, 0, TimeSpan.Zero);
+        var datedPrevious = previous with { Articles = [previous.Articles[0] with { Published = published }] };
+        var edited = snapshot with { Articles = [snapshot.Articles[1] with { Published = published, Text = "Updated body" }] };
+        var (afterEdit, _) = BuildRssObservation(feed.Id, datedPrevious, edited, [legacyKey]);
+        var (withoutObservation, _) = BuildRssObservation(feed.Id, datedPrevious, edited, []);
+        Require(afterEdit.Length == 0 && withoutObservation.Length == 1,
+            "The migration lost a dated article after a body edit or treated an unobserved cache entry as observed.");
 
         RssSubscriptions.Add(feed);
         _rssSnapshots.Add(feed.Id, snapshot);
