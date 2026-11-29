@@ -11,13 +11,14 @@ namespace LGLauncher;
 internal sealed partial class Launcher
 {
     private const string SocialServiceEnvironment = "LG_LAUNCHER_SOCIAL_URL";
+    private const string SocialServiceDefault = "https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/";
     private SocialAccountsClient? _socialAccounts;
     private SocialSession? _socialSession;
 
     private bool SocialToolsAvailable => _socialAccounts != null || ConfiguredSocialService() != null;
 
     private static Uri? ConfiguredSocialService() => Program.VerificationMode == null
-        ? SocialAccountsClient.ParseEndpoint(Environment.GetEnvironmentVariable(SocialServiceEnvironment))
+        ? SocialAccountsClient.ParseEndpoint(Environment.GetEnvironmentVariable(SocialServiceEnvironment) ?? SocialServiceDefault)
         : null;
 
     private async Task ShowSocialTools()

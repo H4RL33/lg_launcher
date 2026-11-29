@@ -1,0 +1,51 @@
+# Hosted Social Tools accounts
+
+[Source map](README.md) · [Desktop accounts](desktop/social.md) · [Account design](../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md)
+
+The Loosey Accounts project hosts the v0.2 enrollment, sign-in, sign-out, and text profile routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default and contacts it when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
+
+## `supabase/functions/social/index.ts`
+
+Starts the Edge Function and supplies its server-only environment variables to the handler. [Edge Function entry point](../../supabase/functions/social/index.ts)
+
+## `supabase/functions/social/handler.ts`
+
+Parses and bounds request bodies, validates profile text and revision headers, generates enrollment credentials and bearer tokens, and submits digests to the database. Supabase delivers the client IP through Cloudflare's `CF-Connecting-IP` header. Admission uses keyed digests of the normalized source and its IPv4 /24 or IPv6 /64 network. Keep the function behind that managed ingress. The database RPC uses the project's injected server credentials. The launcher sends its opaque session bearer with owner requests.
+
+Configure `LOOSEY_UIN_HMAC_KEY` as a random 32-byte value encoded with 64 hex characters in Edge Functions → Secrets. Keep a protected copy separate from Postgres backups. Restore that value alongside the database when recovering the service. A replacement key requires a coordinated credential-version migration because the existing verifier rows cannot recreate the original numbers. [Edge Function environment variables](https://supabase.com/docs/guides/functions/secrets) · [Cloudflare client IP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
+
+[Request handler](../../supabase/functions/social/handler.ts)
+
+## `supabase/functions/social/index_test.ts`
+
+Checks the HTTP boundary with a fixture RPC. Run it from the repository root with `deno test supabase/functions/social/index_test.ts`. [Handler tests](../../supabase/functions/social/index_test.ts)
+
+## `supabase/config.toml`
+
+Supabase JWT verification is disabled for this function. The launcher uses the account service's own opaque tokens. The database derives the owner from a live session for each profile request. Enrollment issuance, activation, and sign-in use database admission limits.
+
+[Function configuration](../../supabase/config.toml)
+
+## `supabase/migrations/20261129235018_loosey_social_accounts.sql`
+
+Creates the private tables for accounts, UIN verifiers and pending offers, session digests, and admission counters. Row-level security is enabled on the tables. Only the Supabase service role can execute the exposed RPC and its helpers. The database serializes enrollment activation, session issuance, and revision-checked profile edits. Offers expire after ten minutes. A session expires after an hour of inactivity or 24 hours after issuance. An account can have up to eight live sessions. Sign out to revoke a session immediately. Rate-limit counters use 15-minute windows, with separate pools for enrollment and sign-in versus authenticated requests.
+
+[Account schema](../../supabase/migrations/20261129235018_loosey_social_accounts.sql)
+
+## `supabase/migrations/20261129235029_schedule_loosey_account_retention.sql`
+
+Enables Supabase Cron and schedules a bounded cleanup of expired offers, sessions, and admission buckets each minute. Rows become unusable as soon as they expire and are removed in batches. Check the `loosey-social-expire-accounts` job in Supabase Cron after deployment. [Supabase Cron setup](https://supabase.com/docs/guides/cron/install)
+
+[Retention schedule](../../supabase/migrations/20261129235029_schedule_loosey_account_retention.sql)
+
+## `supabase/tests/accounts.ts`
+
+Drives the Edge Function against an ephemeral PostgreSQL database using PGlite. It checks public role isolation, enrollment and sign-in, per-account profile ownership, strong revisions, revocation, and the distributed candidate allowance. Run it from the repository root with Deno.
+
+```powershell
+deno test --allow-read --no-lock supabase/tests/accounts.ts
+```
+
+For a hosted smoke test, confirm unauthenticated profile access returns `401`. Use disposable accounts to verify the enrollment, profile, sign-in, and sign-out flow. Confirm stale edits return `412` and a revoked bearer immediately returns `401`. Check Security Advisor and the Cron job after applying migrations. Keep credentials out of tool output and test artifacts.
+
+[Database integration test](../../supabase/tests/accounts.ts)
