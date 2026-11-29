@@ -170,6 +170,7 @@ namespace LGLauncher
     [DataContract]
     internal sealed class LauncherPreferences
     {
+        [DataMember(EmitDefaultValue = false)] public bool OptimizeFetchedArtwork { get; set; }
         [DataMember] public string InterfaceFont { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }

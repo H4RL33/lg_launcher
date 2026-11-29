@@ -717,7 +717,7 @@ internal sealed partial class Launcher
         return limitByWidth ? Bitmap.DecodeToWidth(stream, maximumWidth) : Bitmap.DecodeToHeight(stream, heightLimit);
     }
 
-    private static SKImageInfo ReadArtworkDimensions(SKCodec? codec)
+    internal static SKImageInfo ReadArtworkDimensions(SKCodec? codec)
     {
         if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
             throw new InvalidDataException("The artwork could not be decoded.");

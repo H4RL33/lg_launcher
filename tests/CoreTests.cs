@@ -52,6 +52,8 @@ internal static class CoreTests
             return bytes.SequenceEqual(replacement);
         }, client);
 
+        var published = new List<string>();
+        steam.ArtworkPublished += published.Add;
         var rejected = steam.GetPortrait(620, CancellationToken.None, refresh: true).GetAwaiter().GetResult();
         Check(rejected == null && File.ReadAllBytes(portrait).SequenceEqual(original),
             "An undecodable Steam image does not replace an existing portrait");
@@ -71,7 +73,7 @@ internal static class CoreTests
 
         cancelValidation = false;
         var refreshed = steam.GetPortrait(620, CancellationToken.None, refresh: true).GetAwaiter().GetResult();
-        Check(refreshed == portrait && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
+        Check(refreshed == portrait && published.SequenceEqual(new[] { portrait }) && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
             !Directory.EnumerateFiles(artwork, "*.tmp", SearchOption.AllDirectories).Any(),
             "A readable Steam image replaces the existing portrait and removes staged files");
     }
@@ -153,6 +155,18 @@ internal static class CoreTests
             Check(SteamCatalog.ScreenshotUrls(2380050, screenshots).Single() == cdn + "ss_example.jpg",
                 "The screenshot fallback uses full-size game artwork from Steam");
             VerifySteamArtworkRefresh(root);
+            var profileRoot = Directory.CreateDirectory(Path.Combine(root, "storage")).FullName;
+            var imported = Directory.CreateDirectory(Path.Combine(profileRoot, "artwork", "custom")).FullName;
+            File.WriteAllBytes(Path.Combine(imported, "sample.img"), new byte[41]);
+            Directory.CreateDirectory(Path.Combine(profileRoot, "music"));
+            File.WriteAllBytes(Path.Combine(profileRoot, "music", "sample.wav"), new byte[9]);
+            File.WriteAllBytes(Path.Combine(profileRoot, "library.json"), new byte[20]);
+            var actualVolume = ProfileStorage.Measure(profileRoot);
+            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
+                "Storage reads the volume containing the fixture profile");
+            var usage = ProfileStorage.Measure(profileRoot, 1000, 300);
+            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Other == 630 && usage.Free == 300,
+                "Volume categories count nested game media once and include other used and free space");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
