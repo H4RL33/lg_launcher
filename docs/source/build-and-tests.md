@@ -181,6 +181,12 @@ The selected executable supplies the embedded fixtures. Any failed fixture fails
 
 [Mod harness](../../tests/Verify-AvaloniaMods.ps1)
 
+Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
+
+## `tests/verify_torrent_pause.py`
+
+Run `python -B tests/verify_torrent_pause.py "build/Loosey Launcher.exe"` against a local development build. The Python standard-library fixture serves a private torrent through a loopback tracker and a single throttled seed. It starts the launcher's headless pause check, verifies the entire published 8 MiB payload, and writes its descriptor and output under `.build-work/torrent-pause/`. The fixture takes about 45 seconds to publish the payload. Stopping a resumed published seed can take another minute in MonoTorrent 3.0.2. [Fixture source](../../tests/verify_torrent_pause.py) · [Transfer measurements](desktop/web.md#controlled-transfer-measurements)
+
 ## `scripts/import_optiscaler_catalog.py`
 
 Reads the committed tables from a local checkout of the official OptiScaler wiki and produces versioned advisory JSON. With `--previous`, it preserves the published file when the entries are unchanged and rejects large unexpected losses. To check upstream data locally, clone the wiki into `.build-work/optiscaler-wiki`, then run `python -B scripts/import_optiscaler_catalog.py --wiki-dir .build-work/optiscaler-wiki --output .build-work/optiscaler-v1.json`.

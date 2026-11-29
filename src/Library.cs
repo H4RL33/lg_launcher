@@ -16,6 +16,9 @@ namespace LGLauncher
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title { get; set; }
         [DataMember] public string Path;
+        [DataMember(EmitDefaultValue = false)] public string SetupTransferId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SetupTransferFolder { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SetupTransferOutcome { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;
         [DataMember] public long PlaySeconds;
@@ -233,6 +236,9 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string WebTorrentBindAddress { get; set; }
         [DataMember(EmitDefaultValue = false)] public string WebTorrentProtocol { get; set; }
         [DataMember(EmitDefaultValue = false)] public double? WebTorrentStopRatio { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int WebTorrentDownloadKiB { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int WebTorrentUploadKiB { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool PauseTransfersDuringGameplay { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideWebSingleTab { get; set; }
         [DataMember(EmitDefaultValue = false)] public string WebDownloadsDirectory { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool OpenRssLinksInInternalBrowser { get; set; }
@@ -388,7 +394,7 @@ namespace LGLauncher
             Path = path;
         }
 
-        public static List<Discovery> Scan(string root, CancellationToken token)
+        public static List<Discovery> Scan(string root, CancellationToken token, Func<string, bool> excludePath = null)
         {
             var games = new List<Discovery>();
             root = new DirectoryInfo(root).FullName.TrimEnd(System.IO.Path.DirectorySeparatorChar);
@@ -398,12 +404,14 @@ namespace LGLauncher
             {
                 token.ThrowIfCancellationRequested();
                 var folder = folders.Pop();
+                if (excludePath != null && excludePath(folder.Item1)) continue;
                 try
                 {
                     foreach (var path in Directory.EnumerateFiles(folder.Item1, "*.exe"))
                     {
                         token.ThrowIfCancellationRequested();
                         if (!String.Equals(System.IO.Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (excludePath != null && excludePath(path)) continue;
                         var name = System.IO.Path.GetFileNameWithoutExtension(path);
                         if (Regex.IsMatch(name, @"^(unins|unitycrashhandler|crashreport|crashpad|vc_redist|vcredist|dxsetup|easyanticheat).*|^(setup|install|uninstall|updater|repair)([-_. ].*|\d*)$", RegexOptions.IgnoreCase)) continue;
                         games.Add(new Discovery(folder.Item2 ?? FriendlyName(name), path));

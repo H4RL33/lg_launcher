@@ -86,7 +86,7 @@ internal sealed partial class Launcher
         {
             var snapshot = transfer.Snapshot;
             return new LauncherNotification(LauncherNotificationKind.Transfer,
-                LauncherNotifications.Key(LauncherNotificationKind.Transfer, transfer.NotificationId),
+                LauncherNotifications.Key(LauncherNotificationKind.Transfer, transfer.Id),
                 "Download complete", snapshot.Name, snapshot.OutputPath);
         }))) notified.UnionWith(completed);
         notified.IntersectWith(transfers);
