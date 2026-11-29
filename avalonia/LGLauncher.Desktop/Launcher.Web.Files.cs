@@ -38,7 +38,27 @@ internal sealed partial class Launcher
 
     private sealed record WebFileListing(string? Folder, WebFileEntry[] Entries, string? SelectedFile, string Message, bool Readable = false);
     private sealed record WebFilesView(Grid Surface, Grid Listing, TextBox Path, ListBox Entries, TextBlock Message,
-        TextBlock SelectionMessage, Button Up, Button Open);
+        TextBlock SelectionMessage, Button Up, Button Open, WebFileActions Actions, WebQuickAccessView QuickAccess);
+
+    private sealed class WebFileActions(Func<string?> directory, Func<string> stagingRoot, Func<bool> isActive,
+        Action<string, int> navigate, Action<WebFilesView, string, string?> reload, Func<bool> canGoBack, Action goBack)
+    {
+        public Func<string?> Directory { get; } = directory;
+        public Func<string> StagingRoot { get; } = stagingRoot;
+        public Func<bool> IsActive { get; } = isActive;
+        public Action<string, int> Navigate { get; } = navigate;
+        public Action<WebFilesView, string, string?> Reload { get; } = reload;
+        public Func<bool> CanGoBack { get; } = canGoBack;
+        public Action GoBack { get; } = goBack;
+        public bool Loading { get; set; }
+        public bool Readable { get; set; }
+        public bool OperationPending { get; set; }
+        public Action? OperationChanged { get; init; }
+        public WebFileClipboard? Clipboard { get; set; }
+
+        public string? OperationFolder => !OperationPending && !Loading && Readable && IsActive() ? Directory() : null;
+    }
+
     private sealed class WebFileInProgressException : IOException;
 
     private sealed class WebFileList : ListBox
@@ -60,19 +80,28 @@ internal sealed partial class Launcher
     private int _webFilesHistoryIndex = -1;
     private bool WebFileHistoryAtDownloads => _webFilesHistoryIndex >= 0 && _webFilesHistory[_webFilesHistoryIndex] == null;
 
-    private Control BuildWebFiles() => (_webFilesView ??= CreateWebFilesView()).Surface;
+    private Control BuildWebFiles()
+    {
+        if (_webFilesView is { } existing) return existing.Surface;
+
+        var actions = new WebFileActions(() => _webFilesDirectory, () => WebDownloadDirectory,
+            () => !_closed && _page == Page.Web && _webView == WebView.Files,
+            (location, direction) => SetWebFileLocation(location, direction: direction),
+            (view, folder, selected) => _ = ReadWebFileLocation(view, folder, selected),
+            () => _webFilesHistoryIndex > 0, () => MoveInWebFileHistory(-1));
+        _webFilesView = CreateWebFilesView(actions);
+        return _webFilesView.Surface;
+    }
 
     private void ClearWebFileSelection()
     {
         if (_webFilesView is { } view) view.Entries.SelectedItem = null;
     }
 
-    private WebFilesView CreateWebFilesView(Action<string>? pickFolder = null, Func<string?>? pickerDirectory = null,
-        Action? refreshPicker = null)
+    private WebFilesView CreateWebFilesView(WebFileActions actions, bool picking = false,
+        Action<WebFileEntry>? chooseFile = null, Action? selectionChanged = null)
     {
-        var picking = pickFolder != null;
-        Action<string> navigate = pickFolder ?? (location => SetWebFileLocation(location));
-        var pathDescription = picking ? "Folder path" : "Folder or file path";
+        var pathDescription = picking && chooseFile == null ? "Folder path" : "Folder or file path";
         var path = TextField(null, pathDescription);
         path.Name = "WebFilesPath";
         path.PlaceholderText = pathDescription;
@@ -80,23 +109,22 @@ internal sealed partial class Launcher
 
         var up = WebIconButton("Parent folder", "LG.Icon.ChevronUp", () =>
         {
-            var folder = picking ? pickerDirectory?.Invoke() : _webFilesDirectory;
-            if (folder != null && Path.GetDirectoryName(folder) is { } parent)
+            if (actions.Directory() is { } folder && Path.GetDirectoryName(folder) is { } parent)
             {
-                if (picking) navigate(parent);
-                else SetWebFileLocation(parent, direction: -1);
+                actions.Navigate(parent, -1);
             }
         }, "arrow-up");
         up.Name = "WebFilesUp";
-        var go = WebIconButton("Go to path", "LG.Icon.Chevron", () => navigate(path.Text ?? ""), "arrow-right");
+        var go = WebIconButton("Go to path", "LG.Icon.Chevron", () => actions.Navigate(path.Text ?? "", 1), "arrow-right");
         go.Name = "WebFilesGo";
         path.KeyDown += (_, args) =>
         {
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None) return;
             args.Handled = true;
-            navigate(path.Text ?? "");
+            actions.Navigate(path.Text ?? "", 1);
         };
-        var refresh = WebIconButton("Refresh folder", "LG.Icon.Refresh", refreshPicker ?? RefreshWebFiles);
+        Action? refreshFilesView = null;
+        var refresh = WebIconButton("Refresh folder", "LG.Icon.Refresh", () => refreshFilesView?.Invoke());
         refresh.Name = "WebFilesRefresh";
         var open = WebIconButton("Open file", "LG.Icon.ExternalLink", () =>
         {
@@ -115,7 +143,7 @@ internal sealed partial class Launcher
             Name = "WebFilesEntries",
             Classes = { "lg", "web-file-list" },
             AutoScrollToSelectedItem = true,
-            ItemTemplate = new FuncDataTemplate<WebFileEntry>((entry, _) => entry == null ? null : BuildWebFileRow(entry, columns, picking))
+            ItemTemplate = new FuncDataTemplate<WebFileEntry>((entry, _) => entry == null ? null : BuildWebFileRow(entry, columns, actions, picking))
         };
         var headers = WebTableHeaders("WebFilesHeaders", columns, ["Name", "Type", "Size", "Modified"],
             column => entries.Items.OfType<WebFileEntry>().Select(entry => column switch
@@ -144,11 +172,6 @@ internal sealed partial class Launcher
             columns.SetViewportWidth(scroll.Viewport.Width);
             Canvas.SetLeft(headers, -scroll.Offset.X);
         });
-        entries.ContainerPrepared += (_, args) =>
-        {
-            if (args.Container is not ListBoxItem row) return;
-            row.ContextMenu = !picking && row.Content is WebFileEntry entry ? WebFileRowMenu(row, entry) : null;
-        };
         entries.ContainerClearing += (_, args) =>
         {
             if (args.Container is not ListBoxItem row) return;
@@ -169,17 +192,13 @@ internal sealed partial class Launcher
             Background = Brushes.Transparent,
             Children = { listing }
         };
-        if (!picking)
+        listingViewport.AddHandler(PointerPressedEvent, (_, args) =>
         {
-            listingViewport.ContextMenu = WebFileListingMenu();
-            listingViewport.AddHandler(PointerPressedEvent, (_, args) =>
-            {
-                if (args.Properties.PointerUpdateKind is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed) ||
-                    args.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null ||
-                    source.FindAncestorOfType<ScrollBar>(includeSelf: true) != null) return;
-                entries.SelectedItem = null;
-            }, RoutingStrategies.Tunnel);
-        }
+            if (args.Properties.PointerUpdateKind is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed) ||
+                args.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null ||
+                source.FindAncestorOfType<ScrollBar>(includeSelf: true) != null) return;
+            entries.SelectedItem = null;
+        }, RoutingStrategies.Tunnel);
         Grid.SetRow(listingViewport, 2);
 
         var table = new Grid
@@ -189,10 +208,11 @@ internal sealed partial class Launcher
         };
         Grid.SetColumn(table, 1);
 
+        var shortcuts = BuildWebQuickAccess(actions, picking, out var quickAccess);
         var body = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("112,*"),
-            Children = { BuildWebQuickAccess(pickFolder), table }
+            ColumnDefinitions = new ColumnDefinitions("128,*"),
+            Children = { shortcuts, table }
         };
         Grid.SetRow(body, 1);
         var surface = new Grid
@@ -201,10 +221,29 @@ internal sealed partial class Launcher
             RowDefinitions = new RowDefinitions("Auto,*"),
             Children = { address, body }
         };
-        var filesView = new WebFilesView(surface, listing, path, entries, message, selectionMessage, up, open);
+        var filesView = new WebFilesView(surface, listing, path, entries, message, selectionMessage, up, open, actions, quickAccess);
+        refreshFilesView = picking
+            ? () =>
+            {
+                if (actions.Loading) return;
+                actions.Reload(filesView, actions.Directory() ?? path.Text ?? "", (entries.SelectedItem as WebFileEntry)?.FullPath);
+            }
+        : RefreshWebFiles;
+        listingViewport.ContextMenu = WebFileListingMenu(filesView);
+        entries.ContainerPrepared += (_, args) =>
+        {
+            if (args.Container is ListBoxItem row && row.Content is WebFileEntry entry)
+            {
+                row.ContextMenu = WebFileRowMenu(filesView, row, entry);
+            }
+        };
+        entries.SelectionChanged += (_, _) =>
+        {
+            UpdateWebFileAction(filesView);
+            selectionChanged?.Invoke();
+        };
         if (!picking)
         {
-            entries.SelectionChanged += (_, _) => UpdateWebFileAction(filesView);
             surface.KeyDown += (_, args) =>
             {
                 if (args.Key != Key.Escape || args.KeyModifiers != KeyModifiers.None || entries.SelectedItem == null) return;
@@ -221,7 +260,12 @@ internal sealed partial class Launcher
             if (entry.IsFolder)
             {
                 args.Handled = true;
-                if (!WebTransfers.IsIncompletePath(entry.FullPath)) navigate(entry.FullPath);
+                if (!WebTransfers.IsIncompletePath(entry.FullPath)) actions.Navigate(entry.FullPath, 1);
+            }
+            else if (chooseFile != null)
+            {
+                args.Handled = true;
+                chooseFile(entry);
             }
             else if (!picking && entry.IsExecutable)
             {
@@ -233,16 +277,23 @@ internal sealed partial class Launcher
         entries.AddHandler(KeyDownEvent, (_, args) =>
         {
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
-                entries.SelectedItem is not WebFileEntry { IsFolder: true } entry) return;
-            if (WebTransfers.IsIncompletePath(entry.FullPath)) return;
-            args.Handled = true;
-            entries.Focus();
-            navigate(entry.FullPath);
+                entries.SelectedItem is not WebFileEntry entry) return;
+            if (entry.IsFolder && !WebTransfers.IsIncompletePath(entry.FullPath))
+            {
+                args.Handled = true;
+                entries.Focus();
+                actions.Navigate(entry.FullPath, 1);
+            }
+            else if (chooseFile != null && !entry.IsFolder)
+            {
+                args.Handled = true;
+                chooseFile(entry);
+            }
         }, RoutingStrategies.Tunnel);
         return filesView;
     }
 
-    private Control BuildWebFileRow(WebFileEntry entry, WebTableColumns columns, bool picking)
+    private Control BuildWebFileRow(WebFileEntry entry, WebTableColumns columns, WebFileActions actions, bool picking)
     {
         var iconKey = entry switch
         {
@@ -268,14 +319,13 @@ internal sealed partial class Launcher
         var row = WebTableRow(columns, WebTableName(icon, name), kind, size, date);
         row.Tag = entry;
         if (entry.IsFolder) icon.Bind(SymbolIcon.ForegroundProperty, this.GetResourceObservable("LG.FolderIcon"));
-        ApplyWebFileRowTint(row, entry, picking);
+        ApplyWebFileRowTint(row, entry, actions.Clipboard);
         return row;
     }
 
-    private void ApplyWebFileRowTint(Border row, WebFileEntry entry, bool picking = false)
+    private static void ApplyWebFileRowTint(Border row, WebFileEntry entry, WebFileClipboard? clipboard)
     {
-        var cut = !picking && _webFileClipboard is { Cut: true } clipboard &&
-            WebQuickAccessPathComparer.Equals(clipboard.Entry.FullPath, entry.FullPath);
+        var cut = clipboard is { Cut: true } && WebQuickAccessPathComparer.Equals(clipboard.Entry.FullPath, entry.FullPath);
         row.Classes.Set("web-file-muted", entry.IsHidden || cut);
         if (row.Child is Grid content) content.Opacity = entry.IsHidden || cut ? .55 : 1;
     }
@@ -360,12 +410,7 @@ internal sealed partial class Launcher
         _webFilesLoading = loading;
         _webFilesRequestedLocation = selectedFile ?? location;
 
-        CancelMotion(view.Listing);
-        view.Path.Text = location;
-        view.Up.IsEnabled = false;
-        view.Entries.ItemsSource = null;
-        view.Message.Text = "Reading folder…";
-        view.Message.IsVisible = true;
+        BeginWebFileListing(view, location);
         try
         {
             var listing = await Task.Run(() => ListWebFiles(location, currentFolder, downloads, selectedFile, loading.Token), loading.Token);
@@ -374,29 +419,13 @@ internal sealed partial class Launcher
             var changedFolder = _webFilesDirectory != null && listing.Readable &&
                 !WebQuickAccessPathComparer.Equals(_webFilesDirectory, listing.Folder);
             _webFilesDirectory = listing.Folder;
-            _webFilesDirectoryReadable = listing.Readable;
-            UpdateWebQuickAccessSelection();
             _webFilesLocation = listing.SelectedFile ?? listing.Folder ?? location;
             if (rememberLocation && listing.Folder != null) RememberWebFileLocation(_webFilesLocation);
-            view.Path.Text = listing.Folder ?? location;
-            ToolTip.SetTip(view.Path, view.Path.Text);
-            view.Up.IsEnabled = listing.Folder != null && Path.GetDirectoryName(listing.Folder) != null;
             var entries = _library.Preferences.HideWebHiddenFiles
                 ? listing.Entries.Where(entry => !entry.IsHidden).ToArray()
                 : listing.Entries;
-            view.Entries.ItemsSource = entries;
-            view.Message.Text = entries.Length == 0 && listing.Readable ? "This folder is empty." : listing.Message;
-            view.Message.IsVisible = view.Message.Text.Length > 0;
-            if (listing.SelectedFile != null && _page == Page.Web && _webView == WebView.Files)
-            {
-                view.Entries.SelectedItem = Array.Find(entries, entry =>
-                    String.Equals(entry.FullPath, listing.SelectedFile, StringComparison.OrdinalIgnoreCase));
-            }
-            UpdateWebFileAction(view);
-            if (changedFolder && direction != 0)
-            {
-                AnimateMotion(view.Listing, token => ViewMotion.Move(view.Listing, new Vector(direction * 42, 0), token));
-            }
+            ShowWebFileListing(view, listing with { Entries = entries }, location, selectEntry: view.Actions.IsActive(),
+                direction: changedFolder ? direction : 0);
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested)
         {
@@ -405,18 +434,52 @@ internal sealed partial class Launcher
         {
             if (ReferenceEquals(_webFilesLoading, loading))
             {
+                view.Actions.Loading = false;
                 _webFilesLoading = null;
                 _webFilesRequestedLocation = null;
             }
         }
     }
 
-    private static WebFileListing ListWebFiles(string location, string currentFolder, string downloads, string? selectedFile,
-        CancellationToken cancellation, bool foldersOnly = false)
+    private void BeginWebFileListing(WebFilesView view, string location)
     {
-        var enteredPath = location.Trim();
-        if (enteredPath.Length >= 2 && enteredPath[0] == '"' && enteredPath[^1] == '"') enteredPath = enteredPath[1..^1];
-        if (enteredPath.Length == 0) return new(null, [], null, foldersOnly ? "Enter a folder path." : "Enter a folder or file path.");
+        view.Actions.Loading = true;
+        view.Actions.Readable = false;
+        CancelMotion(view.Listing);
+        view.Path.Text = location;
+        view.Up.IsEnabled = false;
+        view.Entries.ItemsSource = null;
+        view.Message.Text = "Reading folder…";
+        view.Message.IsVisible = true;
+    }
+
+    private void ShowWebFileListing(WebFilesView view, WebFileListing listing, string location, bool selectEntry, int direction)
+    {
+        view.Actions.Readable = listing.Readable;
+        UpdateWebQuickAccessSelection(view.QuickAccess);
+        view.Path.Text = listing.Folder ?? location;
+        ToolTip.SetTip(view.Path, view.Path.Text);
+        view.Up.IsEnabled = view.Actions.Directory() is { } folder && Path.GetDirectoryName(folder) != null;
+        view.Entries.ItemsSource = listing.Entries;
+        view.Message.Text = listing.Entries.Length == 0 && listing.Readable && listing.Message.Length == 0
+            ? "This folder is empty." : listing.Message;
+        view.Message.IsVisible = view.Message.Text.Length > 0;
+        if (selectEntry && listing.SelectedFile is { } selected)
+        {
+            view.Entries.SelectedItem = Array.Find(listing.Entries, entry => WebQuickAccessPathComparer.Equals(entry.FullPath, selected));
+        }
+        UpdateWebFileAction(view);
+        if (direction != 0)
+        {
+            AnimateMotion(view.Listing, token => ViewMotion.Move(view.Listing, new Vector(direction * 42, 0), token));
+        }
+    }
+
+    private static WebFileListing ListWebFiles(string location, string currentFolder, string downloads, string? selectedFile,
+        CancellationToken cancellation, bool requireFolder = false)
+    {
+        var enteredPath = TrimWebFilePathInput(location);
+        if (enteredPath.Length == 0) return new(null, [], null, requireFolder ? "Enter a folder path." : "Enter a folder or file path.");
 
         string? folder = null;
         try
@@ -426,7 +489,7 @@ internal sealed partial class Launcher
 
             if (!File.GetAttributes(folder).HasFlag(FileAttributes.Directory))
             {
-                if (foldersOnly) return new(null, [], null, "Choose a folder.");
+                if (requireFolder) return new(null, [], null, "Choose a folder.");
                 selectedFile = folder;
                 folder = Path.GetDirectoryName(folder);
                 if (folder == null) return new(null, [], null, "The file’s containing folder could not be found.");
@@ -437,8 +500,7 @@ internal sealed partial class Launcher
             foreach (var item in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (IsWebFileStagingPath(item.FullName) ||
-                    foldersOnly && (item is not DirectoryInfo || WebTransfers.IsIncompletePath(item.FullName))) continue;
+                if (IsWebFileStagingPath(item.FullName)) continue;
                 long? size = null;
                 DateTime? modifiedUtc = null;
                 var isHidden = false;
@@ -458,8 +520,7 @@ internal sealed partial class Launcher
             }
             var ordered = entries.OrderByDescending(entry => entry.IsFolder)
                 .ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            var empty = foldersOnly ? "No subfolders." : "This folder is empty.";
-            return new(folder, ordered, selectedFile, ordered.Length == 0 ? empty : "", Readable: true);
+            return new(folder, ordered, selectedFile, "", Readable: true);
         }
         catch (WebFileInProgressException)
         {
@@ -486,6 +547,12 @@ internal sealed partial class Launcher
         {
             return new(folder, [], null, "The folder or file could not be read.");
         }
+    }
+
+    private static string TrimWebFilePathInput(string path)
+    {
+        var entered = path.Trim();
+        return entered.Length >= 2 && entered[0] == '"' && entered[^1] == '"' ? entered[1..^1] : entered;
     }
 
     private static bool IsWebFileStagingPath(string path)
@@ -536,11 +603,16 @@ internal sealed partial class Launcher
 
         var localPath = NormalizeWebFilePathInput(path);
         ValidateWindowsFilePath(localPath);
-        var staging = Path.Combine(WithoutWebFileDevicePrefix(downloads), WebTransfers.StagingDirectoryName);
+        var downloadRoot = Path.TrimEndingDirectorySeparator(WithoutWebFileDevicePrefix(downloads));
+        var staging = Path.Combine(downloadRoot, WebTransfers.StagingDirectoryName);
         using var target = OpenWebFilePath(localPath);
         const uint ntVolumeName = 2;
         var finalTarget = Path.TrimEndingDirectorySeparator(WindowsFinalPath(target, ntVolumeName));
         if (IsWebFileStagingPath(finalTarget)) throw new WebFileInProgressException();
+
+        // Browse and launch through the resolved target so an alias cannot be redirected after validation.
+        var resolved = NormalizeWebFilePathInput(WindowsFinalPath(target, 0));
+        ValidateWindowsFilePath(resolved);
 
         using var stagingHandle = OpenWindowsFileHandle(staging);
         var stagingError = Marshal.GetLastPInvokeError();
@@ -553,14 +625,13 @@ internal sealed partial class Launcher
                 throw new WebFileInProgressException();
             }
         }
-        else if (stagingError is not (2 or 3))
+        else if (stagingError is not (2 or 3) &&
+            (IsWebFileAtOrBelow(localPath, downloadRoot) || IsWebFileAtOrBelow(resolved, downloadRoot)))
         {
+            // A disconnected or inaccessible Downloads location must not stop browsing other folders.
             throw new Win32Exception(stagingError);
         }
 
-        // Browse and launch through the resolved target so an alias cannot be redirected after validation.
-        var resolved = NormalizeWebFilePathInput(WindowsFinalPath(target, 0));
-        ValidateWindowsFilePath(resolved);
         if (WebTransfers.IsIncompletePath(resolved)) throw new WebFileInProgressException();
         return resolved;
     }
@@ -656,7 +727,7 @@ internal sealed partial class Launcher
         }
         if (entry.IsFolder)
         {
-            SetWebFileLocation(entry.FullPath);
+            view.Actions.Navigate(entry.FullPath, 1);
             return;
         }
 
@@ -670,8 +741,8 @@ internal sealed partial class Launcher
             return;
         }
 
-        if (_closed || _page != Page.Web || _webView != WebView.Files || (fromSelection && !Equals(view.Entries.SelectedItem, entry)) ||
-            !WebQuickAccessPathComparer.Equals(_webFilesDirectory, Path.GetDirectoryName(entry.FullPath))) return;
+        if (!view.Actions.IsActive() || (fromSelection && !Equals(view.Entries.SelectedItem, entry)) ||
+            !WebQuickAccessPathComparer.Equals(view.Actions.Directory(), Path.GetDirectoryName(entry.FullPath))) return;
         if (IsWebDownloadIncomplete(entry.FullPath))
         {
             UpdateWebFileAction(view);
@@ -680,7 +751,7 @@ internal sealed partial class Launcher
 
         try
         {
-            var resolved = ResolveWebFilePath(entry.FullPath, WebDownloadDirectory);
+            var resolved = ResolveWebFilePath(entry.FullPath, view.Actions.StagingRoot());
             var resolvedEntry = new WebFileEntry(resolved, Path.GetFileName(resolved), false);
             if (!entry.Extension.Equals(resolvedEntry.Extension, StringComparison.OrdinalIgnoreCase))
             {

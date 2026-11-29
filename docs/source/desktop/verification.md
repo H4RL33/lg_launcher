@@ -6,7 +6,7 @@ The launcher executable includes isolated verification entry points so checks ca
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.cs`
 
-Implements the main desktop smoke check. It covers saved library data, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
+Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
 
@@ -82,7 +82,7 @@ The accent picker fixture checks equal treatment of the default purple swatch an
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.Modals.cs`
 
-Exercises Edit game against an injected Steam genre lookup. It checks that the modal blocks the shell, fields are centred, invalid ID input leaves the genre value alone, and a successful lookup updates form fields before confirmation. It verifies nested focus and cancellation behaviour. The automatic-update prompt fixture verifies both choices, safe dismissal, and persistence, and captures the dialog at narrow, typical, and wider sizes.
+Exercises Edit game against an injected Steam genre lookup. It checks that the modal blocks the shell, fields are centred, invalid ID input leaves the genre value alone, and a successful lookup updates form fields before confirmation. It verifies nested focus and cancellation behaviour, including opening the internal executable picker from Browse, preserving the parent draft on cancel, and inserting the confirmed path. The automatic-update prompt fixture verifies both choices, safe dismissal, and persistence, and captures the dialog at narrow, typical, and wider sizes.
 
 Playtime coverage checks that untouched fields retain the exact saved seconds. It also checks invalid minute input, rollback while the profile file is locked, and a successful retry with the original launch timestamp. The Windows return-from-play fixture tracks a process after changing its total in the editor and verifies that the session adds to the saved duration.
 

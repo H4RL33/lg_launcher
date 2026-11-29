@@ -56,6 +56,7 @@ internal sealed partial class Launcher
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-playtime-{size.Item1}.png"));
         }
         (Width, Height) = restoreSize;
+        await VerifyGameEditorFilePicker(game, preview);
 
         var manage = DialogHost.GetVisualDescendants().OfType<Button>()
             .Single(button => Equals(button.Content, "Manage metadata"));
@@ -124,6 +125,93 @@ internal sealed partial class Launcher
             var firstCentre = first.TranslatePoint(new Point(0, first.Bounds.Height / 2), relativeTo);
             var secondCentre = second.TranslatePoint(new Point(0, second.Bounds.Height / 2), relativeTo);
             return firstCentre is { } firstPoint && secondCentre is { } secondPoint && Math.Abs(firstPoint.Y - secondPoint.Y) < 1;
+        }
+    }
+
+    private async Task VerifyGameEditorFilePicker(Game game, string preview)
+    {
+        var editor = DialogHost.Children.OfType<ModalDialog>().Single();
+        var executable = editor.GetVisualDescendants().OfType<TextBox>()
+            .Single(field => AutomationProperties.GetName(field) == "Executable");
+        var browse = editor.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Browse"));
+        var originalPath = executable.Text;
+        var candidate = Path.Combine(Program.DataDirectory, "New Discovery.exe");
+        if (OperatingSystem.IsWindows())
+        {
+            var unavailableDownloads = @"\\127.0.0.1\LGLauncher-unavailable-fixture-share";
+            var localListing = await Task.Run(() => ListWebFiles(Program.DataDirectory, Program.DataDirectory,
+                unavailableDownloads, null, CancellationToken.None, requireFolder: true));
+            Require(localListing.Readable && localListing.Entries.Any(entry => entry.FullPath == candidate),
+                "An unavailable Downloads location prevented the file picker from listing an unrelated local folder.");
+        }
+
+        browse.Focus();
+        await OpenPicker();
+        DialogHost.DismissTop();
+        Require(editor.IsEffectivelyEnabled && browse.IsFocused && executable.Text == originalPath,
+            "Cancelling the executable picker did not restore the editor and preserve its draft.");
+
+        var restoreSize = (Width, Height);
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) };
+        try
+        {
+            foreach (var size in sizes)
+            {
+                (Width, Height) = size;
+                await Task.Delay(85);
+                var picker = await OpenPicker();
+                var address = picker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath");
+                var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
+                await WaitFor(() => entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == candidate),
+                    "Browse did not load the current executable's folder.");
+                Require(address.Text == Program.DataDirectory &&
+                    entries.Items.OfType<WebFileEntry>().Where(entry => !entry.IsFolder)
+                        .All(entry => entry.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)),
+                    "The executable picker did not use the editor's start folder and file filter.");
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == candidate);
+                var choose = picker.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Use this file"));
+                await WaitFor(() => choose.IsEnabled, "Selecting an executable did not enable confirmation.");
+                UpdateLayout();
+                var addressBar = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                Require(addressBar.TranslatePoint(default, picker) is { Y: >= 0 and <= 1 } &&
+                    !picker.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                        label.Text == "Choose a game executable" && label.IsEffectivelyVisible),
+                    "The file picker reserved space for a title above its address bar.");
+                Require(FitsPicker(address, picker) && FitsPicker(choose, picker),
+                    $"The executable picker's address or confirmation was clipped at {size.Width} DIPs.");
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-file-picker-{size.Width}.png"));
+
+                if (size != sizes[^1])
+                {
+                    DialogHost.DismissTop();
+                    continue;
+                }
+                choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitFor(() => executable.Text == candidate, "The selected executable did not populate the draft.");
+                Require(editor.IsEffectivelyEnabled && game.Path == originalPath,
+                    "Selecting an executable closed the editor or changed the saved game before confirmation.");
+            }
+        }
+        finally
+        {
+            (Width, Height) = restoreSize;
+            executable.Text = originalPath;
+            UpdateLayout();
+        }
+
+        static bool FitsPicker(Control control, ModalDialog picker) =>
+            control.TranslatePoint(default, picker) is { } point && point.X >= -1 && point.Y >= -1 &&
+            point.X + control.Bounds.Width <= picker.Bounds.Width + 1 && point.Y + control.Bounds.Height <= picker.Bounds.Height + 1;
+
+        async Task<ModalDialog> OpenPicker()
+        {
+            browse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Any(dialog =>
+                AutomationProperties.GetName(dialog) == "Choose a game executable"), "Browse did not open an internal executable picker.");
+            Require(!editor.IsEffectivelyEnabled, "The executable picker did not block the editor behind it.");
+            UpdateLayout();
+            return DialogHost.Children.OfType<ModalDialog>().Single(dialog =>
+                AutomationProperties.GetName(dialog) == "Choose a game executable");
         }
     }
 

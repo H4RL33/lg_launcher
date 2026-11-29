@@ -1,6 +1,6 @@
 # UI catalog
 
-[catalog.json](catalog.json) is the searchable inventory of LG Launcher's current UI. Use it before changing an interface or choosing a control. Search by what the UI should do, then open the source file and its article in the [source guide](../source/README.md) before deciding where the change belongs.
+[catalog.json](catalog.json) is the searchable inventory of Loosey Launcher's current UI. Use it before changing an interface or choosing a control. Search by what the UI should do, then open the source file and its article in the [source guide](../source/README.md) before deciding where the change belongs.
 
 ## Find an existing control
 
@@ -19,7 +19,7 @@ After the change, launch the development build and inspect the working UI at mul
 | `desktop` | Production shell surfaces, window decoration, view-level composition, settings controls, runtime theme state, and desktop-only components. |
 | `gallery` | Sample layouts and actions in the separate component gallery. Use the gallery to see shared components with example data. |
 
-The shared Avalonia theme is loaded after `FluentTheme` through [Components.axaml](../../avalonia/LGLauncher.Components/Theme/Components.axaml). It imports [Inputs.axaml](../../avalonia/LGLauncher.Components/Theme/Inputs.axaml), [Tokens.axaml](../../avalonia/LGLauncher.Components/Theme/Tokens.axaml), and [Icons.axaml](../../avalonia/LGLauncher.Components/Theme/Icons.axaml). Base Avalonia and Fluent styles belong to the dependency. Entries cover LG Launcher's own themes, overrides, and compositions.
+The shared Avalonia theme is loaded after `FluentTheme` through [Components.axaml](../../avalonia/LGLauncher.Components/Theme/Components.axaml). It imports [Inputs.axaml](../../avalonia/LGLauncher.Components/Theme/Inputs.axaml), [Tokens.axaml](../../avalonia/LGLauncher.Components/Theme/Tokens.axaml), and [Icons.axaml](../../avalonia/LGLauncher.Components/Theme/Icons.axaml). Base Avalonia and Fluent styles belong to the dependency. Entries cover Loosey Launcher's own themes, overrides, and compositions.
 
 ## Query from the repository root
 

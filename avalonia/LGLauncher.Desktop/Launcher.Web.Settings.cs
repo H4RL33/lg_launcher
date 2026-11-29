@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -14,6 +15,7 @@ internal sealed partial class Launcher
 {
     private static readonly string[] WebSearchEngines = ["None", "Google", "DDG", "DDG-NOAI", "Startpage", "Custom"];
     private static readonly string[] WebTorrentProtocols = ["IPv4", "IPv6", "IPv4+IPv6"];
+    private static readonly Dictionary<string, Bitmap> WebSearchProviderIcons = [];
 
     private Control BuildBrowserSettings()
     {
@@ -51,20 +53,30 @@ internal sealed partial class Launcher
         };
     }
 
-    private SymbolIcon WebSearchEngineIcon(string engine)
+    private Control WebSearchEngineIcon(string engine)
     {
-        var name = engine switch
+        var provider = engine switch
         {
-            "Google" => "search",
-            "DDG" => "bird",
-            "DDG-NOAI" => "bot-off",
-            "Startpage" => "shield",
-            "Custom" => "sliders-horizontal",
-            _ => "circle-slash",
+            "Google" => "google",
+            "DDG" or "DDG-NOAI" => "duckduckgo",
+            "Startpage" => "startpage",
+            _ => null,
         };
-        var icon = Symbol("LG.Icon.Search");
-        icon.Data = LucideIconCatalog.Find(name)?.Geometry ?? icon.Data;
-        return icon;
+        if (provider == null)
+        {
+            var icon = Symbol("LG.Icon.Search");
+            var name = engine == "Custom" ? "sliders-horizontal" : "circle-slash";
+            icon.Data = LucideIconCatalog.Find(name)?.Geometry ?? icon.Data;
+            return icon;
+        }
+
+        if (!WebSearchProviderIcons.TryGetValue(provider, out var bitmap))
+        {
+            using var resource = typeof(Launcher).Assembly.GetManifestResourceStream($"LGLauncher.SearchProviders.{provider}.png")!;
+            bitmap = new Bitmap(resource);
+            WebSearchProviderIcons.Add(provider, bitmap);
+        }
+        return new Image { Source = bitmap, Width = 16, Height = 16 };
     }
 
     private Control BuildTransferSettings()

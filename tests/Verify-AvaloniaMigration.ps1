@@ -1,5 +1,5 @@
 param(
-    [string]$Launcher = (Join-Path $PSScriptRoot '..\build\LG Launcher.exe'),
+    [string]$Launcher = (Join-Path $PSScriptRoot '..\build\Loosey Launcher.exe'),
     [string]$ExistingLibrary,
     [string]$PortraitSample,
     [switch]$ModsOnly,

@@ -40,7 +40,7 @@ Shows the custom or Steam logo in place of the game title when enabled and avail
 
 ## `avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs`
 
-Builds the Manage metadata dialog. It accepts local images for the backdrop, portrait, and logo and MP3, Ogg Vorbis, Opus, or WAV audio for theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, and a wide transparent PNG for logos, with 720 × 192 px as an example. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
+Builds the Manage metadata dialog. It uses the internal file picker for local backdrop, portrait, and logo images and for MP3, Ogg Vorbis, Opus, or WAV theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, and a wide transparent PNG for logos, with 720 × 192 px as an example. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
 

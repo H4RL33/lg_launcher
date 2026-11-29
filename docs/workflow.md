@@ -40,4 +40,4 @@ Use `type(scope): imperative summary` for commit subjects, pull request titles, 
 
 - **Commits** — Add the reason for the change and verification results in the body. For interactive commits, the [commit message template](../.gitmessage) can be enabled with `git config --local commit.template .gitmessage`.
 - **Pull requests** — Fill in Summary, Verification, and Release scope from the [pull request template](../.github/pull_request_template.md). Include an issue or originating commit when applicable.
-- **Release notes** — Use `# LG Launcher vX.Y.Z`, then short user-facing entries under `## Added`, `## Changed`, and `## Fixed` as applicable. Include upgrade instructions when users need to take action. Save the notes as `RELEASE-NOTES.md` on the release staging branch.
+- **Release notes** — Use `# Loosey Launcher vX.Y.Z`, then short user-facing entries under `## Added`, `## Changed`, and `## Fixed` as applicable. Include upgrade instructions when users need to take action. Save the notes as `RELEASE-NOTES.md` on the release staging branch.
