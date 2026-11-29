@@ -54,9 +54,11 @@ internal sealed partial class Launcher
             }
 
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            var notifiedTransfers = new HashSet<WebTransfer>();
             timer.Tick += (_, _) =>
             {
                 transfers.PollBrowserDownloads();
+                RecordCompletedTransfers(transfers.Items, notifiedTransfers);
                 _refreshWebTransferPage?.Invoke();
                 if (RefreshTransferFiles() && !transfers.Items.Any(item => item.Snapshot.Progress.State == WebDownloadState.Active))
                     timer.Stop();
