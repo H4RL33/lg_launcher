@@ -38,6 +38,18 @@ internal sealed partial class Launcher
             "Restart did not recover the measured byte delta, percentage or an already-small image.");
         File.Delete(path);
         Require(resumed.Savings().Reclaimed == 0, "Removed cache files still contributed to savings.");
+
+        var shelf = Directory.CreateDirectory(Path.Combine(artwork, "shelf-backdrops"));
+        var landscape = Path.Combine(shelf.FullName, "42.jpg");
+        using var wide = new SKBitmap(1280, 720);
+        wide.Erase(SKColors.CornflowerBlue);
+        using var jpeg = wide.Encode(SKEncodedImageFormat.Jpeg, 100);
+        File.WriteAllBytes(landscape, jpeg.ToArray());
+        Require(resumed.FetchedFiles().Contains(landscape), "The fetched-artwork backlog omitted the shelf backdrop.");
+        resumed.Process(landscape, CancellationToken.None);
+        using var bounded = SKBitmap.Decode(landscape);
+        Require(bounded.Width == 640 && bounded.Height == 360 && new FileInfo(landscape).Length < jpeg.Size,
+            "Optimized shelf art did not use the shelf renderer's bounded landscape dimensions.");
     }
 
     private async Task VerifyStorage(string preview)

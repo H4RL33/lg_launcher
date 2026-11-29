@@ -6,7 +6,7 @@ The launcher executable includes isolated verification entry points so checks ca
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs`
 
-The desktop migration fixture opens Storage on an older profile, enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork and captures the page at 730, 1230 and 1600 DIPs.
+The desktop migration fixture opens Storage on an older profile, enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, shrinks a fetched shelf backdrop to the renderer's dimensions and captures the page at 730, 1230 and 1600 DIPs.
 
 [Storage fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 

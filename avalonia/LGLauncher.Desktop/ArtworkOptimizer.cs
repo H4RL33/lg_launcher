@@ -6,7 +6,7 @@ namespace LGLauncher;
 
 internal sealed class ArtworkOptimizer(string artworkDirectory, object publishLock)
 {
-    private static readonly string[] Folders = ["", "backdrops", "portraits", "icons", "logos"];
+    private static readonly string[] Folders = ["", "backdrops", "shelf-backdrops", "portraits", "icons", "logos"];
     private readonly string _receipts = Path.Combine(Path.GetDirectoryName(artworkDirectory)!, "artwork-optimization");
     private sealed record Stamp(long Size, long Modified)
     {
@@ -133,6 +133,7 @@ internal sealed class ArtworkOptimizer(string artworkDirectory, object publishLo
         var bounds = folder switch
         {
             "backdrops" => (1920, 1080),
+            "shelf-backdrops" => (640, 360),
             "portraits" => (600, 900),
             "icons" => (256, 256),
             _ => (920, 430)

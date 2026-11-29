@@ -23,7 +23,7 @@ When motion is enabled, an artwork-to-artwork palette change uses the artwork fa
 
 ## `avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs`
 
-Processes numeric Steam cache entries with the desktop decoder's pixel limits. Opaque headers, backdrops, portraits and icons use JPEG quality 84 within 920 × 430, 1920 × 1080, 600 × 900 and 256 × 256 respectively. Logos keep their dimensions and alpha in lossless PNG. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.
+Processes numeric Steam cache entries with the desktop decoder's pixel limits. Opaque headers, backdrops, portraits and icons use JPEG quality 84 within 920 × 430, 1920 × 1080, 600 × 900 and 256 × 256 respectively. Fetched Recently played shelf backdrops use the shelf renderer's 640 × 360 limit. Logos keep their dimensions and alpha in lossless PNG. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.
 
 The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. A fresh scan resumes interrupted work and skips finished files. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
 
