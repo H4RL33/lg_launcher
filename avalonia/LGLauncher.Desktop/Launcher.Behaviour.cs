@@ -68,11 +68,11 @@ internal sealed partial class Launcher
     {
         var prefs = _library.Preferences;
         var stack = new StackPanel { Spacing = 10 };
-        AddToggle("Start with System", "Open LG Launcher when you sign in to Windows.", prefs.StartWithSystem,
+        AddToggle("Start with System", "Open Loosey Launcher when you sign in to Windows.", prefs.StartWithSystem,
             value => prefs.StartWithSystem = value, true);
         AddToggle("Start Minimised", "Start in the taskbar after the usage notice has been accepted.", prefs.StartMinimised,
             value => prefs.StartMinimised = value);
-        AddToggle("Close to Tray", "Keep LG Launcher in the notification area when you close its window.", prefs.CloseToTray,
+        AddToggle("Close to Tray", "Keep Loosey Launcher in the notification area when you close its window.", prefs.CloseToTray,
             value => prefs.CloseToTray = value);
         AddToggle("Close when Game Launched", "Hide the window in the tray during play. Restore it when the game exits.", prefs.CloseWhenGameLaunched,
             value => prefs.CloseWhenGameLaunched = value);
@@ -92,7 +92,7 @@ internal sealed partial class Launcher
         if (OperatingSystem.IsWindows())
         {
             var rendering = PreferenceToggle("Hardware rendering",
-                "Hardware rendering uses GPU resources and may slightly affect game performance on lower-end devices. Quit and reopen LG Launcher to apply changes.",
+                "Hardware rendering uses GPU resources and may slightly affect game performance on lower-end devices. Quit and reopen Loosey Launcher to apply changes.",
                 !prefs.DisableHardwareRendering, value => prefs.DisableHardwareRendering = !value,
                 () => _ = ShowRenderingRestart());
             var priority = PreferenceToggle("Set process priority",
@@ -107,12 +107,12 @@ internal sealed partial class Launcher
         });
         AutomationProperties.SetName(reset, "Reset first-usage prompts");
         var row = PreferenceRow("Reset first-usage prompts", reset,
-            "Show the first-run prompts again the next time you open LG Launcher. Automatic updates will be turned off.");
+            "Show the first-run prompts again the next time you open Loosey Launcher. Automatic updates will be turned off.");
         row.ColumnDefinitions[1].Width = GridLength.Auto;
         BindPreferenceAvailability(row, reset, () => !_library.UsageNoticeAccepted && !prefs.AutomaticUpdates
-            ? "The first-usage prompts will appear the next time you open LG Launcher." : null);
+            ? "The first-usage prompts will appear the next time you open Loosey Launcher." : null);
         var contributions = PreferenceToggle("Contribution reminders",
-            "Show ways to support LG Launcher after your first game and every 50 returns from a game.",
+            "Show ways to support Loosey Launcher after your first game and every 50 returns from a game.",
             !prefs.DisableContributionReminders, value => prefs.DisableContributionReminders = !value,
             () =>
             {
@@ -184,8 +184,8 @@ internal sealed partial class Launcher
 
     private Task<bool> ShowRenderingRestart()
     {
-        var dialog = new ModalDialog("Restart LG Launcher?", 453);
-        dialog.Body.Children.Add(Label("Restart LG Launcher to apply the hardware rendering change.", muted: true));
+        var dialog = new ModalDialog("Restart Loosey Launcher?", 453);
+        dialog.Body.Children.Add(Label("Restart Loosey Launcher to apply the hardware rendering change.", muted: true));
         var feedback = Label("", muted: true);
         feedback.IsVisible = false;
         dialog.Body.Children.Add(feedback);
@@ -204,7 +204,7 @@ internal sealed partial class Launcher
 
     private string? RestartForRendering()
     {
-        if (_playing.Count > 0) return "Close running games before restarting LG Launcher.";
+        if (_playing.Count > 0) return "Close running games before restarting Loosey Launcher.";
         if (_modFileOperation) return "Wait for the mod file operation to finish before restarting.";
         if (_updateInstall != null || _updateHandoff) return "Wait for the launcher update to finish before restarting.";
         if (_editingArtwork) return "Finish editing artwork before restarting.";
@@ -213,7 +213,7 @@ internal sealed partial class Launcher
         try { Program.StartRestart(); }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return $"Could not restart LG Launcher. {error.Message}";
+            return $"Could not restart Loosey Launcher. {error.Message}";
         }
         _allowClose = true;
         Close();
@@ -233,7 +233,7 @@ internal sealed partial class Launcher
 
         _automaticUpdatePending = false;
         if (_automaticInstall && !_updateHandoff) _updateInstall?.Cancel();
-        Status("First-usage prompts reset. Quit and reopen LG Launcher to see them again.");
+        Status("First-usage prompts reset. Quit and reopen Loosey Launcher to see them again.");
         return true;
     }
 
@@ -252,7 +252,7 @@ internal sealed partial class Launcher
         if (_tray == null)
         {
             var menu = new NativeMenu();
-            var open = new NativeMenuItem("Open LG Launcher");
+            var open = new NativeMenuItem("Open Loosey Launcher");
             var exit = new NativeMenuItem("Quit");
             open.Click += (_, _) => RestoreWindow();
             exit.Click += (_, _) =>
@@ -263,7 +263,7 @@ internal sealed partial class Launcher
             };
             menu.Items.Add(open);
             menu.Items.Add(exit);
-            _tray = new TrayIcon { Icon = Icon, ToolTipText = "LG Launcher", Menu = menu, IsVisible = false };
+            _tray = new TrayIcon { Icon = Icon, ToolTipText = "Loosey Launcher", Menu = menu, IsVisible = false };
             _tray.Clicked += (_, _) => RestoreWindow();
         }
         _tray.IsVisible = true;

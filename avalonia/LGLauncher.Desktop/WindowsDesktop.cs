@@ -38,9 +38,9 @@ internal static class WindowsDesktop
         var executable = Environment.ProcessPath;
         if (executable == null || !Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
             Path.GetFileName(executable).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Open the LG Launcher executable to enable Windows startup.");
+            throw new InvalidOperationException("Open the Loosey Launcher executable to enable Windows startup.");
         var command = "\"" + executable + "\"";
-        if (command.Length > 260) throw new InvalidOperationException("Move LG Launcher.exe to a shorter path to enable Windows startup.");
+        if (command.Length > 260) throw new InvalidOperationException("Move the Loosey Launcher executable to a shorter path to enable Windows startup.");
         return command;
     }
 
