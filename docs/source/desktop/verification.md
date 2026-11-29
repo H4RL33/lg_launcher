@@ -8,6 +8,8 @@ The launcher executable includes isolated verification entry points so checks ca
 
 Implements the main desktop smoke check. It covers saved library data, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
+The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
+
 Update fixtures check the Stable and Next endpoints, exact package identity, preview revision ordering, same-base stable promotion, and rejection of older, draft, or unrelated releases.
 
 The navigation check verifies eviction of the oldest route at the 64-entry limit and Back and Forward after eviction. The genre fixture persists two Steam App IDs together and verifies that manual genres and a rematched game survive the batch. Search covers a query with terms split between the title and genres.
