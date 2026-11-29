@@ -211,6 +211,8 @@ internal sealed partial class Launcher : Window
             DisposeWebTransfers();
             DisposeWebBrowser();
             DialogHost.CloseAll();
+            _socialSession = null;
+            _socialAccounts?.Dispose();
             _searchDelay.Stop();
             _rssTimer.Stop();
             _modCatalogTimer.Stop();
@@ -345,6 +347,8 @@ internal sealed partial class Launcher : Window
                 PageBody.Children.Add(SettingsRow("Browser", browserIcon, () => Navigate(Page.BrowserSettings)));
                 PageBody.Children.Add(SettingsRow("Transfer Manager", "LG.Icon.Download", Page.TransferSettings));
                 PageBody.Children.Add(SettingsRow("File Viewer", "LG.Icon.FolderOpen", Page.FileViewerSettings));
+                if (SocialToolsAvailable)
+                    PageBody.Children.Add(SettingsRow("Social Tools", "LG.Icon.Info", () => _ = ShowSocialTools()));
                 if (OperatingSystem.IsWindows()) PageBody.Children.Add(SettingsRow("Mods", "LG.Icon.Wrench", Page.Mods));
                 PageBody.Children.Add(SettingsRow("About", "LG.Icon.Info", Page.About));
                 break;

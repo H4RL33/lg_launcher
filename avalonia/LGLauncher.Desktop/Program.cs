@@ -39,7 +39,7 @@ internal static class Program
             if (UpdateInstallVerification.IsRunning) return UpdateInstallVerification.Complete(restart, _updateWorkerPid, _setupUpdateRestart);
         }
         if (args is ["--verify-migration" or "--verify-existing" or "--verify-mods-ui" or "--verify-web" or
-            "--verify-transfers" or "--verify-transfer-reopen" or "--verify-setup", var data, var preview])
+            "--verify-transfers" or "--verify-transfer-reopen" or "--verify-setup" or "--verify-social", var data, var preview])
         {
             VerificationMode = args[0];
             DataDirectory = Path.GetFullPath(data);

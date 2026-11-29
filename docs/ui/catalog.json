@@ -1281,6 +1281,15 @@
       ]
     },
     {
+      "id": "pattern.desktop.social-tools",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.cs",
+      "summary": "Opens optional account enrollment, private-number sign-in, and username and bio editing in the shared modal. Displays an independent friend code on the profile.",
+      "symbols": ["ShowSocialTools", "SocialToolsAvailable"],
+      "related": ["component.modal-dialog", "style.modal-field", "style.button.settings-row", "pattern.desktop.dialogs"]
+    },
+    {
       "id": "pattern.desktop.preference-controls",
       "kind": "pattern",
       "scope": "desktop",

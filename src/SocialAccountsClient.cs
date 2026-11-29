@@ -1,0 +1,167 @@
+#nullable enable
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace LGLauncher;
+
+internal sealed class SocialEnrollment
+{
+    public required string Uin { get; init; }
+    public required string EnrollmentToken { get; init; }
+    public required DateTimeOffset ExpiresAt { get; init; }
+}
+
+internal sealed class SocialSession
+{
+    public required string AccessToken { get; init; }
+    public required DateTimeOffset ExpiresAt { get; init; }
+}
+
+internal sealed record SocialProfile(string Username, string Bio, string FriendCode, EntityTagHeaderValue Revision);
+
+internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? retryAfter) : Exception("The Social Tools service rejected the request.")
+{
+    internal HttpStatusCode Status { get; } = status;
+    internal TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
+internal sealed class SocialAccountsClient : IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly HttpClient _http;
+
+    internal SocialAccountsClient(Uri endpoint, HttpMessageHandler? transport = null)
+    {
+        if (ParseEndpoint(endpoint.AbsoluteUri) is not { } address)
+            throw new ArgumentException("A valid HTTPS service address is required.", nameof(endpoint));
+        _http = new HttpClient(transport ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        {
+            BaseAddress = address,
+            MaxResponseContentBufferSize = 16 * 1024,
+            Timeout = TimeSpan.FromSeconds(12)
+        };
+    }
+
+    internal static Uri? ParseEndpoint(string? value)
+    {
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttps ||
+            endpoint.Host.Length == 0 || endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0)
+            return null;
+        return endpoint.AbsolutePath.EndsWith('/') ? endpoint : new Uri(endpoint.AbsoluteUri + "/");
+    }
+
+    internal static string? NormalizeUin(string? value)
+    {
+        if (value is { Length: 19 } && value[4] == '-' && value[9] == '-' && value[14] == '-')
+            value = value.Replace("-", "", StringComparison.Ordinal);
+        return value is { Length: 16 } && value.All(char.IsAsciiDigit) ? value : null;
+    }
+
+    internal async Task<SocialEnrollment> BeginEnrollment(CancellationToken token)
+    {
+        using var response = await Send(HttpMethod.Post, "v1/registrations", HttpStatusCode.Created,
+            token, body: new { }).ConfigureAwait(false);
+        var offer = await Read<SocialEnrollment>(response, token).ConfigureAwait(false);
+        if (NormalizeUin(offer.Uin) is not { } digits || !ValidToken(offer.EnrollmentToken) || offer.ExpiresAt == default)
+            throw new InvalidDataException("The service returned an invalid enrollment offer.");
+        return new SocialEnrollment
+        {
+            Uin = $"{digits[..4]}-{digits[4..8]}-{digits[8..12]}-{digits[12..]}",
+            EnrollmentToken = offer.EnrollmentToken,
+            ExpiresAt = offer.ExpiresAt
+        };
+    }
+
+    internal Task<SocialSession> Activate(SocialEnrollment offer, CancellationToken token) =>
+        ReadSession("v1/registrations/activate", HttpStatusCode.Created,
+            new { uin = NormalizeUin(offer.Uin), enrollmentToken = offer.EnrollmentToken }, token);
+
+    internal Task<SocialSession> SignIn(string uin, CancellationToken token) =>
+        ReadSession("v1/sessions", HttpStatusCode.OK,
+            new { uin = NormalizeUin(uin) ?? throw new ArgumentException("Enter a valid sign-in number.", nameof(uin)) }, token);
+
+    internal async Task SignOut(SocialSession session, CancellationToken token)
+    {
+        using var response = await Send(HttpMethod.Delete, "v1/session", HttpStatusCode.NoContent, token, session).ConfigureAwait(false);
+    }
+
+    internal async Task<SocialProfile> GetProfile(SocialSession session, CancellationToken token)
+    {
+        using var response = await Send(HttpMethod.Get, "v1/me", HttpStatusCode.OK, token, session).ConfigureAwait(false);
+        return await ReadProfile(response, token).ConfigureAwait(false);
+    }
+
+    internal async Task<SocialProfile> SaveProfile(SocialSession session, EntityTagHeaderValue revision, string username, string bio,
+        CancellationToken token)
+    {
+        using var response = await Send(HttpMethod.Patch, "v1/me", HttpStatusCode.OK,
+            token, session, new { username, bio }, revision).ConfigureAwait(false);
+        return await ReadProfile(response, token).ConfigureAwait(false);
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    private async Task<SocialSession> ReadSession(string path, HttpStatusCode expected, object body, CancellationToken token)
+    {
+        using var response = await Send(HttpMethod.Post, path, expected, token, body: body).ConfigureAwait(false);
+        var session = await Read<SocialSession>(response, token).ConfigureAwait(false);
+        if (!ValidToken(session.AccessToken) || session.ExpiresAt == default)
+            throw new InvalidDataException("The service returned an invalid session.");
+        return session;
+    }
+
+    private static bool ValidToken(string? token) => token is { Length: >= 32 and <= 512 } &&
+        token.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.' or '~' or '+' or '/' or '=');
+
+    private static async Task<SocialProfile> ReadProfile(HttpResponseMessage response, CancellationToken token)
+    {
+        var profile = await Read<ProfileResponse>(response, token).ConfigureAwait(false);
+        if (profile.Username == null || profile.Bio == null || string.IsNullOrWhiteSpace(profile.FriendCode) ||
+            NormalizeUin(profile.FriendCode) != null ||
+            response.Headers.ETag is not { IsWeak: false } revision || revision == EntityTagHeaderValue.Any)
+            throw new InvalidDataException("The service returned an invalid profile.");
+        return new SocialProfile(profile.Username, profile.Bio, profile.FriendCode, revision);
+    }
+
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, HttpStatusCode expected, CancellationToken token,
+        SocialSession? session = null, object? body = null, EntityTagHeaderValue? revision = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body != null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
+        if (session != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        if (revision != null) request.Headers.IfMatch.Add(revision);
+        var response = await _http.SendAsync(request, token).ConfigureAwait(false);
+        if (response.StatusCode == expected) return response;
+        using (response)
+            throw new SocialAccountException(response.StatusCode, response.Headers.RetryAfter?.Delta);
+    }
+
+    private static async Task<T> Read<T>(HttpResponseMessage response, CancellationToken token) where T : class
+    {
+        try
+        {
+            var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw new InvalidDataException("The service returned an empty response.");
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("The service returned an invalid response.");
+        }
+    }
+
+    private sealed class ProfileResponse
+    {
+        public required string Username { get; init; }
+        public required string Bio { get; init; }
+        public required string FriendCode { get; init; }
+    }
+}

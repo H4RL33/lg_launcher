@@ -50,6 +50,12 @@ Steam images are staged beside the target cache entry and decoded before publica
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
 
+## `src/SocialAccountsClient.cs`
+
+Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked username and bio edits. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. It bounds response sizes and time, rejects redirects, and sends credentials in request bodies and sessions in bearer headers. The client holds no profile store or account-provider configuration of its own.
+
+[Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
+
 ## `src/GameSessions.cs`
 
 [Source](../../src/GameSessions.cs)

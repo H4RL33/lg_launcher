@@ -14,6 +14,7 @@ The Windows production build enters through `Program.Main`, then Avalonia's clas
 | [Web workspace](web.md) | Windows browser tabs, bookmarks, downloads, Magnet links, local files, and the shared file and folder picker. |
 | [RSS and Atom](rss.md) | Subscriptions, imports, parsing, article views, caching, and images. |
 | [Notifications](notifications.md) | History, event deduplication, and Windows delivery. |
+| [Social Tools](social.md) | Optional account enrollment, sign-in, profile editing, and isolated verification. |
 | [Official updates](updates.md) | Feed validation, download, Windows executable replacement, or rollback. |
 | [Desktop verification](verification.md) | Isolated profile fixtures, visual smoke tests, the updater test worker, and the [controlled torrent fixture](web.md#avalonialglauncherdesktoptorrentpauseverificationcs). |
 
