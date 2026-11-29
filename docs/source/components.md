@@ -16,6 +16,8 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 `GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width.
 
+`LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. A left-weighted shade keeps the logo or wrapped title legible. The title supplies the accessible action label in both display states. The host owns the media and command.
+
 [Source](../../avalonia/LGLauncher.Components/Widgets.cs)
 
 - **Purpose** — Defines the bindable contracts for `StatusIndicator`, `LibraryRow`, `GameCard`, `CollectionCard`, and `ArtworkToolbar`. Library rows accept a bitmap or a symbolic icon in the same rounded icon slot. Game cards derive portrait height from their tile width. Home supplies the known column width before measurement, and every card updates when its arranged width changes. Library rows derive the icon radius from its bounds. Feature actions belong to the host.
