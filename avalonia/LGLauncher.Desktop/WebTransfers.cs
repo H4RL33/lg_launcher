@@ -70,6 +70,7 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
     internal Func<bool, Task>? HoldTorrent { get; set; }
     internal bool HeldForGameplay { get; private set; }
     internal bool GameplayActive { get; private set; }
+    internal bool ShutdownCancellationRequested { get; private set; }
     internal void QueueForGameplay()
     {
         GameplayActive = HeldForGameplay = true;
@@ -121,17 +122,19 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
         }
     }
 
-    internal void RequestCancel()
+    internal void RequestCancel(bool forShutdown = false)
     {
         if (!CanCancel) return;
         var cancel = Interlocked.Exchange(ref _cancel, null);
         if (cancel == null) return;
+        ShutdownCancellationRequested = forShutdown;
         try
         {
             cancel();
         }
         catch
         {
+            ShutdownCancellationRequested = false;
             Interlocked.CompareExchange(ref _cancel, cancel, null);
             throw;
         }
@@ -1791,11 +1794,13 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
             // Continue shutdown after any interrupted user removal.
         }
 
+        // Publish completed browser downloads and retain already-reported failures before cancelling live operations.
+        PollBrowserDownloads();
         foreach (var item in _items.ToArray())
         {
             try
             {
-                item.RequestCancel();
+                item.RequestCancel(forShutdown: true);
             }
             catch (Exception error) when (IsTransferFailure(error))
             {

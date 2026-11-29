@@ -435,10 +435,14 @@ internal sealed partial class Launcher
     private string LinkedTransferStatus(Game game)
     {
         var transfer = GameTransfer(game);
-        if (transfer == null) return game.SetupTransferOutcome ?? "Transfer interrupted";
-        var snapshot = transfer.Snapshot;
+        return transfer == null ? game.SetupTransferOutcome ?? "Transfer interrupted" : LinkedTransferStatus(transfer, transfer.Snapshot);
+    }
+
+    private static string LinkedTransferStatus(WebTransfer transfer, WebTransferSnapshot snapshot)
+    {
         if (snapshot.OutputPath != null) return "Awaiting setup";
         var progress = snapshot.Progress;
+        if (progress.State == WebDownloadState.Cancelled && transfer.ShutdownCancellationRequested) return "Transfer interrupted";
         if (progress.State == WebDownloadState.Active && progress.Total > 0)
             return $"Downloading {Math.Clamp(100d * progress.Received / progress.Total.Value, 0, 100):0}%";
         return transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped ? "Paused for gameplay" : DescribeWebTransferState(progress);
@@ -450,13 +454,18 @@ internal sealed partial class Launcher
             _pendingTransferOutcomes.Remove(game);
         foreach (var game in _library.Games.Where(game => game.SetupTransferId != null))
         {
-            var status = LinkedTransferStatus(game);
-            var snapshot = GameTransfer(game)?.Snapshot;
-            if (snapshot != null && (snapshot.OutputPath != null || snapshot.Progress.State is WebDownloadState.Failed or WebDownloadState.Cancelled)
-                && game.SetupTransferOutcome != status)
+            var status = game.SetupTransferOutcome ?? "Transfer interrupted";
+            if (GameTransfer(game) is { } transfer)
             {
-                var folder = PublishedGameFolder(snapshot.OutputPath, game.SetupTransferFolder);
-                _pendingTransferOutcomes[game] = (status, folder);
+                var snapshot = transfer.Snapshot;
+                status = LinkedTransferStatus(transfer, snapshot);
+                var terminal = snapshot.OutputPath != null || snapshot.Progress.State == WebDownloadState.Failed ||
+                    (snapshot.Progress.State == WebDownloadState.Cancelled && !transfer.ShutdownCancellationRequested);
+                if (terminal && game.SetupTransferOutcome != status)
+                {
+                    var folder = PublishedGameFolder(snapshot.OutputPath, game.SetupTransferFolder);
+                    _pendingTransferOutcomes[game] = (status, folder);
+                }
             }
             if (_pendingTransferOutcomes.TryGetValue(game, out var pending)) status = pending.Outcome;
             GetEntry(game).SetTransferStatus(status);
