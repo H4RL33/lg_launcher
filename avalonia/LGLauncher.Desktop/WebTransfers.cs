@@ -88,20 +88,24 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
 
     internal Task RequestStopAsync() => RunCommandAsync(async () =>
     {
-        if (!CanStop || Stop == null) return;
-        if (Snapshot.Progress.State == WebDownloadState.Active || HoldTorrent != null) await Stop();
+        if (!CanStop || Stop is not { } stop) return;
+        if (Snapshot.Progress.State == WebDownloadState.Active || HoldTorrent != null) await stop();
         HeldForGameplay = false;
     });
 
     internal Task ApplyGameplayAsync(bool active) => RunCommandAsync(async () =>
     {
+        var start = Start;
+        var stop = Stop;
+        var hold = HoldTorrent;
+        if (Volatile.Read(ref _cancel) == null || start == null || stop == null) return;
         GameplayActive = active;
         if (active == HeldForGameplay) return;
-        if (active && (Snapshot.Progress.State != WebDownloadState.Active || Stop == null || Start == null)) return;
-        if (HoldTorrent != null) await HoldTorrent(active);
-        else if (active) await Stop!();
-        else if (Snapshot.Progress.State == WebDownloadState.Stopped && Start != null) await Start();
-        HeldForGameplay = active;
+        if (active && Snapshot.Progress.State != WebDownloadState.Active) return;
+        if (hold != null) await hold(active);
+        else if (active) await stop();
+        else if (Snapshot.Progress.State == WebDownloadState.Stopped) await start();
+        HeldForGameplay = active && Volatile.Read(ref _cancel) != null;
     });
 
     internal async Task RunCommandAsync(Func<Task> command)
@@ -138,6 +142,8 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
         Interlocked.Exchange(ref _cancel, null);
         Start = null;
         Stop = null;
+        HoldTorrent = null;
+        GameplayActive = HeldForGameplay = false;
     }
 }
 

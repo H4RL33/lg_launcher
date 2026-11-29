@@ -208,6 +208,11 @@ internal sealed partial class Launcher
     {
         var path = await PickFile(this, "Choose a game executable", Executables, _library.Folder);
         if (path == null) return;
+        if (IsWebDownloadIncomplete(path))
+        {
+            await Notice("Download in progress", "Choose the installed executable after the download finishes.");
+            return;
+        }
         var existing = _library.Games.Find(game => game.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
@@ -313,6 +318,12 @@ internal sealed partial class Launcher
             }
         }
         pathField.IsEnabled = adding ? selectedTransfer == null : game.SetupTransferId == null || CanSetUpTransferGame(game);
+        if (!adding && game.SetupTransferId != null)
+        {
+            LinkedTransferChanged += RefreshExecutable;
+            dialog.Closed += (_, _) => LinkedTransferChanged -= RefreshExecutable;
+        }
+        void RefreshExecutable() => pathField.IsEnabled = CanSetUpTransferGame(game);
         Field(body, "Executable", pathField);
         if (game.SetupTransferId != null)
             body.Children.Add(Label("Choose the installed game executable after downloading and installing the game.", muted: true));
@@ -442,7 +453,7 @@ internal sealed partial class Launcher
                 if (!Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
                     ((adding || !path.Equals(game.Path, StringComparison.OrdinalIgnoreCase)) && !File.Exists(path)))
                 { error.Text = "Choose an existing .exe file."; return; }
-                if (transferId != null && (!CanSetUpTransferGame(game) || WebTransfers.IsIncompletePath(path)))
+                if (IsWebDownloadIncomplete(path) || transferId != null && !CanSetUpTransferGame(game))
                 { error.Text = "Wait for the download to finish and choose the installed executable."; return; }
                 if (_library.Games.Any(entry => entry != game && path.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)))
                 { error.Text = "This executable is already in the library."; return; }
@@ -497,7 +508,11 @@ internal sealed partial class Launcher
             game.SetupTransferOutcome = pending ? game.SetupTransferOutcome : null;
             if (pending && selectedTransfer is { Snapshot: { } snapshot })
             {
-                if (snapshot.OutputPath != null) game.SetupTransferOutcome = "Awaiting setup";
+                if (snapshot.OutputPath != null)
+                {
+                    game.SetupTransferOutcome = "Awaiting setup";
+                    game.SetupTransferFolder = PublishedGameFolder(snapshot.OutputPath, selectedTransfer.TargetDirectory);
+                }
                 else if (snapshot.Progress.State is WebDownloadState.Cancelled or WebDownloadState.Failed)
                     game.SetupTransferOutcome = DescribeWebTransferState(snapshot.Progress);
             }

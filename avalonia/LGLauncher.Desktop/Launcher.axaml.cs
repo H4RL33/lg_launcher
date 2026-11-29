@@ -717,7 +717,7 @@ internal sealed partial class Launcher : Window
         Status("Scanning library folder…");
         try
         {
-            var found = await Task.Run(() => Discovery.Scan(folder, work.Token), work.Token);
+            var found = await Task.Run(() => Discovery.Scan(folder, work.Token, IsWebDownloadIncomplete), work.Token);
             if (_scan != work || _closed) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
             _discoveries = found.Where(item => !excluded.Contains(item.Path)).ToList();
@@ -759,6 +759,11 @@ internal sealed partial class Launcher : Window
     {
         if (_updateHandoff) return;
         if (game == null || game.SetupTransferId != null || _playing.Contains(game.Id)) return;
+        if (!string.IsNullOrEmpty(game.Path) && IsWebDownloadIncomplete(game.Path))
+        {
+            Status("Wait for the game executable to finish downloading.");
+            return;
+        }
         if (!CanPlayWithMods(game)) { Status("Finish or recover the mod file operation before launching this game."); return; }
         try
         {

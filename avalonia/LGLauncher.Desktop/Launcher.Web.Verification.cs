@@ -1036,6 +1036,7 @@ internal sealed partial class Launcher
             "A pending transfer exposed Play or failed to show sidebar progress.");
         Launch(pendingGame);
         Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
+        var initialSize = ClientSize;
         foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
         {
             Width = width;
@@ -1048,11 +1049,29 @@ internal sealed partial class Launcher
                 bottom.Y <= item.Bounds.Height, "The sidebar clipped a linked game's download progress.");
             Capture(Path.Combine(captures, $"transfer-game-{width}.png"));
         }
+        Width = initialSize.Width;
+        Height = initialSize.Height;
+        await WaitFor(() => Math.Abs(ClientSize.Width - initialSize.Width) < 2, "The linked game fixture could not restore the window.");
         Navigate(Page.Web);
         SelectWebView(WebView.Downloads);
-        state = WebDownloadState.Failed;
-        queue.PollBrowserDownloads();
-        RefreshLinkedTransferGames();
+        var watching = ShowGameEditor(pendingGame, false, (_, _) => Task.FromResult<List<string>?>(null));
+        UpdateLayout();
+        var waitingField = DialogHost.GetVisualDescendants().OfType<TextBox>().Single(field => AutomationProperties.GetName(field) == "Executable");
+        Require(!waitingField.IsEffectivelyEnabled, "The editor enabled executable setup during an active download.");
+        var libraryPath = Path.Combine(Program.DataDirectory, "library.json");
+        using (File.Open(libraryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            state = WebDownloadState.Failed;
+            queue.PollBrowserDownloads();
+            RefreshLinkedTransferGames();
+            Require(pendingGame.SetupTransferOutcome == null && _pendingTransferOutcomes.ContainsKey(pendingGame),
+                "An unsaved transfer outcome was committed in memory or lost its retry.");
+            Require(waitingField.IsEffectivelyEnabled, "The open editor kept executable setup disabled after the transfer ended.");
+        }
+        _nextTransferSaveAttempt = 0;
+        await WaitFor(() => !_pendingTransferOutcomes.ContainsKey(pendingGame), "The terminal transfer did not retry its failed save.");
+        DialogHost.DismissTop();
+        await watching;
         Require(_store.Load().Games.Single(game => game.Id == pendingGame.Id).SetupTransferOutcome == "Failed",
             "The failed transfer outcome did not survive reloading the library.");
         InvokeWebFixtureMenu(await OpenWebFixtureMenu(row), "Remove");
@@ -1112,6 +1131,7 @@ internal sealed partial class Launcher
 
     internal async Task VerifyTransfersOnly(string preview)
     {
+        await VerifyTransferGuards();
         Navigate(Page.Web);
         SelectWebView(WebView.Downloads);
         var queue = WebTransferQueue;
@@ -1146,6 +1166,48 @@ internal sealed partial class Launcher
         var completed = queue.Items.Single(item => item.Snapshot.Name == "awaiting-setup.zip");
         await LinkTransferToGame(FindWebTableRow(_webDownloads!, completed.Snapshot.Name), completed);
         Capture(preview);
+    }
+
+    private async Task VerifyTransferGuards()
+    {
+        var disposable = Directory.CreateDirectory(Path.Combine(Program.DataDirectory, "watched fixture")).FullName;
+        var queue = new WebTransfers(disposable, Path.Combine(disposable, "private"));
+        var executable = queue.ReserveBrowserPath("partial.exe");
+        try
+        {
+            await File.WriteAllTextAsync(executable, "Incomplete fixture");
+            Require(Discovery.Scan(disposable, CancellationToken.None, IsWebDownloadIncomplete).Count == 0,
+                "Discovery surfaced a live staged executable.");
+            var game = new Game { Title = "Incomplete game", Path = executable };
+            var add = ShowGameEditor(game, true, (_, _) => Task.FromResult<List<string>?>(null));
+            UpdateLayout();
+            ClickWebDialogAction("Add to library");
+            Require(DialogHost.HasModal && !_library.Games.Contains(game), "Add game registered a live staged executable.");
+            DialogHost.DismissTop();
+            await add;
+            Launch(game);
+            Require(!DialogHost.HasModal && !_playing.Contains(game.Id), "Launch tried to run a live staged executable.");
+        }
+        finally
+        {
+            queue.ReleaseBrowserPath(executable);
+            await queue.StopAsync();
+        }
+
+        var resumed = false;
+        var held = new WebTransfer(new("Held", new(0, 1, WebDownloadState.Active)), () => { }, disposable)
+        {
+            Start = () => Task.CompletedTask,
+            Stop = () => Task.CompletedTask,
+            HoldTorrent = _ => { resumed = true; return Task.CompletedTask; },
+        };
+        held.QueueForGameplay();
+        var release = new TaskCompletionSource();
+        var removal = held.RunCommandAsync(async () => { await release.Task; held.ReleaseCommands(); });
+        var automaticResume = held.ApplyGameplayAsync(false);
+        release.SetResult();
+        await Task.WhenAll(removal, automaticResume);
+        Require(!resumed && !held.HeldForGameplay && !held.GameplayActive, "A queued gameplay command restarted a released transfer.");
     }
 
     internal void VerifyTransferReopen(string preview)
@@ -1449,28 +1511,17 @@ internal sealed partial class Launcher
         var position = await browser.ExecuteScriptAsync(
             "(() => { const r = document.querySelector('a').getBoundingClientRect(); return [r.x + 8, r.y + 6]; })()");
         var point = JsonSerializer.Deserialize<double[]>(position)!;
-        string? hoveredAddress = null;
-        browser.StatusBarTextChanged += RecordHover;
-        try
-        {
-            await browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", """{"type":"mouseMoved","x":0,"y":0}""");
-            await browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
-                JsonSerializer.Serialize(new { type = "mouseMoved", x = point[0], y = point[1] }));
-            await WaitFor(() => hoveredAddress?.EndsWith("/two", StringComparison.Ordinal) == true,
-                "The WebView2 renderer did not register the link hover.");
-            Require(!browser.Settings.IsStatusBarEnabled, "The native browser hover overlay was not disabled.");
-            Require(!browserView.GetVisualDescendants().OfType<Popup>().Any(popup => popup.IsOpen),
-                "Hovering a link opened a launcher popup.");
-            var viewportBottom = host.TranslatePoint(new Point(0, host.Bounds.Height), browserView);
-            Require(host.Bounds.Size == rendererSize && viewportBottom is { Y: var edge } &&
-                Math.Abs(edge - browserView.Bounds.Height) < 1, "Hovering a link changed the browser viewport.");
-        }
-        finally
-        {
-            browser.StatusBarTextChanged -= RecordHover;
-        }
-
-        void RecordHover(object? sender, object args) => hoveredAddress = browser.StatusBarText;
+        await browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", """{"type":"mouseMoved","x":0,"y":0}""");
+        await browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+            JsonSerializer.Serialize(new { type = "mouseMoved", x = point[0], y = point[1] }));
+        var hovered = await browser.ExecuteScriptAsync("document.querySelector('a:hover')?.pathname");
+        Require(hovered == "\"/two\"", "The WebView2 renderer did not register the link hover.");
+        Require(!browser.Settings.IsStatusBarEnabled, "The native browser hover overlay was not disabled.");
+        Require(!browserView.GetVisualDescendants().OfType<Popup>().Any(popup => popup.IsOpen),
+            "Hovering a link opened a launcher popup.");
+        var viewportBottom = host.TranslatePoint(new Point(0, host.Bounds.Height), browserView);
+        Require(host.Bounds.Size == rendererSize && viewportBottom is { Y: var edge } &&
+            Math.Abs(edge - browserView.Bounds.Height) < 1, "Hovering a link changed the browser viewport.");
     }
 
     private static async Task VerifyWebAdBlocking(CoreWebView2 browser)

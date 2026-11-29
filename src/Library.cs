@@ -361,7 +361,7 @@ namespace LGLauncher
             Path = path;
         }
 
-        public static List<Discovery> Scan(string root, CancellationToken token)
+        public static List<Discovery> Scan(string root, CancellationToken token, Func<string, bool> excludePath = null)
         {
             var games = new List<Discovery>();
             root = new DirectoryInfo(root).FullName.TrimEnd(System.IO.Path.DirectorySeparatorChar);
@@ -371,12 +371,14 @@ namespace LGLauncher
             {
                 token.ThrowIfCancellationRequested();
                 var folder = folders.Pop();
+                if (excludePath != null && excludePath(folder.Item1)) continue;
                 try
                 {
                     foreach (var path in Directory.EnumerateFiles(folder.Item1, "*.exe"))
                     {
                         token.ThrowIfCancellationRequested();
                         if (!String.Equals(System.IO.Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (excludePath != null && excludePath(path)) continue;
                         var name = System.IO.Path.GetFileNameWithoutExtension(path);
                         if (Regex.IsMatch(name, @"^(unins|unitycrashhandler|crashreport|crashpad|vc_redist|vcredist|dxsetup|easyanticheat).*|^(setup|install|uninstall|updater|repair)([-_. ].*|\d*)$", RegexOptions.IgnoreCase)) continue;
                         games.Add(new Discovery(folder.Item2 ?? FriendlyName(name), path));
