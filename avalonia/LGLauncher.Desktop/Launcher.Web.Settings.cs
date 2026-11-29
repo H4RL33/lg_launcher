@@ -136,6 +136,8 @@ internal sealed partial class Launcher
             BandwidthField("Download limit", () => preferences.WebTorrentDownloadKiB, value => preferences.WebTorrentDownloadKiB = value),
             BandwidthField("Upload limit", () => preferences.WebTorrentUploadKiB, value => preferences.WebTorrentUploadKiB = value),
             PreferenceRow("Stop ratio", ratio, "Seed until uploads reach this multiple of the downloaded data. Enter 0 to stop on completion.")));
+        var testConnection = ActionButton("Test connection", () => _ = ShowQbittorrentConnection());
+        testConnection.HorizontalAlignment = HorizontalAlignment.Right;
         return new StackPanel
         {
             Spacing = 14,
@@ -143,9 +145,91 @@ internal sealed partial class Launcher
             {
                 Section("Gameplay", PreferenceToggle("Pause transfers during gameplay", "Resume automatically after the last game closes.",
                     preferences.PauseTransfersDuringGameplay, value => preferences.PauseTransfersDuringGameplay = value, ApplyGameplayTransferPreference)),
+                Section("qBittorrent", PreferenceRow("WebUI connection",
+                    testConnection, "Check access to your qBittorrent instance.")),
                 torrent,
             }
         };
+    }
+
+    private async Task ShowQbittorrentConnection()
+    {
+        var dialog = new ModalDialog("qBittorrent connection", 453);
+        var address = ModalTextField(null, "WebUI address");
+        address.PlaceholderText = "http://127.0.0.1:8080";
+        var username = ModalTextField(null, "Username");
+        var password = ModalTextField(null, "Password");
+        password.PasswordChar = '●';
+        password.IsUndoEnabled = false;
+        dialog.Body.Children.Add(Label("Use HTTPS when qBittorrent is on another device. The launcher uses these credentials for this test.", muted: true));
+        Field(dialog.Body, "WebUI address", address);
+        Field(dialog.Body, "Username", username);
+        Field(dialog.Body, "Password", password);
+        var status = Label("", muted: true);
+        status.IsVisible = false;
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        dialog.Body.Children.Add(status);
+
+        using var lifetime = new CancellationTokenSource();
+        var fields = new[] { address, username, password };
+        var test = new Button { Content = "Test connection", Classes = { "lg", "primary" } };
+        Click(test, () => _ = Check());
+        dialog.Footer.Children.Add(ActionButton("Cancel", () => dialog.Close(), "quiet"));
+        dialog.Footer.Children.Add(test);
+        dialog.DefaultButton = test;
+        dialog.InitialFocus = address;
+        foreach (var field in fields)
+        {
+            field.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBox.TextProperty) status.IsVisible = false;
+            };
+        }
+        dialog.Closed += (_, _) =>
+        {
+            lifetime.Cancel();
+            password.Clear();
+        };
+        await ShowModal(dialog);
+
+        async Task Check()
+        {
+            if (!test.IsEnabled) return;
+            var token = lifetime.Token;
+            test.IsEnabled = false;
+            foreach (var field in fields) field.IsEnabled = false;
+            status.Foreground = this.FindResource("LG.Muted") as IBrush;
+            status.Text = "Checking the WebUI…";
+            status.IsVisible = true;
+            QbittorrentConnectionResult result;
+            try
+            {
+                result = await QbittorrentConnection.CheckAsync(address.Text, username.Text, password.Text, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            if (token.IsCancellationRequested) return;
+
+            var connected = result.Status == QbittorrentConnectionStatus.Connected;
+            status.Foreground = this.FindResource(connected ? "LG.Success" : "LG.Error") as IBrush;
+            status.Text = result.Status switch
+            {
+                QbittorrentConnectionStatus.Connected => $"Connected to qBittorrent {result.ApplicationVersion}. Web API {result.WebApiVersion}.",
+                QbittorrentConnectionStatus.InvalidAddress => "Enter an HTTPS WebUI address or an HTTP loopback address.",
+                QbittorrentConnectionStatus.MissingCredentials => "Enter your WebUI username and password.",
+                QbittorrentConnectionStatus.AuthenticationFailed => "The WebUI rejected the sign-in. Check your credentials and WebUI access settings.",
+                QbittorrentConnectionStatus.AuthenticationDisabled => "The WebUI allows access without signing in. Require authentication for this address to test credentials.",
+                QbittorrentConnectionStatus.Redirected => "The WebUI redirected the test. Enter its final address.",
+                QbittorrentConnectionStatus.UnexpectedResponse => "The server returned an unexpected response. Check the WebUI address.",
+                QbittorrentConnectionStatus.TimedOut => "The WebUI took too long to respond.",
+                _ => "Could not reach the WebUI. Check the address and TLS settings."
+            };
+            status.IsVisible = true;
+            foreach (var field in fields) field.IsEnabled = true;
+            test.IsEnabled = true;
+        }
     }
 
     private Control BuildFileViewerSettings()

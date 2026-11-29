@@ -126,7 +126,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 [Source](../../tests/LGLauncher.CoreTests.csproj)
 
 - **Purpose** — Builds the Windows core fixture runner as a .NET 10 console application. It links the model and services that the Desktop project uses.
-- **Depends on** — The .NET 10 SDK, `CoreTests.cs`, and the linked C# files from `src/`.
+- **Depends on** — The .NET 10 SDK, `CoreTests.cs`, `QbittorrentConnectionTests.cs`, and the linked C# files from `src/`.
 - **Used by** — `build.ps1 -Test` and the pull-request workflow.
 
 ## `tests/CoreTests.cs`
@@ -136,6 +136,12 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 - **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
+
+## `tests/QbittorrentConnectionTests.cs`
+
+Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, and cancellation. Run with the core fixtures.
+
+[qBittorrent fixture source](../../tests/QbittorrentConnectionTests.cs) · [Connection service](core.md#srcqbittorrentconnectioncs)
 
 ## `tests/Verify-AvaloniaMigration.ps1`
 

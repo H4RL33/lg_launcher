@@ -377,7 +377,8 @@ internal sealed partial class Launcher
     {
         await VerifySection("Browser", "Privacy & Security", "Search & Home",
             "Enable uBO Lite", "Enable pop-up blocking", "Show single tab");
-        await VerifySection("Transfer Manager", "Torrent", null, "Enable DHT");
+        await VerifySection("Transfer Manager", "Torrent", "qBittorrent", "Enable DHT");
+        await VerifyQbittorrentConnectionDialog(captures);
         await VerifySection("File Viewer", "View", null, "Show hidden files", "Show file extensions");
         Navigate(Page.Home);
 
@@ -478,6 +479,75 @@ internal sealed partial class Launcher
                     await WaitFor(() => !menu.IsOpen, "The search provider menu did not finish closing.");
                 }
             }
+        }
+    }
+
+    private async Task VerifyQbittorrentConnectionDialog(string captures)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        using var lifetime = new CancellationTokenSource();
+        listener.Start();
+        var serve = ServeWebFixture(listener, lifetime.Token);
+        var profile = Path.Combine(Program.DataDirectory, "library.json");
+        var savedProfile = File.ReadAllText(profile);
+        var size = (Width, Height);
+        try
+        {
+            var open = PageBody.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Test connection"));
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(ActiveModDialog is { } active && AutomationProperties.GetName(active) == "qBittorrent connection",
+                "Transfer Manager did not open the qBittorrent connection dialog.");
+            var dialog = ActiveModDialog!;
+            UpdateLayout();
+            var address = FieldNamed("WebUI address");
+            var username = FieldNamed("Username");
+            var password = FieldNamed("Password");
+            var status = dialog.Body.Children.OfType<TextBlock>().Last();
+            var test = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Test connection"));
+            Require(password.PasswordChar != '\0' && !password.RevealPassword && !password.IsUndoEnabled,
+                "The qBittorrent credential field was not masked or retained undo history.");
+
+            address.Text = "http://nas.example.test:8080/";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(status.IsVisible && status.Text?.Contains("HTTPS", StringComparison.Ordinal) == true,
+                "The connection dialog did not explain its WebUI address requirement.");
+            UpdateLayout();
+            Capture(Path.Combine(captures, "qbittorrent-connection-invalid.png"));
+
+            address.Text = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/qbt";
+            username.Text = "fixture";
+            password.Text = "wrong password";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => test.IsEnabled && status.IsEffectivelyVisible &&
+                status.Text?.StartsWith("The WebUI rejected", StringComparison.Ordinal) == true,
+                "The connection dialog did not surface rejected credentials.");
+            password.Text = "fixture password";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => test.IsEnabled && status.IsEffectivelyVisible &&
+                status.Text == "Connected to qBittorrent 5.3.0. Web API 2.16.2.",
+                "The connection dialog did not show both authenticated version values.");
+            foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The qBittorrent connection dialog window did not resize.");
+                UpdateLayout();
+                Require(test.IsEffectivelyVisible && dialog.Bounds.Width <= ClientSize.Width && dialog.Bounds.Height <= ClientSize.Height,
+                    "The qBittorrent connection dialog did not fit the available window.");
+                Capture(Path.Combine(captures, $"qbittorrent-connection-{width}.png"));
+            }
+            dialog.Close();
+            Require(string.IsNullOrEmpty(password.Text) && File.ReadAllText(profile) == savedProfile,
+                "The qBittorrent connection test retained the password or changed the library file.");
+
+            TextBox FieldNamed(string name) => dialog.GetVisualDescendants().OfType<TextBox>()
+                .Single(field => AutomationProperties.GetName(field) == name);
+        }
+        finally
+        {
+            if (ActiveModDialog is { } active && AutomationProperties.GetName(active) == "qBittorrent connection") active.Close();
+            (Width, Height) = size;
+            lifetime.Cancel();
+            await serve;
         }
     }
 
@@ -1753,6 +1823,8 @@ internal sealed partial class Launcher
                 var line = await request.ReadLineAsync(token).ConfigureAwait(false);
                 if (line == null) continue;
                 var rangeStart = 0;
+                var contentLength = 0;
+                var hasQbitCookie = false;
                 string? header;
                 do
                 {
@@ -1760,10 +1832,19 @@ internal sealed partial class Launcher
                     const string rangePrefix = "Range: bytes=";
                     if (header?.StartsWith(rangePrefix, StringComparison.OrdinalIgnoreCase) == true)
                         int.TryParse(header[rangePrefix.Length..].Split('-', 2)[0], out rangeStart);
+                    if (header?.StartsWith("Content-Length: ", StringComparison.OrdinalIgnoreCase) == true)
+                        int.TryParse(header["Content-Length: ".Length..], out contentLength);
+                    if (string.Equals(header, "Cookie: QBT_SID_fixture=web-fixture", StringComparison.OrdinalIgnoreCase))
+                        hasQbitCookie = true;
                 }
                 while (!string.IsNullOrEmpty(header));
 
                 var target = line.Split(' ').ElementAtOrDefault(1);
+                if (target?.StartsWith("/qbt/api/v2/", StringComparison.Ordinal) == true)
+                {
+                    await ServeQbittorrentFixture(target, stream, request, contentLength, hasQbitCookie, token).ConfigureAwait(false);
+                    continue;
+                }
                 if (target == "/slow")
                 {
                     await ServeSlowWebFixture(stream, rangeStart, token).ConfigureAwait(false);
@@ -1802,5 +1883,29 @@ internal sealed partial class Launcher
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
+    }
+
+    private static async Task ServeQbittorrentFixture(string path, NetworkStream stream, StreamReader request,
+        int contentLength, bool authenticated, CancellationToken token)
+    {
+        string response;
+        if (path == "/qbt/api/v2/auth/login")
+        {
+            var login = new char[Math.Clamp(contentLength, 0, 256)];
+            var read = await request.ReadBlockAsync(login, token).ConfigureAwait(false);
+            response = read == contentLength && new string(login) == "username=fixture&password=fixture+password"
+                ? "HTTP/1.1 204 No Content\r\nSet-Cookie: QBT_SID_fixture=web-fixture; Path=/qbt/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                : "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        }
+        else if (!authenticated)
+        {
+            response = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        }
+        else
+        {
+            var version = path == "/qbt/api/v2/app/version" ? "v5.3.0" : path == "/qbt/api/v2/app/webapiVersion" ? "2.16.2" : "";
+            response = $"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {version.Length}\r\nConnection: close\r\n\r\n{version}";
+        }
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(response), token).ConfigureAwait(false);
     }
 }

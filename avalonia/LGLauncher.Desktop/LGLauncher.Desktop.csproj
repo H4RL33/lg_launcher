@@ -39,6 +39,6 @@
     <EmbeddedResource Include="Web.LICENSE.txt" />
     <EmbeddedResource Include="Assets/SearchProviders/*.png" LogicalName="LGLauncher.SearchProviders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="uBOLite.edge.zip" LogicalName="LGLauncher.uBOLite.edge.zip" />
-    <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs" LinkBase="Core" />
+    <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs;../../src/QbittorrentConnection.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

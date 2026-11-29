@@ -2,7 +2,7 @@
 
 [Source map](README.md) · [Desktop](desktop/README.md)
 
-These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile `Library.cs`, `ProfileStorage.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and `LauncherNotifications.cs` with the same SDK. Artwork framing is exercised through the desktop checks.
+These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile the shared profile, Steam, game session, notification, and qBittorrent connection code with the same SDK. Artwork framing is exercised through the desktop checks.
 
 ## `src/Library.cs`
 
@@ -49,6 +49,15 @@ Steam images are staged beside the target cache entry and decoded before publica
 `GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
+
+## `src/QbittorrentConnection.cs`
+
+Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client and cookie jar. It accepts HTTPS addresses and HTTP loopback, preserves a reverse proxy path, and rejects URLs with embedded credentials, queries, or fragments. It checks that the version endpoint requires authentication before posting form-encoded credentials. It follows no redirects and verifies the resulting session with the application version and Web API version endpoints. The server controls the cookie name. Requests and response bodies are bounded. The client attempts logout after a session is issued, including on cancellation, and then discards the cookie jar.
+
+- **Depends on** .NET HTTP and cookie handling and the qBittorrent Web API.
+- **Used by** Transfer Manager's connection dialog and the loopback core fixtures.
+
+[Connection source](../../src/QbittorrentConnection.cs) · [Transfer settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs) · [qBittorrent Web API](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-5.0%29)
 
 ## `src/GameSessions.cs`
 
