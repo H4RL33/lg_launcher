@@ -36,6 +36,19 @@ internal static class CoreTests
         }
     }
 
+    private sealed class SteamSearchResponse : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var hasMatch = request.RequestUri.Query.EndsWith("&term=Elden", StringComparison.Ordinal);
+            var json = hasMatch
+                ? """{"items":[{"id":100,"name":"Elden Gunfire"},{"id":1245620,"name":"ELDEN RING"}]}"""
+                : """{"items":[]}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
+    }
+
     private static void VerifySteamArtworkRefresh(string root)
     {
         var artwork = Path.Combine(root, "steam-artwork");
@@ -172,6 +185,11 @@ internal static class CoreTests
             Check(SteamCatalog.ExactMatch("Star Voyage", new[] { matches[1], new SteamMatch(31, "Star Voyage", null) }) == null, "Ambiguous exact titles require manual confirmation");
             var json = "{\"items\":[{\"id\":620,\"name\":\"Portal 2\",\"type\":\"app\",\"tiny_image\":\"https://shared.fastly.steamstatic.com/portal.jpg\"},{\"id\":1,\"name\":\"Bundle\",\"type\":\"bundle\"}]}";
             Check(SteamCatalog.ParseSearch(json).Single().Id == 620, "Store search reads app IDs and skips bundles");
+            using var searchClient = new HttpClient(new SteamSearchResponse());
+            var steamSearch = new SteamCatalog(root, _ => false, searchClient);
+            var similarTitles = steamSearch.Search("Elden Rign", CancellationToken.None).GetAwaiter().GetResult();
+            Check(similarTitles.FirstOrDefault()?.Id == 1245620 && SteamCatalog.ExactMatch("Elden Rign", similarTitles) == null,
+                "A mistyped manual Steam search suggests the closest app and does not auto-match it");
             const string steamIcon = "https://shared.fastly.steamstatic.com/community_assets/images/apps/2380050/7631e6879c528a753c764fb9af22ba7326736655.jpg";
             var iconPage = "<div class='apphub_AppIcon'><img src='" + steamIcon + "'></div>";
             Check(SteamCatalog.FindCommunityIcon(2380050, iconPage) == steamIcon, "Steam Community exposes the square icon for its app");

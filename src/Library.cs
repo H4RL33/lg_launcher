@@ -13,6 +13,7 @@ namespace LGLauncher
     [DataContract]
     internal sealed class Game
     {
+        internal const int CenteredLogoPosition = 50;
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title { get; set; }
         [DataMember] public string Path;
@@ -30,6 +31,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string CustomPortraitFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoFileName { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? RecentLogoPosition { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFile { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public ArtworkPosition ArtworkPosition;
@@ -48,6 +50,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public GameScale Scale { get; set; }
 
         internal bool IsModded { get; set; }
+        internal int EffectiveRecentLogoPosition => Math.Clamp(RecentLogoPosition ?? CenteredLogoPosition, 0, 100);
         internal void RecordPlaytime(long seconds)
         {
             if (seconds <= 0) return;

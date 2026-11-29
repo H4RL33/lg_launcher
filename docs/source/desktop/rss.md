@@ -12,7 +12,7 @@ The Home shelf header links to RSS feed settings and refreshes all enabled feeds
 
 Local imports use the internal picker filtered to RSS, Atom, XML, RDF, and OPML files.
 
-After a refresh, the launcher compares article identities with those previously observed by the notification history. Notifications for new articles include game titles matched against parsed body text. [Notifications](notifications.md)
+Article cards on Home and rows in the RSS list show a **Mentions** line when a library game is found in the body supplied by the feed. The same matching applies to cached articles. After a refresh, the launcher compares article identities with those previously observed by the notification history. New notifications use the same body-text matching and wording as the cards. [Notifications](notifications.md)
 
 - **Depends on** the profile's `RssSubscription` and refresh preferences, `RssReader`, `RssMarkup` block types, `RssArticleImage`, the launcher background work gates, the Downloads queue and folder picker, and the common field, menu, and Home shelf helpers.
 - **Used by** the main window renderer and startup or game session handlers, `Launcher.Home.cs`, navigation history, and `Launcher.Rss.Verification.cs`.

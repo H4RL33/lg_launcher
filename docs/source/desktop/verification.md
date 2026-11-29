@@ -26,7 +26,7 @@ The collection sidebar check opens a collection from its row, compares the game 
 
 The Library fixture opens Home, collapses and reopens the Library sidebar list, checks the plus signs and collection type chooser, and verifies that reverse sorting updates the list and Home grid together. The collection grid fixture checks the modded portrait indicator.
 
-The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, logo and title placement, and the context menu. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels.
+The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, artwork without a gradient, adjustable logo placement, title fallback, and the context menu. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels.
 
 The App Behaviour fixture checks the rendering restart prompt in both directions, deferred restart, restart blocked during gameplay, the saved preference after reopening, and the software compositor. It checks that the Set process priority switch starts off and saves immediately in both directions, and captures Performance at three widths. It also verifies that the reset row dims while both prompts are pending and exercises the same prompt sequence used at startup.
 

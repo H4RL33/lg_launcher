@@ -76,7 +76,45 @@ namespace LGLauncher
             return client;
         }
 
-        public async Task<List<SteamMatch>> Search(string title, CancellationToken token)
+        public async Task<List<SteamMatch>> Search(string title, CancellationToken token, bool allowFallback = true)
+        {
+            var matches = await SearchTerm(title, token).ConfigureAwait(false);
+            if (!allowFallback || matches.Count > 0) return matches;
+
+            var words = Regex.Matches(title, @"[\p{L}\p{Nd}]+").Select(word => word.Value)
+                .Where(word => word.Length >= 4).ToArray();
+            var alternatives = words.Concat(words.Select(word => word[..Math.Max(3, word.Length - 2)]))
+                .Where(term => !term.Equals(title, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(3);
+            foreach (var term in alternatives)
+            {
+                matches = await SearchTerm(term, token).ConfigureAwait(false);
+                if (matches.Count == 0) continue;
+
+                var normalized = Normalize(title);
+                return matches.OrderBy(match => TitleDistance(normalized, Normalize(match.Title))).ToList();
+            }
+            return matches;
+        }
+
+        private static int TitleDistance(string query, string candidate)
+        {
+            var previous = Enumerable.Range(0, query.Length + 1).ToArray();
+            var current = new int[previous.Length];
+            for (var row = 0; row < candidate.Length; row++)
+            {
+                current[0] = row + 1;
+                for (var column = 0; column < query.Length; column++)
+                {
+                    var substitution = previous[column] + (query[column] == candidate[row] ? 0 : 1);
+                    current[column + 1] = Math.Min(substitution, Math.Min(previous[column + 1], current[column]) + 1);
+                }
+                (previous, current) = (current, previous);
+            }
+            return previous[^1];
+        }
+
+        private async Task<List<SteamMatch>> SearchTerm(string title, CancellationToken token)
         {
             await requests.WaitAsync(token).ConfigureAwait(false);
             try

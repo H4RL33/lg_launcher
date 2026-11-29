@@ -846,7 +846,7 @@ internal sealed partial class Launcher : Window
         var token = _background.Token;
         try
         {
-            var match = SteamCatalog.ExactMatch(title, await _steam.Search(title, token));
+            var match = SteamCatalog.ExactMatch(title, await _steam.Search(title, token, allowFallback: false));
             if (token.IsCancellationRequested || !_library.Games.Contains(game) || title != game.Title || game.SteamId > 0) return;
             if (match == null) { Status("No exact Steam match. Use Edit game to select one."); return; }
             game.SteamId = match.Id;

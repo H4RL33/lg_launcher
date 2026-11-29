@@ -110,10 +110,7 @@ internal sealed partial class Launcher
             {
                 token.ThrowIfCancellationRequested();
                 if (!known.Add(key)) continue;
-                var matches = LauncherNotifications.MatchGameTitles(article.Text, gameTitles);
-                var detail = matches.Length == 0
-                    ? feedTitle
-                    : "Mentions " + String.Join(", ", matches.Take(4)) + (matches.Length > 4 ? $" and {matches.Length - 4} more" : "");
+                var detail = RssGameMention(article, gameTitles) ?? feedTitle;
                 var target = RssReader.TryWebAddress(article.Link, out var address) ? address.AbsoluteUri : null;
                 notices.Add(new(LauncherNotificationKind.Rss, key, article.Title, detail, target));
             }

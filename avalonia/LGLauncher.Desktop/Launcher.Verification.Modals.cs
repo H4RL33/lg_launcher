@@ -63,12 +63,18 @@ internal sealed partial class Launcher
         SelectGame(game);
         EditGameButton.Focus();
         var steamResult = new TaskCompletionSource<List<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var steamMatches = new TaskCompletionSource<List<SteamMatch>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var searchedTitle = "";
         var requestedSteamId = 0;
         var originalGenres = game.Genres?.ToArray() ?? [];
         var editing = ShowGameEditor(game, false, (id, _) =>
         {
             requestedSteamId = id;
             return steamResult.Task;
+        }, (query, _) =>
+        {
+            searchedTitle = query;
+            return steamMatches.Task;
         });
         UpdateLayout();
         Require(DialogHost.HasModal && !MainShell.IsEffectivelyEnabled, "The game editor did not block the launcher behind it.");
@@ -83,6 +89,27 @@ internal sealed partial class Launcher
             DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Use Steam tags")),
             "The game editor did not offer manual and Steam tags.");
         await WaitFor(() => title.IsFocused, "Opening Edit game did not focus the title.");
+        app.Focus();
+        app.Text = "Elden Rign";
+        await WaitFor(() => searchedTitle == "Elden Rign", "Typing a title in the Steam App ID field did not request suggestions.");
+        steamMatches.SetResult([new SteamMatch(1245620, "ELDEN RING", null)]);
+        var results = DialogHost.GetVisualDescendants().OfType<ListBox>().Single(list =>
+            AutomationProperties.GetName(list) == "Steam search results");
+        await WaitFor(() => results.IsVisible, "The App ID field did not display its Steam suggestions.");
+        var searchSize = (Width, Height);
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            results.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"steam-app-search-{size.Item1}.png"));
+        }
+        (Width, Height) = searchSize;
+        var originalId = game.SteamId;
+        results.SelectedIndex = 0;
+        Require(app.Text == "1245620" && game.SteamId == originalId,
+            "Selecting a Steam suggestion did not fill the App ID without changing the saved game.");
         var useSteam = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use Steam genres"));
         app.Text = "invalid";
         useSteam.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -139,7 +166,18 @@ internal sealed partial class Launcher
             .Single(text => text.Text?.Contains("recommended", StringComparison.Ordinal) == true).Text).ToArray();
         Require(advice[0]!.Contains("16:9", StringComparison.Ordinal) && advice[1]!.Contains("2:3", StringComparison.Ordinal) &&
             advice[2]!.Contains("transparent PNG", StringComparison.Ordinal), "The image fields did not explain their recommended sizes or format.");
-        metadata.Close();
+        var logoPosition = metadata.GetVisualDescendants().OfType<NumericUpDown>().SingleOrDefault();
+        Require(logoPosition is { Value: 50 }, "Manage metadata did not default the Recently played logo position to centre.");
+        logoPosition!.Value = 25;
+        metadata.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !metadata.IsAttachedToVisualTree(), "Saving the logo position did not close Manage metadata.");
+        var reopenMetadata = ShowGameMetadata(game);
+        UpdateLayout();
+        Require(DialogHost.GetVisualDescendants().OfType<NumericUpDown>().Single().Value == 25 &&
+            _store.Load().Games.Single(entry => entry.Id == game.Id).EffectiveRecentLogoPosition == 25,
+            "Manage metadata did not reopen with the saved per-game logo position.");
+        DialogHost.DismissTop();
+        await reopenMetadata;
         Require(DialogHost.HasModal && title.Text == game.Title && app.Text == "4200", "Managing metadata discarded pending game edits.");
         (Width, Height) = restoreSize;
         UpdateLayout();
