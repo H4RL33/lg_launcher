@@ -21,10 +21,12 @@ internal static class CoreTests
     private sealed class SteamImageResponse : HttpMessageHandler
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
+        public List<Uri> Requests { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            Requests.Add(request.RequestUri);
             if (request.RequestUri.Host == "api.steampowered.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
 
@@ -74,6 +76,64 @@ internal static class CoreTests
         Check(refreshed == portrait && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
             !Directory.EnumerateFiles(artwork, "*.tmp", SearchOption.AllDirectories).Any(),
             "A readable Steam image replaces the existing portrait and removes staged files");
+
+        response.Requests.Clear();
+        var shelf = steam.GetShelfBackdrop(620, CancellationToken.None).GetAwaiter().GetResult();
+        Check(shelf == steam.CachedShelfBackdrop(620) && File.Exists(shelf) &&
+            response.Requests.Single().AbsolutePath.EndsWith("/library_hero.jpg", StringComparison.Ordinal) &&
+            !Directory.Exists(Path.Combine(artwork, "backdrops")),
+            "The shelf requests standard landscape artwork into a separate cache");
+    }
+
+    private static void VerifyGamePlaytime()
+    {
+        Check(Game.TryParsePlaytime(" 1 ", "30", out var seconds) && seconds == 5400 &&
+            Game.TryParsePlaytime("0", "0", out var zero) && zero == 0, "Playtime combines whole hours and minutes");
+        Check(!Game.TryParsePlaytime("-1", "30", out _) && !Game.TryParsePlaytime("1", "60", out _) &&
+            !Game.TryParsePlaytime("1.5", "0", out _) && !Game.TryParsePlaytime("", "1", out _) &&
+            !Game.TryParsePlaytime("2562047788015215", "31", out _), "Invalid and overflowing playtime inputs are rejected");
+        Check(Game.TryParsePlaytime("2562047788015215", "30", out var upper) && upper == Int64.MaxValue / 60 * 60,
+            "The largest whole-minute playtime is supported");
+        var launched = new DateTime(2026, 2, 28, 12, 0, 0, DateTimeKind.Utc);
+        var game = new Game { PlaySeconds = seconds, LastPlayedUtc = launched };
+        game.RecordPlaytime(17);
+        Check(game.PlaySeconds == 5417 && game.LastPlayedUtc == launched, "A tracked session adds to the corrected total");
+        game.PlaySeconds = upper;
+        game.RecordPlaytime(60);
+        Check(game.PlaySeconds == Int64.MaxValue, "A long-running total does not overflow");
+    }
+
+    private static void VerifyRecentlyPlayed(string root)
+    {
+        var store = new LibraryStore(Path.Combine(root, "recent-games"));
+        var now = new DateTime(2026, 5, 31, 12, 0, 0, DateTimeKind.Utc);
+        var cutoff = new DateTime(2026, 2, 28, 12, 0, 0, DateTimeKind.Utc);
+        var library = new Library
+        {
+            Games =
+            [
+                new Game { Title = "Boundary", LastPlayedUtc = cutoff },
+                new Game { Title = "Earlier", LastPlayedUtc = cutoff.AddTicks(-1) },
+                new Game { Title = "B", LastPlayedUtc = now.AddDays(-5) },
+                new Game { Title = "Unplayed" },
+                new Game { Title = "Newest", LastPlayedUtc = now },
+                new Game { Title = "A", LastPlayedUtc = now.AddDays(-5) }
+            ]
+        };
+        store.Save(library);
+        library = store.Load();
+        Check(library.Preferences.RecentlyPlayedMonths == null && library.Preferences.RecentlyPlayedWindow == 3 &&
+            library.RecentlyPlayed(now).Select(game => game.Title).SequenceEqual(["Newest", "A", "B", "Boundary"]),
+            "Legacy profiles use a three-calendar-month window without a count cap");
+        library.Preferences.RecentlyPlayedMonths = 12;
+        store.Save(library);
+        library = store.Load();
+        Check(library.Preferences.RecentlyPlayedWindow == 12 && library.RecentlyPlayed(now).Count() == 5,
+            "The saved Recently played window expands the results");
+        library.Preferences.RecentlyPlayedMonths = 1;
+        Check(library.RecentlyPlayed(now).Count() == 3, "A one-month window removes older matches");
+        library.Preferences.RecentlyPlayedMonths = 0;
+        Check(library.Preferences.RecentlyPlayedWindow == 3, "Invalid saved Recently played windows use the default");
     }
 
     public static void Main(string[] args)
@@ -91,6 +151,8 @@ internal static class CoreTests
         Directory.CreateDirectory(root);
         try
         {
+            VerifyGamePlaytime();
+            VerifyRecentlyPlayed(root);
             var folder = Directory.CreateDirectory(Path.Combine(root, "Star Voyage"));
             var nested = Directory.CreateDirectory(Path.Combine(folder.FullName, "Binaries", "Win64"));
             var executable = Path.Combine(nested.FullName, "Voyage-Win64-Shipping.exe");

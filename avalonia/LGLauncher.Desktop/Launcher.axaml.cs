@@ -478,21 +478,26 @@ internal sealed partial class Launcher : Window
         AddPagination(games.Length, pageSize);
     }
 
-    private GameCard BuildGameCard(Game game, bool showPlaytime = true)
+    private GameCard BuildGameCard(Game game)
     {
         var card = new GameCard
         {
             Title = game.Title,
             IsModded = game.IsModded && !_library.Preferences.HideTileModIndicator,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
-            ShowPlaytime = TrackPlaytime && !_library.Preferences.HideTilePlaytime && showPlaytime && game.PlaySeconds >= 60,
+            ShowPlaytime = TrackPlaytime && !_library.Preferences.HideTilePlaytime && game.PlaySeconds >= 60,
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
             ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
         };
-        var lastLaunched = game.LastPlayedUtc.HasValue ? "Last launched " + FormatDate(game.LastPlayedUtc) : "Never launched";
-        ToolTip.SetTip(card, game.Title + Environment.NewLine + lastLaunched + (game.IsModded ? Environment.NewLine + "Modded" : ""));
+        ToolTip.SetTip(card, GameCardTooltip(game));
         LoadCardArtwork(card, game);
         return card;
+    }
+
+    private string GameCardTooltip(Game game)
+    {
+        var lastLaunched = game.LastPlayedUtc.HasValue ? "Last launched " + FormatDate(game.LastPlayedUtc) : "Never launched";
+        return game.Title + Environment.NewLine + lastLaunched + (game.IsModded ? Environment.NewLine + "Modded" : "");
     }
 
     private void ShowCardGrid(UniformGrid grid)
@@ -637,12 +642,12 @@ internal sealed partial class Launcher : Window
                 : "Close Loosey Launcher? Your games will keep running.";
             if (_playing.Count > 0 && !await Confirm("Games are running", closingMessage)) return;
             var snapshots = _sessions.CurrentTime();
-            foreach (var game in _library.Games)
-                if (snapshots.TryGetValue(game.Id, out var seconds)) game.PlaySeconds += seconds;
+            var previousTotals = _library.Games.Where(game => snapshots.ContainsKey(game.Id))
+                .Select(game => (Game: game, game.PlaySeconds)).ToArray();
+            foreach (var entry in previousTotals) entry.Game.RecordPlaytime(snapshots[entry.Game.Id]);
             if (!Save())
             {
-                foreach (var game in _library.Games)
-                    if (snapshots.TryGetValue(game.Id, out var seconds)) game.PlaySeconds -= seconds;
+                foreach (var entry in previousTotals) entry.Game.PlaySeconds = entry.PlaySeconds;
                 if (!await Confirm("Library could not be saved", "Close Loosey Launcher and discard unsaved changes?")) return;
             }
             _allowClose = true;
@@ -772,7 +777,7 @@ internal sealed partial class Launcher : Window
         var returnedFromPlay = _playing.Count == 0;
         if (returnedFromPlay) RecordGameReturn();
         var game = _library.Games.Find(entry => entry.Id == id);
-        if (game != null) game.PlaySeconds += seconds;
+        game?.RecordPlaytime(seconds);
         var saved = (game != null || returnedFromPlay) && Save();
         if (saved && game != null && TrackPlaytime) Status("Saved playtime for " + game.Title + ".");
         if (returnedFromPlay)

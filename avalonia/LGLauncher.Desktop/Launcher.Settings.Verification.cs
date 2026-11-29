@@ -124,9 +124,23 @@ internal sealed partial class Launcher
         var themeMusic = Setting<ToggleSwitch>("Theme music");
         var storeTags = Setting<ToggleSwitch>("Show Store Tags");
         var rssArticles = Setting<ToggleSwitch>("Display most-recent RSS articles on Home");
+        var recentWindow = Setting<Button>("Recently played window");
         Require(playtime.IsChecked == true && useLogos.IsChecked == true && themeMusic.IsChecked == false && storeTags.IsChecked == true && rssArticles.IsChecked == true &&
             !PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Any(toggle => AutomationProperties.GetName(toggle) == "Unlimited Genres"),
             "An existing profile did not receive the expected library defaults.");
+        Require(AutomationProperties.GetHelpText(recentWindow) == "Current value 3 months" &&
+            _store.Load().Preferences.RecentlyPlayedMonths == null, "A legacy profile did not get the default Recently played window.");
+        recentWindow.BringIntoView();
+        UpdateLayout();
+        var recentMenu = PreferenceMenu(recentWindow);
+        Require(recentMenu.Items.OfType<MenuItem>().Select(item => item.Header)
+            .SequenceEqual(Enumerable.Range(1, 12).Select(months => months == 1 ? "1 month" : $"{months} months")),
+            "Library settings did not offer whole-month choices from 1 through 12.");
+        await ChoosePreference(recentWindow, "12 months");
+        Require(_store.Load().Preferences.RecentlyPlayedMonths == 12, "The selected Recently played window did not persist.");
+        await ChoosePreference(recentWindow, "3 months");
+        Require(_store.Load().Preferences.RecentlyPlayedMonths == null, "Resetting the Recently played window did not restore the profile default.");
+        ContentScroll.Offset = default;
         useLogos.IsChecked = false;
         themeMusic.IsChecked = true;
         storeTags.IsChecked = false;
@@ -172,6 +186,21 @@ internal sealed partial class Launcher
                 $"The Date format menu did not fit both choices at a compact width ({dateMenuWidth:0} DIP).");
             dateMenu.Close();
             await WaitFor(() => !dateMenu.IsOpen, "The Date format menu did not close.");
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+            UpdateLayout();
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-recently-played-{size.Item1}.png"));
+            recentWindow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => recentMenu.IsOpen && recentMenu.RevealProgress == 1, "The Recently played window menu did not open.");
+            var monthScroll = recentMenu.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            monthScroll.Offset = default;
+            CaptureControl(recentMenu, Path.Combine(Path.GetDirectoryName(preview)!, $"library-recently-played-menu-{size.Item1}.png"));
+            if (size.Item1 == 730)
+            {
+                monthScroll.Offset = new Vector(0, monthScroll.ScrollBarMaximum.Y);
+                CaptureControl(recentMenu, Path.Combine(Path.GetDirectoryName(preview)!, "library-recently-played-menu-end-730.png"));
+            }
+            recentMenu.Close();
+            await WaitFor(() => !recentMenu.IsOpen, "The Recently played window menu did not close.");
             ContentScroll.Offset = default;
         }
         (Width, Height) = librarySize;
