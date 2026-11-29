@@ -345,6 +345,36 @@ namespace LGLauncher
             return names.Count > 0 ? names : null;
         }
 
+        public string CachedShelfBackdrop(int id)
+        {
+            if (id <= 0) return null;
+            var path = ShelfBackdropPath(id);
+            return File.Exists(path) ? path : null;
+        }
+
+        private string ShelfBackdropPath(int id) =>
+            Path.Combine(directory, "shelf-backdrops", id.ToString(CultureInfo.InvariantCulture) + ".jpg");
+
+        public async Task<string> GetShelfBackdrop(int id, CancellationToken token, bool refresh = false)
+        {
+            if (id <= 0) return null;
+            var path = ShelfBackdropPath(id);
+            if (!refresh && File.Exists(path)) return path;
+            await backdropRequests.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (!refresh && File.Exists(path)) return path;
+                var tried = new HashSet<string>(StringComparer.Ordinal);
+                var direct = AssetHost + "store_item_assets/steam/apps/" + id.ToString(CultureInfo.InvariantCulture) + "/library_hero.jpg";
+                if (await TrySaveArtwork(path, new[] { direct }, tried, backdropClient, token, replace: refresh).ConfigureAwait(false))
+                    return path;
+                var metadata = await ReadLibraryAssetMetadata(id, token).ConfigureAwait(false);
+                var candidates = LibraryAssetUrls(id, metadata, "library_hero");
+                return await TrySaveArtwork(path, candidates, tried, backdropClient, token, replace: refresh).ConfigureAwait(false) ? path : null;
+            }
+            finally { backdropRequests.Release(); }
+        }
+
         public async Task<string> GetBackdrop(int id, CancellationToken token, bool refresh = false)
         {
             if (id <= 0) return null;

@@ -58,7 +58,7 @@ rg -n -i -C 4 'frosted|lg-menu|lg\.icon\.refresh' docs/ui/catalog.json
 | Confirmation, notice, or edit form | `component.modal-host`, `component.modal-dialog`, `pattern.desktop.dialogs` |
 | Local file upload | `component.media-file-field`, `pattern.desktop.game-media` |
 | Context menu or text editing actions | `helper.launcher-menus`, `component.frosted-context-menu`, `style.menu-item` |
-| Game tile, collection card, or search result | `component.game-card`, `component.collection-card`, `component.library-row`, `pattern.desktop.library-search` |
+| Game tile, Recently played card, collection card, or search result | `component.game-card`, `component.landscape-game-card`, `component.collection-card`, `component.library-row`, `pattern.desktop.library-search` |
 | Icon or palette colour | Search `resourceKey` for `LG.Icon.*` or filter entries with `kind == "token"`. |
 | Artwork-backed surfaces or reduced motion | `pattern.desktop.artwork-renderer`, `style.desktop.artwork-glass`, `state.desktop.motion`, `state.desktop.opaque` |
 | Mod setup, downloads, or installed-mod actions | `pattern.desktop.mods`, `style.warning-panel`, `style.progress-bar` |

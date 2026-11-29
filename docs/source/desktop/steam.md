@@ -8,6 +8,8 @@ Owns the artwork lifecycle in the main window. It selects custom or Steam backdr
 
 The desktop decoder checks source dimensions before rasterising artwork. It accepts up to 16,384 pixels per side and 40 megapixels in total. Each view also limits both decoded dimensions. Card portraits keep their 2:3 resolution within 420 × 630 pixels. The same source limits apply during import, backdrop sampling, and validation of downloaded Steam artwork. Steam downloads require a successful Skia decode before they replace a cache entry. The renderer can retry unreadable cached artwork when fetching is available.
 
+Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 320 × 152 pixels. Cards try custom backdrops, cached Steam detail backdrops, standard Steam Library Heroes cached under `artwork/shelf-backdrops/`, and Steam store headers. On a cold cache, Home requests the standard Hero asset. Game details manage the high-resolution cache separately.
+
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
@@ -40,7 +42,7 @@ Scores neighbouring hues in the existing downsampled artwork, weighting visible 
 Shows the custom or Steam logo in place of the game title when enabled and available. It tries the custom file first, then the launcher cache and local Windows Steam cache before fetching. An unreadable launcher-cached logo can be replaced if the fetch succeeds. It uses a bounded cache for recently used Steam logos and retains an accessible title fallback. It discards decoded images for games that are no longer selected.
 
 - **Depends on** the game's Steam ID and logo preference, `SteamCatalog`, the artwork bitmap decoder, the Windows Steam install location lookup, and `GameLogo` and `GameTitle` in the main window.
-- **Used by** game detail rendering and window cleanup, `Launcher.SteamRefresh.cs` for refreshed logos, and `Launcher.Verification.GameMetadata.cs`.
+- **Used by** game detail rendering and window cleanup, Recently played logo loading, `Launcher.SteamRefresh.cs` for refreshed logos, and `Launcher.Verification.GameMetadata.cs`.
 
 [Game logo source](../../../avalonia/LGLauncher.Desktop/Launcher.GameLogos.cs)
 

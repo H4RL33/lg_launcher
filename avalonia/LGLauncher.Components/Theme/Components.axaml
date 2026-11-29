@@ -243,6 +243,49 @@
                 </Style>
             </ControlTheme>
 
+            <ControlTheme x:Key="{x:Type lg:LandscapeGameCard}" TargetType="lg:LandscapeGameCard">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusAdorner" Value="{x:Null}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Title, RelativeSource={RelativeSource Self}}"/>
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Grid Name="LandscapeFrame" Background="Transparent">
+                            <Border Classes="lg-artwork-clip" Background="{DynamicResource LG.ArtworkFallback}">
+                                <Panel>
+                                    <Image Source="{TemplateBinding Artwork}" Stretch="UniformToFill" IsHitTestVisible="False"/>
+                                    <Border IsHitTestVisible="False">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                                <GradientStop Color="#EB0E111C" Offset="0"/>
+                                                <GradientStop Color="#950E111C" Offset=".55"/>
+                                                <GradientStop Color="#100E111C" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                    <Grid ColumnDefinitions="3*,2*" Margin="16,0" IsHitTestVisible="False">
+                                        <TextBlock Name="LandscapeTitle" Text="{TemplateBinding Title}" Foreground="White"
+                                                   FontSize="{DynamicResource LG.Font.17}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                        <Image Name="LandscapeLogo" Source="{TemplateBinding Logo}" Stretch="Uniform"
+                                               HorizontalAlignment="Left" VerticalAlignment="Center" MaxHeight="76"/>
+                                    </Grid>
+                                </Panel>
+                            </Border>
+                            <Border Name="LandscapeOutline" Classes="lg-artwork-outline"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter>
+                <Style Selector="^:has-logo /template/ TextBlock#LandscapeTitle">
+                    <Setter Property="IsVisible" Value="False"/>
+                </Style>
+                <Style Selector="^:pointerover /template/ Border#LandscapeOutline, ^:focus-visible /template/ Border#LandscapeOutline">
+                    <Setter Property="BorderBrush" Value="{DynamicResource LG.Accent}"/>
+                </Style>
+                <Style Selector="^:pressed /template/ Grid#LandscapeFrame">
+                    <Setter Property="Opacity" Value=".8"/>
+                </Style>
+            </ControlTheme>
+
             <ControlTheme x:Key="{x:Type lg:CollectionCard}" TargetType="lg:CollectionCard">
                 <Setter Property="Height" Value="160"/>
                 <Setter Property="Cursor" Value="Hand"/>
@@ -393,13 +436,13 @@
             <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.13" Easing="CubicEaseOut"/></Transitions>
         </Setter>
     </Style>
-    <Style Selector=".lg-motion lg|GameCard, .lg-motion lg|CollectionCard">
+    <Style Selector=".lg-motion lg|GameCard, .lg-motion lg|CollectionCard, .lg-motion lg|LandscapeGameCard">
         <Setter Property="RenderTransform" Value="translateY(0px)"/>
         <Setter Property="Transitions">
             <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/></Transitions>
         </Setter>
     </Style>
-    <Style Selector=".lg-motion lg|GameCard:pointerover, .lg-motion lg|CollectionCard:pointerover">
+    <Style Selector=".lg-motion lg|GameCard:pointerover, .lg-motion lg|CollectionCard:pointerover, .lg-motion lg|LandscapeGameCard:pointerover">
         <Setter Property="RenderTransform" Value="translateY(-3px)"/>
     </Style>
     <Style Selector="TextBlock.page-title">

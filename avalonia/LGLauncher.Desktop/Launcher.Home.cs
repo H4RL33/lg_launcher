@@ -1,9 +1,12 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -11,23 +14,29 @@ namespace LGLauncher;
 internal sealed partial class Launcher
 {
     private const int GameTileColumnSpacing = 12;
+    private const double RecentlyPlayedCardWidth = 268;
+    private const int RecentlyPlayedArtworkWidth = 640;
+    private const int RecentlyPlayedArtworkHeight = 360;
+    private const int RecentlyPlayedLogoWidth = 320;
+    private const int RecentlyPlayedLogoHeight = 152;
+    private readonly HashSet<int> _unavailableShelfBackdrops = [];
 
     private void RenderHome()
     {
         PageTitle.Text = "Home";
         RenderHomeRss();
         var games = SortedGames(_library.Games, _librarySort).ToArray();
-        var recent = _library.Games.Where(game => game.LastPlayedUtc.HasValue).OrderByDescending(game => game.LastPlayedUtc)
-            .ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase).Take(3).ToArray();
+        var recent = _library.RecentlyPlayed(DateTime.UtcNow).ToArray();
         var collections = _library.Collections.OrderBy(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
         if (recent.Length == 0)
         {
             PageBody.Children.Add(Heading("Recently played"));
-            PageBody.Children.Add(Label("Launch a game to see it here.", muted: true));
+            PageBody.Children.Add(Label(_library.Games.Any(game => game.LastPlayedUtc.HasValue)
+                ? "No games played in this period."
+                : "Launch a game to see it here.", muted: true));
         }
-        else AddHomeShelf("Recently played", "RecentlyPlayedRow", recent.Select(game => BuildGameCard(game, showPlaytime: false)), 182,
-            sizeGameTiles: true);
+        else AddRecentlyPlayedShelf(recent);
 
         if (collections.Length == 0)
         {
@@ -57,8 +66,155 @@ internal sealed partial class Launcher
         }
     }
 
-    private void AddHomeShelf(string title, string name, IEnumerable<Control> cards, double cardWidth, Panel? host = null,
-        ScrollBarVisibility scrollbar = ScrollBarVisibility.Auto, Control? headerContent = null, bool sizeGameTiles = false)
+    private void AddRecentlyPlayedShelf(Game[] games)
+    {
+        var cards = games.Select(game =>
+        {
+            var card = new LandscapeGameCard
+            {
+                Title = game.Title,
+                Command = new LauncherCommand(() => SelectGame(game)),
+                ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
+            };
+            ToolTip.SetTip(card, GameCardTooltip(game));
+            return card;
+        }).ToArray();
+        var viewer = AddHomeShelf("Recently played", "RecentlyPlayedRow", cards, RecentlyPlayedCardWidth,
+            scrollbar: ScrollBarVisibility.Hidden, fitCardWidth: true);
+        var requests = new Dictionary<int, CancellationTokenSource>();
+        viewer.ScrollChanged += (_, args) =>
+        {
+            if (args.Source == viewer) UpdateMedia();
+        };
+        // The details page hides the Home surface before replacing its visual tree.
+        ContentScroll.PropertyChanged += PageVisibilityChanged;
+        viewer.DetachedFromVisualTree += (_, _) =>
+        {
+            ContentScroll.PropertyChanged -= PageVisibilityChanged;
+            ReleaseAll();
+        };
+
+        void PageVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == IsVisibleProperty && !ContentScroll.IsVisible) ReleaseAll();
+        }
+
+        void UpdateMedia()
+        {
+            if (_closed || !ContentScroll.IsVisible || !viewer.IsEffectivelyVisible || !viewer.IsAttachedToVisualTree())
+            {
+                ReleaseAll();
+                return;
+            }
+            if (viewer.Viewport.Width <= 0) return;
+            var stride = cards[0].Width + GameTileColumnSpacing;
+            // Keep one card ready on either side without retaining artwork for the entire library.
+            var first = Math.Clamp((int)Math.Floor(viewer.Offset.X / stride) - 1, 0, cards.Length - 1);
+            var last = Math.Clamp((int)Math.Ceiling((viewer.Offset.X + viewer.Viewport.Width) / stride), first, cards.Length - 1);
+            foreach (var index in requests.Keys.Where(index => index < first || index > last).ToArray())
+                Release(index);
+            for (var index = first; index <= last; index++)
+            {
+                if (requests.ContainsKey(index)) continue;
+                var request = CancellationTokenSource.CreateLinkedTokenSource(_background.Token);
+                requests[index] = request;
+                _ = LoadRecentlyPlayedMedia(cards[index], games[index], request.Token);
+            }
+        }
+
+        void ReleaseAll()
+        {
+            foreach (var index in requests.Keys.ToArray()) Release(index);
+        }
+
+        void Release(int index)
+        {
+            var request = requests[index];
+            requests.Remove(index);
+            request.Cancel();
+            request.Dispose();
+            if (cards[index].Artwork is Bitmap artwork)
+            {
+                cards[index].Artwork = null;
+                artwork.Dispose();
+            }
+            if (cards[index].Logo is Bitmap logo)
+            {
+                cards[index].Logo = null;
+                logo.Dispose();
+            }
+        }
+    }
+
+    private async Task LoadRecentlyPlayedMedia(LandscapeGameCard card, Game game, CancellationToken token)
+    {
+        var steamId = game.SteamId;
+        try { await Task.WhenAll(LoadArtwork(), LoadLogo()); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+
+        async Task LoadArtwork()
+        {
+            try
+            {
+                var custom = _store.CustomArtworkPath(game.CustomArtworkId);
+                var detail = steamId > 0
+                    ? Path.Combine(_store.ArtworkDirectory, "backdrops", steamId.ToString(CultureInfo.InvariantCulture) + ".jpg")
+                    : null;
+                var shelf = _steam.CachedShelfBackdrop(steamId);
+                var image = await DecodeArtwork(custom) ?? await DecodeArtwork(detail) ?? await DecodeArtwork(shelf);
+                if (image == null && steamId > 0 && CanFetch && !_unavailableShelfBackdrops.Contains(steamId))
+                {
+                    var path = await _steam.GetShelfBackdrop(steamId, token, refresh: shelf != null);
+                    image = await DecodeArtwork(path);
+                    if (image == null) _unavailableShelfBackdrops.Add(steamId);
+                }
+                if (image == null && steamId > 0)
+                {
+                    await EnsureHeader(steamId, token);
+                    image = await DecodeArtwork(_steam.CachedArtwork(steamId));
+                }
+                SetImage(image, picture => card.Artwork = picture);
+            }
+            catch (Exception error) when (IsArtworkError(error)) { }
+        }
+
+        async Task LoadLogo()
+        {
+            if (!_library.Preferences.UseGameLogos) return;
+            try
+            {
+                var image = await Decode(_store.CustomArtworkPath(game.CustomLogoId), RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight);
+                if (image == null && steamId > 0)
+                {
+                    image = await Task.Run(() => ReadCachedGameLogo(steamId, RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight), token);
+                    if (image == null && !token.IsCancellationRequested && CanFetch && !_unavailableGameLogos.Contains(steamId))
+                    {
+                        var path = await _steam.GetLogo(steamId, token, refresh: _steam.CachedLogo(steamId) != null);
+                        image = await Decode(path, RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight);
+                        if (image == null) _unavailableGameLogos.Add(steamId);
+                    }
+                }
+                SetImage(image, picture => card.Logo = picture);
+            }
+            catch (Exception error) when (IsArtworkError(error)) { }
+        }
+
+        Task<Bitmap?> DecodeArtwork(string? path) => Decode(path, RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight);
+
+        Task<Bitmap?> Decode(string? path, int width, int height) =>
+            path == null ? Task.FromResult<Bitmap?>(null) :
+                Task.Run(() => File.Exists(path) ? TryReadBitmap(path, width, height) : null, token);
+
+        void SetImage(Bitmap? picture, Action<Bitmap> show)
+        {
+            if (picture == null) return;
+            if (_closed || token.IsCancellationRequested) picture.Dispose();
+            else show(picture);
+        }
+    }
+
+    private ScrollViewer AddHomeShelf(string title, string name, IEnumerable<Control> cards, double cardWidth, Panel? host = null,
+        ScrollBarVisibility scrollbar = ScrollBarVisibility.Auto, Control? headerContent = null, bool fitCardWidth = false)
     {
         const int spacing = GameTileColumnSpacing;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing, Margin = new Thickness(0, 4, 0, 4) };
@@ -80,13 +236,13 @@ internal sealed partial class Launcher
         headerContent.VerticalAlignment = VerticalAlignment.Center;
         var heading = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), Children = { headerContent, arrows } };
         Grid.SetColumn(arrows, 1);
-        if (sizeGameTiles)
+        if (fitCardWidth)
         {
+            var maximumCardWidth = cardWidth;
             viewer.SizeChanged += (_, args) =>
             {
                 if (!args.WidthChanged || args.NewSize.Width <= 0) return;
-                var columns = FittingGameTileColumns(args.NewSize.Width);
-                cardWidth = Math.Max(1, (args.NewSize.Width - (columns - 1) * spacing) / columns);
+                cardWidth = Math.Min(maximumCardWidth, args.NewSize.Width);
                 foreach (var card in row.Children) card.Width = cardWidth;
             };
         }
@@ -101,6 +257,7 @@ internal sealed partial class Launcher
         var shelfHost = host ?? PageBody;
         shelfHost.Children.Add(heading);
         shelfHost.Children.Add(viewer);
+        return viewer;
 
         Button Arrow(string suffix, string accessibleName, string icon, int direction)
         {

@@ -27,8 +27,8 @@ internal sealed partial class Launcher
         UpdateLayout();
         Require(DialogHost.HasModal && !MainShell.IsEffectivelyEnabled, "The game editor did not block the launcher behind it.");
         var fields = DialogHost.GetVisualDescendants().OfType<TextBox>().ToArray();
-        Require(fields.Length == 6 && fields.All(field => field.VerticalContentAlignment == VerticalAlignment.Center),
-            "Expected six vertically centered Edit game text fields. Found " +
+        Require(fields.Length == 8 && fields.All(field => field.VerticalContentAlignment == VerticalAlignment.Center),
+            "Expected eight vertically centered Edit game text fields. Found " +
             String.Join(", ", fields.Select(field => $"{AutomationProperties.GetName(field)} ({field.VerticalContentAlignment})")) + ".");
         var title = fields.Single(field => AutomationProperties.GetName(field) == "Game title");
         var app = fields.Single(field => AutomationProperties.GetName(field) == "Steam App ID");
@@ -48,11 +48,18 @@ internal sealed partial class Launcher
         await WaitFor(() => genres.Text == "Action, Adventure, Racing, Simulation", "The complete Steam genres were not populated before saving.");
         Require((game.Genres ?? []).SequenceEqual(originalGenres), "A Steam lookup changed the saved game before confirmation.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "edit-game-modal.png"));
+        var restoreSize = (Width, Height);
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-playtime-{size.Item1}.png"));
+        }
+        (Width, Height) = restoreSize;
         await VerifyGameEditorFilePicker(game, preview);
 
         var manage = DialogHost.GetVisualDescendants().OfType<Button>()
             .Single(button => Equals(button.Content, "Manage metadata"));
-        var restoreSize = (Width, Height);
         manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         UpdateLayout();
         var metadata = DialogHost.GetVisualDescendants().OfType<ModalDialog>()
@@ -102,6 +109,15 @@ internal sealed partial class Launcher
         await editing;
         Require(!DialogHost.HasModal && MainShell.IsEffectivelyEnabled && EditGameButton.IsFocused && (game.Genres ?? []).SequenceEqual(originalGenres),
             "Cancelling Edit game did not discard the fetched values and return focus to the launcher.");
+        var savedSeconds = game.PlaySeconds;
+        var savedLaunch = game.LastPlayedUtc;
+        var unchanged = ShowGameEditor(game, false, (_, _) => Task.FromResult<List<string>?>(null));
+        UpdateLayout();
+        DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single().DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await unchanged;
+        var saved = _store.Load().Games.Single(entry => entry.Id == game.Id);
+        Require(saved.PlaySeconds == savedSeconds && saved.LastPlayedUtc == savedLaunch,
+            "An editor save with untouched playtime changed the original seconds or launch date.");
         await VerifyGameEditorSaveFailure(game, preview);
 
         static bool VerticallyCentred(Control first, Control second, Control relativeTo)
@@ -210,7 +226,9 @@ internal sealed partial class Launcher
         var originalDiscoveries = _discoveries.ToArray();
         var originalIgnored = _library.IgnoredPaths.ToArray();
         var originalDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.Genres, game.ManualGenres,
-            game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId);
+            game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId, game.PlaySeconds);
+        var originalLastPlayed = game.LastPlayedUtc;
+        var originalReturns = _library.GameReturns;
         var originalSaveFailed = _saveFailed;
         var originalGenreAttempt = _attemptedGenres.Contains(steamId);
         var originalTagAttempt = _attemptedTags.Contains(steamId);
@@ -242,6 +260,21 @@ internal sealed partial class Launcher
                 arguments.Text = "--fixture";
                 app.Text = steamId.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 genres.Text = "";
+                TextBox? hours = null;
+                TextBox? minutes = null;
+                if (!adding)
+                {
+                    hours = Field("Total playtime hours");
+                    minutes = Field("Total playtime minutes");
+                    Require(hours.Text == "1" && minutes.Text == "9", "The editor did not show the saved total in hours and minutes.");
+                    hours.Text = "2";
+                    minutes.Text = "60";
+                    dialog.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Require(DialogHost.HasModal && game.PlaySeconds == originalDetails.PlaySeconds &&
+                        dialog.Body.Children.OfType<TextBlock>().Any(label => label.IsVisible && label.Text?.Contains("0–59", StringComparison.Ordinal) == true),
+                        "An invalid playtime did not leave the editor open with validation feedback.");
+                    minutes.Text = "15";
+                }
 
                 using (File.Open(libraryPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
                 {
@@ -254,9 +287,11 @@ internal sealed partial class Launcher
                         Require(DialogHost.HasModal && !editing.IsCompleted,
                             "The game editor closed after a failed save.");
                         Require(title.Text == "Save failure fixture" && path.Text == discovery.Path && arguments.Text == "--fixture" &&
-                            app.Text == "4200" && genres.Text == "", "The editor discarded the unsaved draft.");
+                            app.Text == "4200" && genres.Text == "" && (adding || hours?.Text == "2" && minutes?.Text == "15"),
+                            "The editor discarded the unsaved draft.");
                         Require(originalDetails == (game.Title, game.Path, game.Arguments, game.SteamId, game.Genres, game.ManualGenres,
-                                game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId) &&
+                                game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId, game.PlaySeconds) &&
+                            game.LastPlayedUtc == originalLastPlayed && _library.GameReturns == originalReturns &&
                             _library.Games.SequenceEqual(originalGames) && File.ReadAllText(libraryPath) == saved,
                             "A failed game save changed the library.");
                         Require(_discoveries.SequenceEqual(originalDiscoveries) && _library.IgnoredPaths.SequenceEqual(originalIgnored.Append(discovery.Path)),
@@ -281,7 +316,8 @@ internal sealed partial class Launcher
                 retrySaved = true;
                 var persisted = _store.Load().Games.Single(entry => entry.Id == game.Id);
                 Require(persisted.Title == "Save failure fixture" && persisted.Path == discovery.Path && persisted.Arguments == "--fixture" &&
-                    persisted.SteamId == steamId && !_discoveries.Contains(discovery) && !_library.IgnoredPaths.Contains(discovery.Path) &&
+                    persisted.SteamId == steamId && persisted.PlaySeconds == 8100 && persisted.LastPlayedUtc == originalLastPlayed &&
+                    _library.GameReturns == originalReturns && !_discoveries.Contains(discovery) && !_library.IgnoredPaths.Contains(discovery.Path) &&
                     !_attemptedGenres.Contains(steamId) && !_attemptedTags.Contains(steamId) && !_saveFailed,
                     "Retrying a game save did not persist the draft and clear the matching discovery.");
 
@@ -294,7 +330,7 @@ internal sealed partial class Launcher
             (Width, Height) = originalSize;
             _library.Games.Remove(added);
             (game.Title, game.Path, game.Arguments, game.SteamId, game.Genres, game.ManualGenres, game.GenreSteamId,
-                game.SteamGenresComplete, game.SteamTags, game.TagSteamId) = originalDetails;
+                game.SteamGenresComplete, game.SteamTags, game.TagSteamId, game.PlaySeconds) = originalDetails;
             _library.IgnoredPaths = [.. originalIgnored];
             _discoveries = [.. originalDiscoveries];
             _watcher = originalWatcher;
