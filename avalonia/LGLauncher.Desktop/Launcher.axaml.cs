@@ -20,7 +20,7 @@ internal sealed partial class Launcher : Window
     private enum Page
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
-        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game
+        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game, Notifications
     }
 
     private readonly LibraryStore _store;
@@ -68,6 +68,7 @@ internal sealed partial class Launcher : Window
         _artworkOptimizer = new ArtworkOptimizer(store.ArtworkDirectory, _steam.ArtworkPublishLock);
         _steam.ArtworkPublished += OnFetchedArtwork;
         _rssReader = new RssReader(Program.DataDirectory);
+        _notifications = new LauncherNotifications(Path.Combine(Program.DataDirectory, "notifications.json"));
         _rssTimer.Tick += (_, _) =>
         {
             if (!_rssRefreshing) RequestRssRefresh();
@@ -119,6 +120,7 @@ internal sealed partial class Launcher : Window
         };
         Click(RssNav, () => Navigate(Page.Rss));
         Click(OpenReviews, () => Navigate(Page.Discoveries));
+        InitializeNotifications();
         Click(SettingsNav, () => Navigate(Page.Settings));
         Click(GameModsButton, () => { if (_game is { } game) _ = ShowGameMods(game); });
         Click(RequestModButton, () => OpenModNotes(ModRequestPage));
@@ -216,6 +218,7 @@ internal sealed partial class Launcher : Window
             _watcher?.Dispose();
             CancelMotion();
             _tray?.Dispose();
+            _windowsNotifications?.Dispose();
             _sessions.Dispose();
             StopThemeMusic();
             DisposeGameLogos();
@@ -314,7 +317,7 @@ internal sealed partial class Launcher : Window
             if (returningToMods) RefreshModsSettings();
             return;
         }
-        PageTitle.Classes.Set("full-width", settingsPage || _page == Page.RssArticle);
+        PageTitle.Classes.Set("full-width", settingsPage || _page is Page.RssArticle or Page.Notifications);
         _cardGrid = null;
         SmoothScroll.Cancel(ContentScroll);
         PageBody.Children.Clear();
@@ -325,6 +328,7 @@ internal sealed partial class Launcher : Window
             case Page.Discoveries: RenderDiscoveries(); break;
             case Page.Rss: RenderRss(); break;
             case Page.RssArticle: RenderRssArticle(); break;
+            case Page.Notifications: RenderNotifications(); break;
             case Page.Settings:
                 PageTitle.Text = "Settings";
                 PageBody.Children.Add(SettingsRow("Appearance", "LG.Icon.Palette", Page.Appearance));
@@ -721,7 +725,9 @@ internal sealed partial class Launcher : Window
             var found = await Task.Run(() => Discovery.Scan(folder, work.Token), work.Token);
             if (_scan != work || _closed) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
+            var previous = _discoveries;
             _discoveries = found.Where(item => !excluded.Contains(item.Path)).ToList();
+            RecordNewDiscoveries(previous);
             RefreshDiscoveriesAfterScan();
             if (StatusText.Text == "Scanning library folder…") Status("");
         }

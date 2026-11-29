@@ -2,7 +2,7 @@
 
 [Source map](README.md) · [Desktop](desktop/README.md)
 
-The five files here are linked into the .NET 10 Desktop project. The Windows core fixtures compile `Library.cs`, `ProfileStorage.cs`, `SteamCatalog.cs`, and `GameSessions.cs` with the same SDK. Artwork framing is exercised through the desktop checks.
+These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile `Library.cs`, `ProfileStorage.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and `LauncherNotifications.cs` with the same SDK. Artwork framing is exercised through the desktop checks.
 
 ## `src/Library.cs`
 
@@ -65,3 +65,9 @@ Sessions started with tracking off still report process exit. Disabling tracking
 - **Purpose** — Keeps subject-aware framing and manual crop math in one place. It scores artwork detail by columns and rows, returns viewport-filling crop rectangles, and computes cursor-anchored zoom and drag positions. The positions are normalised, so framing travels with the saved library across window sizes.
 - **Depends on** — `ArtworkPosition` in `Library.cs` and Avalonia geometry types.
 - **Used by** — Desktop `Launcher.Artwork.cs`. Avalonia desktop smoke checks exercise saved framing, crop and zoom.
+
+## `src/LauncherNotifications.cs`
+
+Stores up to 100 launcher notifications and 2,048 event keys in a separate profile file. Event keys deduplicate repeated deliveries and survive restart. The store atomically saves new items, read state, and the last observed RSS article identities. RSS matching normalizes Unicode and punctuation, matches whole phrases case-insensitively, and uses capitalized occurrences for one-word titles.
+
+[Source](../../src/LauncherNotifications.cs)

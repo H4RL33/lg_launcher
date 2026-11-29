@@ -948,7 +948,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Surfaces folder-watch status and controls, discovery review count, app status/update progress, library count, and the Ko-fi action.",
+      "summary": "Surfaces folder-watch status and controls, discovery review count, app status and update progress, library count, the notification bell and unread count, and the Ko-fi action.",
       "symbols": [
         "StatusSurface",
         "ManageFolder",
@@ -959,13 +959,25 @@
         "UpdateDownloadProgress",
         "UpdateAction",
         "GameCount",
+        "OpenNotifications",
+        "NotificationCount",
         "SupportButton"
       ],
       "related": [
         "component.status-indicator",
         "style.desktop.artwork-glass",
-        "pattern.desktop.updates"
+        "pattern.desktop.updates",
+        "pattern.desktop.notifications"
       ]
+    },
+    {
+      "id": "pattern.desktop.notifications",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Notifications.cs",
+      "summary": "Lists recent launcher events in the main content area with unread emphasis, source-specific navigation, and a mark-all-as-read action.",
+      "symbols": ["RenderNotifications", "MarkNotificationsRead", "OpenNotification"],
+      "related": ["pattern.desktop.footer", "style.button.settings-row"]
     },
     {
       "id": "pattern.desktop.game-card",
