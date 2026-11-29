@@ -8,11 +8,11 @@ The portable launcher can download its official executable and replace the runni
 
 Stable uses GitHub’s latest-release endpoint and accepts stable `vX.Y.Z` tags. Next preview checks the 20 most recent published releases and selects the highest recognized stable or `vX.Y.Z-next.N` prerelease. Drafts, unrelated prerelease tags, and releases from before the version reset are ignored. A stable release supersedes any preview with the same three-part version. Both channels offer newer builds only. Switching a preview install to Stable waits until a stable upgrade is available.
 
-The feed exposes separate packages for portable and Setup installs. Each must have the expected official URL, bounded size, uploaded state, and SHA-256 digest. The Setup asset name contains the Windows product version, including the fourth component for previews. [Stable release procedure](../build-and-tests.md#stable-windows-releases) · [Next preview releases](../build-and-tests.md#next-preview-windows-releases)
+The feed exposes separate packages for portable and Setup installs. Each must have the expected official URL, bounded size, uploaded state, and SHA-256 digest. The Setup asset name contains the Windows product version, including the fourth component for previews. The release asset names keep their LG-Launcher prefix so versions installed before the rename can find their updates. [Stable release procedure](../build-and-tests.md#stable-windows-releases) · [Next preview releases](../build-and-tests.md#next-preview-windows-releases)
 
 About requests the installed build’s exact stable or preview tag and accepts only a matching public release and bounded Markdown body. Available notes use the release selected by the ongoing update check. The HTTP client limits response size and time. [GitHub release-by-tag endpoint](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
 
-- **Depends on** the official LG Launcher GitHub release metadata, `VerifiedDownload` for digest validation, .NET HTTP and JSON APIs, and the desktop assembly version.
+- **Depends on** the official Loosey Launcher GitHub release metadata, `VerifiedDownload` for digest validation, .NET HTTP and JSON APIs, and the desktop assembly version.
 - **Used by** startup, the manual About check and release notes, the main window version label, the installer transaction, and smoke tests with injected feed data.
 
 [Update feed source](../../../avalonia/LGLauncher.Desktop/UpdateFeed.cs) · [Startup and shell](app.md)

@@ -16,9 +16,11 @@ internal sealed partial class Launcher
     private static readonly StringComparer WebQuickAccessPathComparer = StringComparer.OrdinalIgnoreCase;
 
     private string[]? _webQuickAccessPaths;
-    private StackPanel? _webQuickAccessRows;
+    private readonly List<WebQuickAccessView> _webQuickAccessViews = [];
 
-    private Border BuildWebQuickAccess(Action<string>? pickFolder = null)
+    private sealed record WebQuickAccessView(StackPanel Rows, WebFileActions Actions, bool IncludeDrives);
+
+    private Border BuildWebQuickAccess(WebFileActions actions, bool includeDrives, out WebQuickAccessView quickAccess)
     {
         try
         {
@@ -33,19 +35,9 @@ internal sealed partial class Launcher
         heading.Classes.Add("sidebar-heading");
         heading.Margin = new Thickness(4, 0, 4, 0);
         var rows = new StackPanel { Spacing = 2 };
-        if (pickFolder == null)
-        {
-            _webQuickAccessRows = rows;
-            RefreshWebQuickAccessRows();
-        }
-        else
-        {
-            PopulateWebQuickAccess(rows, pickFolder, editable: false);
-            foreach (var drive in DriveInfo.GetDrives())
-            {
-                rows.Children.Add(WebQuickAccessButton(drive.Name, drive.Name, pickFolder, isDefault: false, editable: false));
-            }
-        }
+        quickAccess = new WebQuickAccessView(rows, actions, includeDrives);
+        _webQuickAccessViews.Add(quickAccess);
+        RefreshWebQuickAccessRows(quickAccess);
         var shortcuts = new ScrollViewer
         {
             Content = rows,
@@ -77,22 +69,32 @@ internal sealed partial class Launcher
 
     private void RefreshWebQuickAccessRows()
     {
-        if (_webQuickAccessRows is not { } rows) return;
-        PopulateWebQuickAccess(rows, path => SetWebFileLocation(path), editable: true);
-        UpdateWebQuickAccessSelection();
+        foreach (var view in _webQuickAccessViews) RefreshWebQuickAccessRows(view);
     }
 
-    private void PopulateWebQuickAccess(StackPanel rows, Action<string> navigate, bool editable)
+    private void RefreshWebQuickAccessRows(WebQuickAccessView view)
     {
+        var rows = view.Rows;
         rows.Children.Clear();
         var downloads = WebDownloadDirectory;
-        rows.Children.Add(WebQuickAccessButton(downloads, "Downloads", navigate, isDefault: true, editable));
+        rows.Children.Add(WebQuickAccessButton(downloads, "Downloads", Navigate, isDefault: true, editable: false));
         foreach (var path in _webQuickAccessPaths ?? [])
         {
             if (WebQuickAccessPathComparer.Equals(path, downloads)) continue;
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-            rows.Children.Add(WebQuickAccessButton(path, String.IsNullOrEmpty(name) ? path : name, navigate, isDefault: false, editable));
+            rows.Children.Add(WebQuickAccessButton(path, String.IsNullOrEmpty(name) ? path : name, Navigate, isDefault: false, editable: true));
         }
+
+        if (view.IncludeDrives)
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                rows.Children.Add(WebQuickAccessButton(drive.Name, drive.Name, Navigate, isDefault: false, editable: false));
+            }
+        }
+        UpdateWebQuickAccessSelection(view);
+
+        void Navigate(string path) => view.Actions.Navigate(path, 1);
     }
 
     private Button WebQuickAccessButton(string path, string label, Action<string> navigate, bool isDefault, bool editable)
@@ -118,12 +120,12 @@ internal sealed partial class Launcher
         return button;
     }
 
-    private void UpdateWebQuickAccessSelection()
+    private static void UpdateWebQuickAccessSelection(WebQuickAccessView view)
     {
-        if (_webQuickAccessRows is not { } rows) return;
-        foreach (var button in rows.Children.OfType<Button>())
+        var folder = view.Actions.Directory();
+        foreach (var button in view.Rows.Children.OfType<Button>())
         {
-            button.Classes.Set("selected", WebQuickAccessPathComparer.Equals(button.Tag as string, _webFilesDirectory));
+            button.Classes.Set("selected", WebQuickAccessPathComparer.Equals(button.Tag as string, folder));
         }
     }
 

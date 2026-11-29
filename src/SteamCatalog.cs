@@ -52,6 +52,8 @@ namespace LGLauncher
         private readonly SemaphoreSlim backdropRequests = new SemaphoreSlim(1);
         private readonly SemaphoreSlim portraitRequests = new SemaphoreSlim(2);
         private readonly SemaphoreSlim logoRequests = new SemaphoreSlim(1);
+        internal object ArtworkPublishLock { get; } = new object();
+        internal event Action<string> ArtworkPublished;
         private readonly SemaphoreSlim artworkValidation = new SemaphoreSlim(1);
         private readonly ConcurrentDictionary<int, string> pictures = new ConcurrentDictionary<int, string>();
         private readonly string directory;
@@ -343,6 +345,36 @@ namespace LGLauncher
             return names.Count > 0 ? names : null;
         }
 
+        public string CachedShelfBackdrop(int id)
+        {
+            if (id <= 0) return null;
+            var path = ShelfBackdropPath(id);
+            return File.Exists(path) ? path : null;
+        }
+
+        private string ShelfBackdropPath(int id) =>
+            Path.Combine(directory, "shelf-backdrops", id.ToString(CultureInfo.InvariantCulture) + ".jpg");
+
+        public async Task<string> GetShelfBackdrop(int id, CancellationToken token, bool refresh = false)
+        {
+            if (id <= 0) return null;
+            var path = ShelfBackdropPath(id);
+            if (!refresh && File.Exists(path)) return path;
+            await backdropRequests.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (!refresh && File.Exists(path)) return path;
+                var tried = new HashSet<string>(StringComparer.Ordinal);
+                var direct = AssetHost + "store_item_assets/steam/apps/" + id.ToString(CultureInfo.InvariantCulture) + "/library_hero.jpg";
+                if (await TrySaveArtwork(path, new[] { direct }, tried, backdropClient, token, replace: refresh).ConfigureAwait(false))
+                    return path;
+                var metadata = await ReadLibraryAssetMetadata(id, token).ConfigureAwait(false);
+                var candidates = LibraryAssetUrls(id, metadata, "library_hero");
+                return await TrySaveArtwork(path, candidates, tried, backdropClient, token, replace: refresh).ConfigureAwait(false) ? path : null;
+            }
+            finally { backdropRequests.Release(); }
+        }
+
         public async Task<string> GetBackdrop(int id, CancellationToken token, bool refresh = false)
         {
             if (id <= 0) return null;
@@ -587,8 +619,13 @@ namespace LGLauncher
                 }
                 finally { artworkValidation.Release(); }
                 token.ThrowIfCancellationRequested();
-                try { File.Move(temporary, path, overwrite: replace); }
-                catch (IOException) when (!replace && File.Exists(path)) { }
+                lock (ArtworkPublishLock)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try { File.Move(temporary, path, overwrite: replace); }
+                    catch (IOException) when (!replace && File.Exists(path)) { return true; }
+                }
+                ArtworkPublished?.Invoke(path);
                 return true;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }

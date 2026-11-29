@@ -39,6 +39,8 @@ Library → Game Tiles controls the mod indicator and playtime caption independe
 
 Library → Game Details → Date format uses a compact, right-aligned picker. It defaults to Numeric and applies to Last Launched. Friendly uses the local date and an abbreviated month with the day, adding the year for earlier calendar years.
 
+Library → Home → Recently played window offers 1–12 months through the shared preference picker. Fresh and older profiles use three months. The same section controls the recent RSS shelf. Use Game Logos under Game Details applies to both the detail hero and the Recently played cards.
+
 Appearance uses `BuildChoicePicker` for the font family, font size, and scale. Its button displays the current value, and its scrollable menu uses the same frosted surface, spacing, and motion as context menus. The menu aligns to the button's left edge and switches to its right edge if the measured menu would extend past the launcher. Font families keep keyboard text search. The preference applies after the menu closes so changes to typography and scale leave the closing animation aligned with its trigger. Collections use the same picker for member sorting and rule matching, attributes, and operators. Mods use it for OptiScaler’s DLL name and DXGI spoofing, the ReShade graphics API, and RenoDX add-on variants.
 
 Theme includes a Default accent colour picker for the launcher palette. Its dialog shows colour-only preset buttons and a square live preview the same height as the six-digit hex field. Apply saves the selection and updates the launcher immediately. Selecting the first purple swatch restores the built-in palette. The Artwork accent colour switch is enabled by default and uses the selected game's artwork colour on Game Details when available.
@@ -54,11 +56,29 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 [Desktop settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Settings.cs) · [Steam and artwork](steam.md)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
+
+Builds the Storage destination in Settings. The segmented volume bar uses theme brushes, a readable name and a four-row legend with byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread and refreshes measured savings as the cache changes. The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
+
+[Storage settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.cs) · [Artwork optimization](steam.md#avalonialglauncherdesktopartworkoptimizercs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs`
 
-Builds the Browser, Transfer Manager, and File Viewer pages using the shared preference rows, choice menus, and dialogs. Browser defaults to an empty homepage, no search provider, a visible tab strip, and enabled uBO Lite and pop-up blocking. The homepage and search template are inline fields. Search providers have icons, and the template enables when Custom is selected. Transfer Manager defaults to IPv4, all addresses, DHT on, and a stop ratio of 1.0. Bind, protocol, and DHT are read when the torrent engine starts. The shared number spinner saves on step, Enter, or focus loss and applies the ratio live. File Viewer shows hidden items and filename extensions by default. Its Quick Access section changes the launcher downloads directory through the folder picker. The profile stores saved settings and retains previous values if saving fails.
+Builds the Browser, Transfer Manager, and File Viewer pages using the shared preference rows, choice menus, and dialogs. Browser defaults to an empty homepage, no search provider, a visible tab strip, and enabled uBO Lite and pop-up blocking. The homepage and search template are inline fields. The choice menu uses embedded provider favicons. DDG and DDG-NOAI share DuckDuckGo’s favicon. None and Custom keep symbolic icons, and the template enables when Custom is selected. Transfer Manager defaults to IPv4, all addresses, DHT on, and a stop ratio of 1.0. Bind, protocol, and DHT are read when the torrent engine starts. The shared number spinner saves on step, Enter, or focus loss and applies the ratio live. File Viewer shows hidden items and filename extensions by default. Its Quick Access section changes the launcher downloads directory through the folder picker. The profile stores saved settings and retains previous values if saving fails.
 
 [Web settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs) · [Web workspace](web.md)
+
+## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/google.png`
+
+The 32 × 32 image from Google's ICO is embedded for the Google choice in Browser settings. [Google favicon](https://www.google.com/favicon.ico)
+
+## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/duckduckgo.png`
+
+The 32 × 32 image is embedded for the DDG and DDG-NOAI choices. Both provider sites serve the same favicon. [DuckDuckGo favicon](https://duckduckgo.com/favicon.ico) · [DuckDuckGo No AI favicon](https://noai.duckduckgo.com/favicon.ico)
+
+## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/startpage.png`
+
+The 32 × 32 image from Startpage's ICO is embedded for the Startpage choice. [Startpage favicon](https://cdn.startpage.com/sp/cdn/favicons/favicon--light.ico)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ReleaseNotes.cs`
 
@@ -71,9 +91,11 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs`
 
-Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, native pickers, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels.
+Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 
 When a game save fails, Add game and Edit game keep the draft open and show a retry message in the form. The previous library and ignored paths are restored, and the discovery list and Steam retry state change only after a successful save.
+
+Edit game shows total playtime as whole hours and minutes. An unchanged duration preserves the exact saved seconds, including any partial minute. An edited duration replaces the total in the same save as the other fields. Failed saves restore the previous total and keep the entered values available for retry. The edit leaves the last launch timestamp and session tracking state intact. Later tracked sessions add to the edited total.
 
 The Tags field saves a manual override or uses Steam tags scoped to the App ID shown in the form. The Scale picker saves an optional library classification.
 
@@ -85,7 +107,9 @@ Confirmation dialogs can use the shared red button treatment for the submit acti
 
 `TryShowContributionReminder` uses the same dismissible dialog on the first return from play and on each multiple of 50 returns. It waits until the launcher is visible and any open modal has closed. Its buttons open the project's GitHub repository or the existing Ko-fi page in the user's browser.
 
-- **Depends on** Avalonia font and storage APIs, shared `ModalHost`, `ModalDialog`, and menu builders, the profile and `SteamCatalog`, and the main window's game, artwork, and collection helpers.
+- **Depends on** Avalonia font and file-type APIs, the internal picker, shared `ModalHost`, `ModalDialog`, and menu builders, the profile and `SteamCatalog`, and the main window's game, artwork, and collection helpers.
 - **Used by** the main window, collection editor, RSS settings, Home, artwork replacement, App Behaviour error reporting, and the modal and migration smoke tests.
 
 [Dialogs source](../../../avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs) · [Library views](library.md) · [Verification](verification.md)
+
+Add game can register an in-session browser or torrent transfer with an empty executable path. The editor also completes setup for a downloaded game by validating an explicitly selected executable. Saving setup clears the pending transfer fields. A failed save restores them. [Transfer-linked games](web.md#avalonialglauncherdesktoplauncherwebtransferscs)

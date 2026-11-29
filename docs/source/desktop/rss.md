@@ -10,6 +10,10 @@ The refresh interval saves automatically when stepped or committed, accepts whol
 
 The Home shelf header links to RSS feed settings and refreshes all enabled feeds through the shared scheduler. Its empty state distinguishes a library with no subscriptions from one with no articles. Refresh is disabled during a check and when all feeds are disabled or absent. Feed settings use compact switches beside the subscription actions.
 
+Local imports use the internal picker filtered to RSS, Atom, XML, RDF, and OPML files.
+
+After a refresh, the launcher compares article identities with those previously observed by the notification history. Notifications for new articles include game titles matched against parsed body text. [Notifications](notifications.md)
+
 - **Depends on** the profile's `RssSubscription` and refresh preferences, `RssReader`, `RssMarkup` block types, `RssArticleImage`, the launcher background work gates, the Downloads queue and folder picker, and the common field, menu, and Home shelf helpers.
 - **Used by** the main window renderer and startup or game session handlers, `Launcher.Home.cs`, navigation history, and `Launcher.Rss.Verification.cs`.
 

@@ -18,6 +18,9 @@ internal sealed partial class Launcher
     private DispatcherTimer? _webTransferTimer;
     private Action? _refreshWebTransferPage;
     private readonly HashSet<WebTransfer> _webTransferActions = [];
+    private readonly Dictionary<Game, (string Outcome, string Folder)> _pendingTransferOutcomes = [];
+    private long _nextTransferSaveAttempt;
+    private event Action? LinkedTransferChanged;
 
     private WebTransfers WebTransferQueue
     {
@@ -31,6 +34,7 @@ internal sealed partial class Launcher
                 return (!preferences.DisableWebDht, preferences.WebTorrentBindAddress, preferences.WebTorrentProtocol);
             });
             transfers.SetStopRatio(_library.Preferences.WebTorrentStopRatio ?? WebTransfers.DefaultStopRatio);
+            _ = transfers.SetBandwidthAsync(_library.Preferences.WebTorrentDownloadKiB, _library.Preferences.WebTorrentUploadKiB);
             string? lastFilesDirectory = null;
             var lastFilesPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool RefreshTransferFiles()
@@ -54,11 +58,15 @@ internal sealed partial class Launcher
             }
 
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            var notifiedTransfers = new HashSet<WebTransfer>();
             timer.Tick += (_, _) =>
             {
                 transfers.PollBrowserDownloads();
+                RefreshLinkedTransferGames();
+                RecordCompletedTransfers(transfers.Items, notifiedTransfers);
                 _refreshWebTransferPage?.Invoke();
-                if (RefreshTransferFiles() && !transfers.Items.Any(item => item.Snapshot.Progress.State == WebDownloadState.Active))
+                if (RefreshTransferFiles() && _pendingTransferOutcomes.Count == 0 &&
+                    !transfers.Items.Any(item => item.Snapshot.Progress.State == WebDownloadState.Active))
                     timer.Stop();
             };
             transfers.Added += () =>
@@ -68,7 +76,36 @@ internal sealed partial class Launcher
             };
             _webTransfers = transfers;
             _webTransferTimer = timer;
+            ApplyGameplayTransferPreference();
             return transfers;
+        }
+    }
+
+    private async void ApplyGameplayTransferPreference()
+    {
+        if (_webTransfers == null || _closed) return;
+        try
+        {
+            await _webTransfers.SetGameplayAsync(_playing.Count > 0 && _library.Preferences.PauseTransfersDuringGameplay);
+            _refreshWebTransferPage?.Invoke();
+            _webTransferTimer?.Start();
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or COMException or MonoTorrent.TorrentException)
+        {
+            if (!_closed) Status("Could not change the gameplay transfer pause: " + error.Message);
+        }
+    }
+
+    private async void ApplyTorrentBandwidth()
+    {
+        if (_webTransfers == null) return;
+        try
+        {
+            await _webTransfers.SetBandwidthAsync(_library.Preferences.WebTorrentDownloadKiB, _library.Preferences.WebTorrentUploadKiB);
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or MonoTorrent.TorrentException)
+        {
+            if (!_closed) Status("Could not apply the torrent bandwidth limit: " + error.Message);
         }
     }
 
@@ -203,9 +240,9 @@ internal sealed partial class Launcher
         empty.Margin = new Thickness(10, 8);
         var list = new StackPanel { Name = "WebTransferList", Children = { empty } };
         var rows = new Dictionary<WebTransfer, WebTransferRow>();
-        var columns = new WebTableColumns(125, 73, 102, 76, 79, 87, 78, 70, 56);
+        var columns = new WebTableColumns(125, 73, 102, 76, 79, 87, 78, 70, 56, 76, 76);
         var headers = WebTableHeaders("WebTransferHeaders", columns,
-            ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio"],
+            ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio", "Seeds", "Peers"],
             column => rows.Values.Select(row => row.ColumnText(column)));
 
         void Refresh()
@@ -231,7 +268,8 @@ internal sealed partial class Launcher
                     : (double?)null;
                 row.Name.Text = snapshot.Name;
                 ToolTip.SetTip(row.Name, snapshot.Name);
-                row.Status.Text = DescribeWebTransferState(progress);
+                row.Status.Text = transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped
+                    ? "Paused for gameplay" : DescribeWebTransferState(progress);
                 ToolTip.SetTip(row.Status, progress.Detail ?? row.Status.Text);
                 AutomationProperties.SetHelpText(row.Status, progress.Detail ?? "");
                 row.Percent.Text = percent is { } knownPercent ? $"{knownPercent:0}%" : "—";
@@ -245,6 +283,9 @@ internal sealed partial class Launcher
                 row.Up.Text = active ? FormatWebTransferRate(progress.UploadRate) : "—";
                 row.Eta.Text = FormatWebTransferEta(progress);
                 row.Ratio.Text = progress.Ratio?.ToString("0.00") ?? "—";
+                var peers = progress.Peers;
+                row.Seeds.Text = FormatPeerCount(active, peers?.ConnectedSeeds, peers?.TotalSeeds);
+                row.Peers.Text = FormatPeerCount(active, peers?.ConnectedPeers, peers?.TotalPeers);
             }
         }
 
@@ -295,12 +336,16 @@ internal sealed partial class Launcher
         var up = WebTableCell("");
         var eta = WebTableCell("");
         var ratio = WebTableCell("");
-        var panel = WebTableRow(columns, WebTableName(icon, name), source, status, percent, size, down, up, eta, ratio);
+        var seeds = WebTableCell("");
+        var peers = WebTableCell("");
+        ToolTip.SetTip(seeds, "Connected seeds / tracker-reported seeds");
+        ToolTip.SetTip(peers, "Connected downloading peers / tracker-reported downloading peers");
+        var panel = WebTableRow(columns, WebTableName(icon, name), source, status, percent, size, down, up, eta, ratio, seeds, peers);
         var menu = BuildWebTransferMenu(transfer);
         menu.Opened += (_, _) => panel.Classes.Add("web-menu-open");
         menu.Closed += (_, _) => panel.Classes.Remove("web-menu-open");
         panel.ContextMenu = menu;
-        return new(panel, name, status, percent, size, down, up, eta, ratio);
+        return new(panel, name, status, percent, size, down, up, eta, ratio, seeds, peers);
     }
 
     private ContextMenu BuildWebTransferMenu(WebTransfer transfer)
@@ -313,6 +358,13 @@ internal sealed partial class Launcher
         var remove = menu.AddAction("Remove", () => _ = ChangeWebTransfer(transfer, () => ConfirmWebTransferRemoval(transfer)),
             "LG.Icon.Delete");
         menu.AddSeparator();
+        var addGame = menu.AddAction("Add game", () => EditGame(new Game
+        {
+            Title = Path.GetFileNameWithoutExtension(transfer.Snapshot.Name),
+            Path = "",
+            SetupTransferId = transfer.Id,
+            SetupTransferFolder = transfer.TargetDirectory,
+        }, true), "LG.Icon.Plus");
         menu.AddAction("Open target folder", () =>
             ShowWebFiles(transfer.TargetDirectory, fromTransfer: true), "LG.Icon.FolderOpen");
         var open = menu.AddAction("Open in Files", () =>
@@ -322,6 +374,7 @@ internal sealed partial class Launcher
         menu.Opening += (_, _) =>
         {
             var busy = _webTransferActions.Contains(transfer);
+            addGame.IsEnabled = !busy && !_library.Games.Any(game => game.SetupTransferId == transfer.Id);
             start.IsEnabled = !busy && transfer.CanStart;
             stop.IsEnabled = !busy && transfer.CanStop;
             remove.IsEnabled = !busy;
@@ -347,8 +400,85 @@ internal sealed partial class Launcher
             deleteFiles = true;
             dialog.Close(true);
         }, "destructive"));
-        if (await ShowModal(dialog) && !_closed)
-            await WebTransferQueue.RemoveAsync(transfer, deleteFiles);
+        if (!await ShowModal(dialog) || _closed) return;
+        await WebTransferQueue.RemoveAsync(transfer, deleteFiles);
+        if (_library.Games.FirstOrDefault(game => game.SetupTransferId == transfer.Id) is { } linked)
+        {
+            var outcome = !deleteFiles && transfer.Snapshot.OutputPath != null ? "Awaiting setup" : "Transfer removed";
+            _pendingTransferOutcomes[linked] = (outcome, linked.SetupTransferFolder);
+            RefreshLinkedTransferGames();
+            if (_pendingTransferOutcomes.Count > 0) _webTransferTimer?.Start();
+        }
+    }
+
+    private WebTransfer? GameTransfer(Game game) => _webTransfers?.Items.FirstOrDefault(item => item.Id == game.SetupTransferId);
+
+    private static string PublishedGameFolder(string? output, string fallback) =>
+        output == null ? fallback : Directory.Exists(output) ? output : Path.GetDirectoryName(output) ?? fallback;
+
+    private void PrepareTransferGameRow(object? sender, ContainerPreparedEventArgs args)
+    {
+        if (args.Container is not ListBoxItem row) return;
+        if (row.Content is LibraryEntry { HasTransfer: true }) row.Height = double.NaN;
+        else row.ClearValue(HeightProperty);
+    }
+
+    private bool CanSetUpTransferGame(Game game) => GameTransfer(game) is not
+    {
+        Snapshot:
+        {
+            OutputPath: null,
+            Progress.State: WebDownloadState.Active or WebDownloadState.Stopped
+        }
+    };
+
+    private string LinkedTransferStatus(Game game)
+    {
+        var transfer = GameTransfer(game);
+        if (transfer == null) return game.SetupTransferOutcome ?? "Transfer interrupted";
+        var snapshot = transfer.Snapshot;
+        if (snapshot.OutputPath != null) return "Awaiting setup";
+        var progress = snapshot.Progress;
+        if (progress.State == WebDownloadState.Active && progress.Total > 0)
+            return $"Downloading {Math.Clamp(100d * progress.Received / progress.Total.Value, 0, 100):0}%";
+        return transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped ? "Paused for gameplay" : DescribeWebTransferState(progress);
+    }
+
+    private void RefreshLinkedTransferGames(bool forceSave = false)
+    {
+        foreach (var game in _pendingTransferOutcomes.Keys.Where(game => game.SetupTransferId == null || !_library.Games.Contains(game)).ToArray())
+            _pendingTransferOutcomes.Remove(game);
+        foreach (var game in _library.Games.Where(game => game.SetupTransferId != null))
+        {
+            var status = LinkedTransferStatus(game);
+            var snapshot = GameTransfer(game)?.Snapshot;
+            if (snapshot != null && (snapshot.OutputPath != null || snapshot.Progress.State is WebDownloadState.Failed or WebDownloadState.Cancelled)
+                && game.SetupTransferOutcome != status)
+            {
+                var folder = PublishedGameFolder(snapshot.OutputPath, game.SetupTransferFolder);
+                _pendingTransferOutcomes[game] = (status, folder);
+            }
+            if (_pendingTransferOutcomes.TryGetValue(game, out var pending)) status = pending.Outcome;
+            GetEntry(game).SetTransferStatus(status);
+            if (_page == Page.Game && _game == game) UpdateGamePlayAction(game, false);
+        }
+        LinkedTransferChanged?.Invoke();
+        if (_pendingTransferOutcomes.Count == 0 || !forceSave && Environment.TickCount64 < _nextTransferSaveAttempt) return;
+        var previous = _pendingTransferOutcomes.Keys.ToDictionary(game => game, game => (game.SetupTransferOutcome, game.SetupTransferFolder));
+        foreach (var (game, outcome) in _pendingTransferOutcomes)
+            (game.SetupTransferOutcome, game.SetupTransferFolder) = outcome;
+        if (Save())
+        {
+            _pendingTransferOutcomes.Clear();
+            _nextTransferSaveAttempt = 0;
+        }
+        else
+        {
+            _nextTransferSaveAttempt = Environment.TickCount64 + 5000;
+            _webTransferTimer?.Start();
+            foreach (var (game, outcome) in previous)
+                (game.SetupTransferOutcome, game.SetupTransferFolder) = outcome;
+        }
     }
 
     private async Task ChangeWebTransfer(WebTransfer transfer, Func<Task> action)
@@ -389,6 +519,9 @@ internal sealed partial class Launcher
 
     private static string FormatWebTransferRate(long? rate) => rate is { } bytes ? $"{FormatWebTransferSize(bytes)}/s" : "—";
 
+    private static string FormatPeerCount(bool active, int? connected, int? total) =>
+        connected.HasValue ? $"{(active ? connected.Value : 0)} / {total?.ToString() ?? "—"}" : "—";
+
     private static string FormatWebTransferEta(WebDownloadProgress progress)
     {
         if (progress.State != WebDownloadState.Active || progress.DownloadRate is not > 0 ||
@@ -419,7 +552,12 @@ internal sealed partial class Launcher
         _refreshWebTransferPage = null;
         try
         {
-            if (_webTransfers is { } transfers) await transfers.StopAsync();
+            if (_webTransfers is { } transfers)
+            {
+                RefreshLinkedTransferGames(forceSave: true);
+                await transfers.StopAsync();
+                RefreshLinkedTransferGames(forceSave: true);
+            }
         }
         catch (Exception error)
         {
@@ -430,7 +568,7 @@ internal sealed partial class Launcher
     private void DisposeWebTransfers() => _ = StopWebTransfersForCloseAsync();
 
     private sealed record WebTransferRow(Border Panel, TextBlock Name, TextBlock Status, TextBlock Percent, TextBlock Size,
-        TextBlock Down, TextBlock Up, TextBlock Eta, TextBlock Ratio)
+        TextBlock Down, TextBlock Up, TextBlock Eta, TextBlock Ratio, TextBlock Seeds, TextBlock Peers)
     {
         public string? ColumnText(int column) => column == 0 ? Name.Text :
             (Panel.Child as Grid)?.Children.OfType<TextBlock>().FirstOrDefault(cell => Grid.GetColumn(cell) == column)?.Text;

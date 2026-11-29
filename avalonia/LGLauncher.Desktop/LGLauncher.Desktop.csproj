@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>LG Launcher</AssemblyName>
+    <AssemblyName>Loosey Launcher</AssemblyName>
     <RootNamespace>LGLauncher</RootNamespace>
     <Nullable>annotations</Nullable>
-    <Version>0.1.19</Version>
-    <SkiaSharpVersion>3.119.4</SkiaSharpVersion>
+    <Version>0.1.20</Version>
+    <SkiaSharpVersion>4.157.1</SkiaSharpVersion>
     <ApplicationIcon>../../assets/launcher.ico</ApplicationIcon>
     <ApplicationManifest>../../src/app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -28,7 +28,7 @@
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
-    <PackageReference Include="SharpCompress" Version="0.50.10" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
     <EmbeddedResource Include="../../assets/welcome.jpg" LogicalName="LGLauncher.Welcome.jpg" />
     <EmbeddedResource Include="../../assets/launcher.ico" LogicalName="LGLauncher.Icon.ico" />
     <EmbeddedResource Include="../../LICENSE" LogicalName="LGLauncher.LICENSE.txt" />
@@ -37,7 +37,8 @@
     <EmbeddedResource Include="Markdig.LICENSE.txt" />
     <EmbeddedResource Include="ThemeAudio.LICENSE.txt" />
     <EmbeddedResource Include="Web.LICENSE.txt" />
+    <EmbeddedResource Include="Assets/SearchProviders/*.png" LogicalName="LGLauncher.SearchProviders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="uBOLite.edge.zip" LogicalName="LGLauncher.uBOLite.edge.zip" />
-    <Compile Include="../../src/Library.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs" LinkBase="Core" />
+    <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

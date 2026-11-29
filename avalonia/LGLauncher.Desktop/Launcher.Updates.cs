@@ -18,7 +18,7 @@ internal sealed partial class Launcher
     private Task<bool> OfferAutomaticUpdates()
     {
         var dialog = new ModalDialog("Enable automatic updates?", 475);
-        dialog.Body.Children.Add(Label("LG Launcher can download and install official updates at startup, then restart when the update is ready."));
+        dialog.Body.Children.Add(Label("Loosey Launcher can download and install official updates at startup, then restart when the update is ready."));
         dialog.Body.Children.Add(Label("You can change this any time in Settings → App Behaviour.", muted: true));
         var warning = Label("", muted: true);
         warning.IsVisible = false;
@@ -83,7 +83,7 @@ internal sealed partial class Launcher
         UpdateInstaller.Staging? stage = null;
         UpdateDownloadProgress.Value = 0;
         RefreshUpdateActions();
-        Status($"Downloading LG Launcher {UpdateFeed.DisplayVersion(package.Version)}…");
+        Status($"Downloading Loosey Launcher {UpdateFeed.DisplayVersion(package.Version)}…");
         try
         {
             stage = UpdateInstaller.CreateStage(UpdateInstaller.IsSetupInstallation);
@@ -102,8 +102,8 @@ internal sealed partial class Launcher
 
             _updateHandoff = true;
             RefreshUpdateActions();
-            Status(stage.Setup ? "Closing LG Launcher to install the update through Windows Setup…" :
-                "Restarting LG Launcher to install the update…");
+            Status(stage.Setup ? "Closing Loosey Launcher to install the update through Windows Setup…" :
+                "Restarting Loosey Launcher to install the update…");
             await Task.Run(() => UpdateInstaller.StartWorker(stage, package, work.Token), work.Token);
             handedOff = true;
             _allowClose = true;

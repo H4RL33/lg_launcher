@@ -68,7 +68,7 @@ internal sealed partial class Launcher
         RefreshRssView();
         try
         {
-            var results = new (RssSnapshot? Snapshot, string? Error)[sources.Length];
+            var results = new (RssSnapshot? Snapshot, string? Error, RssSnapshot? Previous)[sources.Length];
             await Parallel.ForEachAsync(Enumerable.Range(0, sources.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
                 async (index, cancel) => results[index] = await _rssReader.Refresh(sources[index], cancel));
@@ -77,8 +77,14 @@ internal sealed partial class Launcher
             {
                 var source = sources[index];
                 if (!source.Enabled || !RssSubscriptions.Contains(source)) continue;
-                var (snapshot, error) = results[index];
-                if (snapshot != null) _rssSnapshots[source.Id] = snapshot;
+                var (snapshot, error, cached) = results[index];
+                if (snapshot != null)
+                {
+                    var previous = _rssSnapshots.GetValueOrDefault(source.Id) ?? cached;
+                    _rssSnapshots[source.Id] = snapshot;
+                    if (error == null || !ReferenceEquals(snapshot, cached))
+                        await RecordNewRssArticles(source, previous, snapshot, token);
+                }
                 if (error == null) _rssErrors.Remove(source.Id);
                 else _rssErrors[source.Id] = error;
             }
@@ -130,7 +136,7 @@ internal sealed partial class Launcher
         {
             try
             {
-                var path = await PickFile(this, "Import a feed or an OPML subscription list", RssFiles, null);
+                var path = await PickLocalPath("Import a feed or an OPML subscription list", null, RssFiles);
                 if (path == null) return;
                 message.Text = "Reading file…";
                 var sources = await Task.Run(() => RssReader.Import(path));

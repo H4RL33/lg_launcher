@@ -126,18 +126,18 @@ internal sealed partial class Launcher
         GameTitle.IsVisible = false;
     }
 
-    private Bitmap? ReadCachedGameLogo(int id)
+    private Bitmap? ReadCachedGameLogo(int id, int width = 800, int? height = null)
     {
         if (_steam.CachedLogo(id) is { } cached)
         {
-            if (ReadGameLogo(cached) is { } picture) return picture;
+            if (TryReadBitmap(cached, width, height) is { } picture) return picture;
         }
 
         if (!OperatingSystem.IsWindows()) return null;
         try
         {
             foreach (var path in SteamCatalog.LocalLogoPaths(id, ReadSteamDirectory()))
-                if (ReadGameLogo(path) is { } picture) return picture;
+                if (TryReadBitmap(path, width, height) is { } picture) return picture;
         }
         catch (Exception error) when (IsArtworkError(error) || error is SecurityException) { }
         return null;

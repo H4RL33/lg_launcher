@@ -47,6 +47,8 @@ internal sealed partial class App : Application
                             {
                                 if (Program.VerificationMode == "--verify-mods-ui") await launcher.VerifyModsOnly(preview);
                                 else if (Program.VerificationMode == "--verify-web") await launcher.VerifyWeb(preview);
+                                else if (Program.VerificationMode == "--verify-transfers") await launcher.VerifyTransfersOnly(preview);
+                                else if (Program.VerificationMode == "--verify-transfer-reopen") launcher.VerifyTransferReopen(preview);
                                 else await launcher.VerifyMigration(preview, Program.VerificationMode == "--verify-migration");
                                 desktop.Shutdown();
                             }
@@ -101,7 +103,7 @@ internal sealed partial class App : Application
     {
         var window = new Window
         {
-            Title = "LG Launcher", Width = 460, SizeToContent = SizeToContent.Height,
+            Title = "Loosey Launcher", Width = 460, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterScreen
         };
         var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, Classes = { "lg", "primary" } };

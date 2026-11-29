@@ -21,8 +21,9 @@ internal sealed partial class Launcher
     private const int DefaultTileMinimumWidth = 120;
     private static readonly int[] TileColumnChoices = Enumerable.Range(1, MaximumTileColumns).ToArray();
     private static readonly int[] TileWidthChoices = [32, 48, 64, 80, 96, 112, DefaultTileMinimumWidth, 128, 144, 160, 192, 224, 256];
+    private static readonly int[] RecentlyPlayedMonthChoices = Enumerable.Range(1, LauncherPreferences.MaximumRecentlyPlayedMonths).ToArray();
     private const string UsageDisclosure =
-        "LG Launcher is for legally obtained games. Do not use it to launch pirated copies. LG Launcher does not condone video game piracy.";
+        "Loosey Launcher is for legally obtained games. Do not use it to launch pirated copies. Loosey Launcher does not condone video game piracy.";
     private const int MinimumInterfaceScale = 75;
     private const int MaximumInterfaceScale = 200;
     private static readonly int[] FontSizes = [11, 12, 13, 14, 15, 16, 17, 18];
@@ -216,6 +217,14 @@ internal sealed partial class Launcher
             friendly => SavePreference(prefs.FriendlyLaunchDates, friendly, value => prefs.FriendlyLaunchDates = value, null));
         dateFormat.MinWidth = 112;
         dateFormat.HorizontalAlignment = HorizontalAlignment.Right;
+        const string recentlyPlayedTitle = "Recently played window";
+        var recentlyPlayed = BuildChoicePicker(recentlyPlayedTitle, RecentlyPlayedMonthChoices, prefs.RecentlyPlayedWindow,
+            months => months == 1 ? "1 month" : $"{months} months",
+            months => SavePreference(prefs.RecentlyPlayedMonths,
+                months == LauncherPreferences.DefaultRecentlyPlayedMonths ? null : (int?)months,
+                value => prefs.RecentlyPlayedMonths = value, null));
+        recentlyPlayed.MinWidth = 112;
+        recentlyPlayed.HorizontalAlignment = HorizontalAlignment.Right;
         return new StackPanel
         {
             Spacing = 14,
@@ -236,7 +245,7 @@ internal sealed partial class Launcher
                     Spacing = 9,
                     Children =
                     {
-                        PreferenceToggle("Use Game Logos", "Use a custom or Steam logo when one is available.",
+                        PreferenceToggle("Use Game Logos", "Show custom or Steam logos on game details and Recently played.",
                             prefs.UseGameLogos, value => prefs.UseGameLogos = value),
                         PreferenceToggle("Theme music", "Play a custom track or a matched, installed Steam theme when viewing a game.",
                             prefs.PlayThemeMusic, value => prefs.PlayThemeMusic = value, UpdateThemeMusic,
@@ -264,8 +273,16 @@ internal sealed partial class Launcher
                                 width => prefs.TileMinimumWidth = width, null))
                     }
                 }),
-                Section("Home", PreferenceToggle("Display most-recent RSS articles on Home",
-                    "Show a row of recent articles from enabled feeds.", prefs.ShowRecentRss, value => prefs.ShowRecentRss = value))
+                Section("Home", new StackPanel
+                {
+                    Spacing = 9,
+                    Children =
+                    {
+                        PreferenceRow(recentlyPlayedTitle, recentlyPlayed, "Set how far back Home looks for played games."),
+                        PreferenceToggle("Display most-recent RSS articles on Home",
+                            "Show a row of recent articles from enabled feeds.", prefs.ShowRecentRss, value => prefs.ShowRecentRss = value)
+                    }
+                })
             }
         };
     }
@@ -471,7 +488,7 @@ internal sealed partial class Launcher
 
     private Button BuildChoicePicker<T>(string title, IEnumerable<T> choices, T current, Func<T, string> format, Func<T, bool> select,
         bool textSearch = false, bool wrapLabel = false, Action<T, Action<T>>? editCustom = null, bool textOnly = false,
-        Func<T, string>? currentLabel = null, Func<T, SymbolIcon>? choiceIcon = null)
+        Func<T, string>? currentLabel = null, Func<T, Control>? choiceIcon = null)
     {
         var value = Label("");
         value.VerticalAlignment = VerticalAlignment.Center;

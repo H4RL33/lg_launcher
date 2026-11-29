@@ -11,6 +11,52 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private async Task VerifyNotificationHistory(string preview)
+    {
+        var originalSize = new Size(Width, Height);
+        var captures = Path.GetDirectoryName(preview)!;
+        var fixture = new[]
+        {
+            new LauncherNotification(LauncherNotificationKind.Transfer, "notification-transfer", "Download complete", "Test archive"),
+            new LauncherNotification(LauncherNotificationKind.Discovery, "notification-discovery", "New game to review", "Star Voyage"),
+            new LauncherNotification(LauncherNotificationKind.Update, "notification-update", "Launcher update available", "v0.1.20"),
+            new LauncherNotification(LauncherNotificationKind.Rss, "notification-rss", "A new update for Star Voyage", "Mentions Star Voyage")
+        };
+        Require(RecordNotifications(fixture) && RecordNotifications(fixture) && NotificationCount.Text == "4",
+            "The notification bell did not show the number of distinct unread events.");
+        OpenNotifications.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(_page == Page.Notifications && PageBody.Children.OfType<Button>().Count() == 5,
+            "The notification bell did not show all four events and the read action.");
+        try
+        {
+            foreach (var width in new[] { 730, 1230, 1600 })
+            {
+                Width = width;
+                Height = 740;
+                UpdateLayout();
+                Require(PageBody.Children.OfType<Button>().All(row => row.Bounds.Width <= PageBody.Bounds.Width + 1),
+                    "A notification row overflowed its page.");
+                Capture(Path.Combine(captures, $"notifications-{width}.png"));
+            }
+        }
+        finally
+        {
+            Width = originalSize.Width;
+            Height = originalSize.Height;
+        }
+        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1")
+        {
+            using var windows = new WindowsNotifications(this);
+            await windows.VerifyShellDelivery(() => OpenNotification(fixture[2]));
+        }
+        else OpenNotification(fixture[2]);
+        Require(_page == Page.About && NotificationCount.Text == "3", "Reading an update notification did not open About.");
+        Navigate(Page.Notifications);
+        MarkNotificationsRead();
+        Require(!NotificationCount.IsVisible && _notifications.Items.All(item => item.Read),
+            "Marking notification history as read did not clear the unread count.");
+    }
+
     private async Task VerifyLauncherModals(Game game, string preview)
     {
         await VerifyAutomaticUpdatePrompt(preview);
@@ -27,8 +73,8 @@ internal sealed partial class Launcher
         UpdateLayout();
         Require(DialogHost.HasModal && !MainShell.IsEffectivelyEnabled, "The game editor did not block the launcher behind it.");
         var fields = DialogHost.GetVisualDescendants().OfType<TextBox>().ToArray();
-        Require(fields.Length == 6 && fields.All(field => field.VerticalContentAlignment == VerticalAlignment.Center),
-            "Expected six vertically centered Edit game text fields. Found " +
+        Require(fields.Length == 8 && fields.All(field => field.VerticalContentAlignment == VerticalAlignment.Center),
+            "Expected eight vertically centered Edit game text fields. Found " +
             String.Join(", ", fields.Select(field => $"{AutomationProperties.GetName(field)} ({field.VerticalContentAlignment})")) + ".");
         var title = fields.Single(field => AutomationProperties.GetName(field) == "Game title");
         var app = fields.Single(field => AutomationProperties.GetName(field) == "Steam App ID");
@@ -48,10 +94,18 @@ internal sealed partial class Launcher
         await WaitFor(() => genres.Text == "Action, Adventure, Racing, Simulation", "The complete Steam genres were not populated before saving.");
         Require((game.Genres ?? []).SequenceEqual(originalGenres), "A Steam lookup changed the saved game before confirmation.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "edit-game-modal.png"));
+        var restoreSize = (Width, Height);
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-playtime-{size.Item1}.png"));
+        }
+        (Width, Height) = restoreSize;
+        await VerifyGameEditorFilePicker(game, preview);
 
         var manage = DialogHost.GetVisualDescendants().OfType<Button>()
             .Single(button => Equals(button.Content, "Manage metadata"));
-        var restoreSize = (Width, Height);
         manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         UpdateLayout();
         var metadata = DialogHost.GetVisualDescendants().OfType<ModalDialog>()
@@ -101,6 +155,15 @@ internal sealed partial class Launcher
         await editing;
         Require(!DialogHost.HasModal && MainShell.IsEffectivelyEnabled && EditGameButton.IsFocused && (game.Genres ?? []).SequenceEqual(originalGenres),
             "Cancelling Edit game did not discard the fetched values and return focus to the launcher.");
+        var savedSeconds = game.PlaySeconds;
+        var savedLaunch = game.LastPlayedUtc;
+        var unchanged = ShowGameEditor(game, false, (_, _) => Task.FromResult<List<string>?>(null));
+        UpdateLayout();
+        DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single().DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await unchanged;
+        var saved = _store.Load().Games.Single(entry => entry.Id == game.Id);
+        Require(saved.PlaySeconds == savedSeconds && saved.LastPlayedUtc == savedLaunch,
+            "An editor save with untouched playtime changed the original seconds or launch date.");
         await VerifyGameEditorSaveFailure(game, preview);
 
         static bool VerticallyCentred(Control first, Control second, Control relativeTo)
@@ -108,6 +171,93 @@ internal sealed partial class Launcher
             var firstCentre = first.TranslatePoint(new Point(0, first.Bounds.Height / 2), relativeTo);
             var secondCentre = second.TranslatePoint(new Point(0, second.Bounds.Height / 2), relativeTo);
             return firstCentre is { } firstPoint && secondCentre is { } secondPoint && Math.Abs(firstPoint.Y - secondPoint.Y) < 1;
+        }
+    }
+
+    private async Task VerifyGameEditorFilePicker(Game game, string preview)
+    {
+        var editor = DialogHost.Children.OfType<ModalDialog>().Single();
+        var executable = editor.GetVisualDescendants().OfType<TextBox>()
+            .Single(field => AutomationProperties.GetName(field) == "Executable");
+        var browse = editor.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Browse"));
+        var originalPath = executable.Text;
+        var candidate = Path.Combine(Program.DataDirectory, "New Discovery.exe");
+        if (OperatingSystem.IsWindows())
+        {
+            var unavailableDownloads = @"\\127.0.0.1\LGLauncher-unavailable-fixture-share";
+            var localListing = await Task.Run(() => ListWebFiles(Program.DataDirectory, Program.DataDirectory,
+                unavailableDownloads, null, CancellationToken.None, requireFolder: true));
+            Require(localListing.Readable && localListing.Entries.Any(entry => entry.FullPath == candidate),
+                "An unavailable Downloads location prevented the file picker from listing an unrelated local folder.");
+        }
+
+        browse.Focus();
+        await OpenPicker();
+        DialogHost.DismissTop();
+        Require(editor.IsEffectivelyEnabled && browse.IsFocused && executable.Text == originalPath,
+            "Cancelling the executable picker did not restore the editor and preserve its draft.");
+
+        var restoreSize = (Width, Height);
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) };
+        try
+        {
+            foreach (var size in sizes)
+            {
+                (Width, Height) = size;
+                await Task.Delay(85);
+                var picker = await OpenPicker();
+                var address = picker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath");
+                var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
+                await WaitFor(() => entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == candidate),
+                    "Browse did not load the current executable's folder.");
+                Require(address.Text == Program.DataDirectory &&
+                    entries.Items.OfType<WebFileEntry>().Where(entry => !entry.IsFolder)
+                        .All(entry => entry.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)),
+                    "The executable picker did not use the editor's start folder and file filter.");
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == candidate);
+                var choose = picker.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Use this file"));
+                await WaitFor(() => choose.IsEnabled, "Selecting an executable did not enable confirmation.");
+                UpdateLayout();
+                var addressBar = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                Require(addressBar.TranslatePoint(default, picker) is { Y: >= 0 and <= 1 } &&
+                    !picker.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                        label.Text == "Choose a game executable" && label.IsEffectivelyVisible),
+                    "The file picker reserved space for a title above its address bar.");
+                Require(FitsPicker(address, picker) && FitsPicker(choose, picker),
+                    $"The executable picker's address or confirmation was clipped at {size.Width} DIPs.");
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-file-picker-{size.Width}.png"));
+
+                if (size != sizes[^1])
+                {
+                    DialogHost.DismissTop();
+                    continue;
+                }
+                choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitFor(() => executable.Text == candidate, "The selected executable did not populate the draft.");
+                Require(editor.IsEffectivelyEnabled && game.Path == originalPath,
+                    "Selecting an executable closed the editor or changed the saved game before confirmation.");
+            }
+        }
+        finally
+        {
+            (Width, Height) = restoreSize;
+            executable.Text = originalPath;
+            UpdateLayout();
+        }
+
+        static bool FitsPicker(Control control, ModalDialog picker) =>
+            control.TranslatePoint(default, picker) is { } point && point.X >= -1 && point.Y >= -1 &&
+            point.X + control.Bounds.Width <= picker.Bounds.Width + 1 && point.Y + control.Bounds.Height <= picker.Bounds.Height + 1;
+
+        async Task<ModalDialog> OpenPicker()
+        {
+            browse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Any(dialog =>
+                AutomationProperties.GetName(dialog) == "Choose a game executable"), "Browse did not open an internal executable picker.");
+            Require(!editor.IsEffectivelyEnabled, "The executable picker did not block the editor behind it.");
+            UpdateLayout();
+            return DialogHost.Children.OfType<ModalDialog>().Single(dialog =>
+                AutomationProperties.GetName(dialog) == "Choose a game executable");
         }
     }
 
@@ -122,7 +272,9 @@ internal sealed partial class Launcher
         var originalDiscoveries = _discoveries.ToArray();
         var originalIgnored = _library.IgnoredPaths.ToArray();
         var originalDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.Genres, game.ManualGenres,
-            game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId);
+            game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId, game.PlaySeconds);
+        var originalLastPlayed = game.LastPlayedUtc;
+        var originalReturns = _library.GameReturns;
         var originalSaveFailed = _saveFailed;
         var originalGenreAttempt = _attemptedGenres.Contains(steamId);
         var originalTagAttempt = _attemptedTags.Contains(steamId);
@@ -154,6 +306,21 @@ internal sealed partial class Launcher
                 arguments.Text = "--fixture";
                 app.Text = steamId.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 genres.Text = "";
+                TextBox? hours = null;
+                TextBox? minutes = null;
+                if (!adding)
+                {
+                    hours = Field("Total playtime hours");
+                    minutes = Field("Total playtime minutes");
+                    Require(hours.Text == "1" && minutes.Text == "9", "The editor did not show the saved total in hours and minutes.");
+                    hours.Text = "2";
+                    minutes.Text = "60";
+                    dialog.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Require(DialogHost.HasModal && game.PlaySeconds == originalDetails.PlaySeconds &&
+                        dialog.Body.Children.OfType<TextBlock>().Any(label => label.IsVisible && label.Text?.Contains("0–59", StringComparison.Ordinal) == true),
+                        "An invalid playtime did not leave the editor open with validation feedback.");
+                    minutes.Text = "15";
+                }
 
                 using (File.Open(libraryPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
                 {
@@ -166,9 +333,11 @@ internal sealed partial class Launcher
                         Require(DialogHost.HasModal && !editing.IsCompleted,
                             "The game editor closed after a failed save.");
                         Require(title.Text == "Save failure fixture" && path.Text == discovery.Path && arguments.Text == "--fixture" &&
-                            app.Text == "4200" && genres.Text == "", "The editor discarded the unsaved draft.");
+                            app.Text == "4200" && genres.Text == "" && (adding || hours?.Text == "2" && minutes?.Text == "15"),
+                            "The editor discarded the unsaved draft.");
                         Require(originalDetails == (game.Title, game.Path, game.Arguments, game.SteamId, game.Genres, game.ManualGenres,
-                                game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId) &&
+                                game.GenreSteamId, game.SteamGenresComplete, game.SteamTags, game.TagSteamId, game.PlaySeconds) &&
+                            game.LastPlayedUtc == originalLastPlayed && _library.GameReturns == originalReturns &&
                             _library.Games.SequenceEqual(originalGames) && File.ReadAllText(libraryPath) == saved,
                             "A failed game save changed the library.");
                         Require(_discoveries.SequenceEqual(originalDiscoveries) && _library.IgnoredPaths.SequenceEqual(originalIgnored.Append(discovery.Path)),
@@ -193,7 +362,8 @@ internal sealed partial class Launcher
                 retrySaved = true;
                 var persisted = _store.Load().Games.Single(entry => entry.Id == game.Id);
                 Require(persisted.Title == "Save failure fixture" && persisted.Path == discovery.Path && persisted.Arguments == "--fixture" &&
-                    persisted.SteamId == steamId && !_discoveries.Contains(discovery) && !_library.IgnoredPaths.Contains(discovery.Path) &&
+                    persisted.SteamId == steamId && persisted.PlaySeconds == 8100 && persisted.LastPlayedUtc == originalLastPlayed &&
+                    _library.GameReturns == originalReturns && !_discoveries.Contains(discovery) && !_library.IgnoredPaths.Contains(discovery.Path) &&
                     !_attemptedGenres.Contains(steamId) && !_attemptedTags.Contains(steamId) && !_saveFailed,
                     "Retrying a game save did not persist the draft and clear the matching discovery.");
 
@@ -206,7 +376,7 @@ internal sealed partial class Launcher
             (Width, Height) = originalSize;
             _library.Games.Remove(added);
             (game.Title, game.Path, game.Arguments, game.SteamId, game.Genres, game.ManualGenres, game.GenreSteamId,
-                game.SteamGenresComplete, game.SteamTags, game.TagSteamId) = originalDetails;
+                game.SteamGenresComplete, game.SteamTags, game.TagSteamId, game.PlaySeconds) = originalDetails;
             _library.IgnoredPaths = [.. originalIgnored];
             _discoveries = [.. originalDiscoveries];
             _watcher = originalWatcher;

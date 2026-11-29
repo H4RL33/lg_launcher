@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -14,6 +15,7 @@ internal sealed partial class Launcher
 {
     private static readonly string[] WebSearchEngines = ["None", "Google", "DDG", "DDG-NOAI", "Startpage", "Custom"];
     private static readonly string[] WebTorrentProtocols = ["IPv4", "IPv6", "IPv4+IPv6"];
+    private static readonly Dictionary<string, Bitmap> WebSearchProviderIcons = [];
 
     private Control BuildBrowserSettings()
     {
@@ -51,20 +53,30 @@ internal sealed partial class Launcher
         };
     }
 
-    private SymbolIcon WebSearchEngineIcon(string engine)
+    private Control WebSearchEngineIcon(string engine)
     {
-        var name = engine switch
+        var provider = engine switch
         {
-            "Google" => "search",
-            "DDG" => "bird",
-            "DDG-NOAI" => "bot-off",
-            "Startpage" => "shield",
-            "Custom" => "sliders-horizontal",
-            _ => "circle-slash",
+            "Google" => "google",
+            "DDG" or "DDG-NOAI" => "duckduckgo",
+            "Startpage" => "startpage",
+            _ => null,
         };
-        var icon = Symbol("LG.Icon.Search");
-        icon.Data = LucideIconCatalog.Find(name)?.Geometry ?? icon.Data;
-        return icon;
+        if (provider == null)
+        {
+            var icon = Symbol("LG.Icon.Search");
+            var name = engine == "Custom" ? "sliders-horizontal" : "circle-slash";
+            icon.Data = LucideIconCatalog.Find(name)?.Geometry ?? icon.Data;
+            return icon;
+        }
+
+        if (!WebSearchProviderIcons.TryGetValue(provider, out var bitmap))
+        {
+            using var resource = typeof(Launcher).Assembly.GetManifestResourceStream($"LGLauncher.SearchProviders.{provider}.png")!;
+            bitmap = new Bitmap(resource);
+            WebSearchProviderIcons.Add(provider, bitmap);
+        }
+        return new Image { Source = bitmap, Width = 16, Height = 16 };
     }
 
     private Control BuildTransferSettings()
@@ -101,7 +113,19 @@ internal sealed partial class Launcher
             return SavePreference(preferences.WebTorrentStopRatio, requested, saved => preferences.WebTorrentStopRatio = saved,
                 () => _webTransfers?.SetStopRatio(requested));
         });
-        return Section("Torrent", WebPreferenceRows(
+        Control BandwidthField(string title, Func<int> get, Action<int> set)
+        {
+            var field = new NumericUpDown
+            {
+                Value = Math.Clamp(get(), 0, WebTransfers.MaximumRateKiB),
+                Minimum = 0, Maximum = WebTransfers.MaximumRateKiB, Increment = 1, FormatString = "0",
+                Width = 118, HorizontalAlignment = HorizontalAlignment.Right, Classes = { "lg-number" },
+            };
+            AutomationProperties.SetName(field, title);
+            WireNumberPreference(field, value => SavePreference(get(), (int)value, set, ApplyTorrentBandwidth));
+            return PreferenceRow(title, field, "KiB/s shared across all torrents. Enter 0 for unlimited.");
+        }
+        var torrent = Section("Torrent", WebPreferenceRows(
             PreferenceToggle("Enable DHT", "Find IPv4 peers without a tracker. Applies after restarting the launcher.",
                 !preferences.DisableWebDht, value => preferences.DisableWebDht = !value),
             WebTextPreference("Bind address", preferences.WebTorrentBindAddress, "Any address",
@@ -109,7 +133,19 @@ internal sealed partial class Launcher
                 value => ValidateTorrentBindAddress(value, preferences.WebTorrentProtocol ?? "IPv4"),
                 value => SavePreference(preferences.WebTorrentBindAddress, value, saved => preferences.WebTorrentBindAddress = saved, apply: null)),
             PreferenceRow("Protocol", protocols, "Applies after restarting the launcher."),
+            BandwidthField("Download limit", () => preferences.WebTorrentDownloadKiB, value => preferences.WebTorrentDownloadKiB = value),
+            BandwidthField("Upload limit", () => preferences.WebTorrentUploadKiB, value => preferences.WebTorrentUploadKiB = value),
             PreferenceRow("Stop ratio", ratio, "Seed until uploads reach this multiple of the downloaded data. Enter 0 to stop on completion.")));
+        return new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                Section("Gameplay", PreferenceToggle("Pause transfers during gameplay", "Resume automatically after the last game closes.",
+                    preferences.PauseTransfersDuringGameplay, value => preferences.PauseTransfersDuringGameplay = value, ApplyGameplayTransferPreference)),
+                torrent,
+            }
+        };
     }
 
     private Control BuildFileViewerSettings()

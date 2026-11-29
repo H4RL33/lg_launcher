@@ -1,12 +1,12 @@
-# Avalonia UI for LG Launcher
+# Avalonia UI for Loosey Launcher
 
 The production Windows launcher uses `LGLauncher.Desktop`. `LGLauncher.Components` contains the shared controls and theme, and `LGLauncher.Gallery` previews them with sample data. Start with the [UI catalog](../docs/ui/README.md) and [component source articles](../docs/source/components.md) when changing a control.
 
 ## Toolkit decision history
 
-LG Launcher adopted Avalonia for its shared desktop rendering layer, reusable control templates, and access to native window integration. These were the alternatives considered during UI prototyping.
+Loosey Launcher adopted Avalonia for its shared desktop rendering layer, reusable control templates, and access to native window integration. These were the alternatives considered during UI prototyping.
 
-| Toolkit | Strengths for LG Launcher | Trade-off to validate |
+| Toolkit | Strengths for Loosey Launcher | Trade-off to validate |
 | --- | --- | --- |
 | Avalonia | Shared rendered controls, XAML control themes, and Win32, Linux, and macOS desktop backends | Linux runs through X11 or XWayland by default. Native Wayland is opt-in and needs separate testing. |
 | Qt Quick | Mature declarative components and a GPU scene graph with Direct3D, OpenGL, Vulkan, and Metal backends | A Qt implementation would need its own application layer and deployment setup. Confirm the distribution terms for the modules used. |
