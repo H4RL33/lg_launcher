@@ -293,6 +293,30 @@ internal sealed partial class Launcher
         Field(body, "Executable", Beside(executable, browse));
         var arguments = ModalTextField(game.Arguments, "Launch arguments");
         Field(body, "Launch arguments (optional)", arguments);
+        var displayedSeconds = Math.Max(0, game.PlaySeconds);
+        var originalHours = (displayedSeconds / 3600).ToString(CultureInfo.InvariantCulture);
+        var originalMinutes = (displayedSeconds % 3600 / 60).ToString(CultureInfo.InvariantCulture);
+        var hours = ModalTextField(originalHours, "Total playtime hours");
+        var minutes = ModalTextField(originalMinutes, "Total playtime minutes");
+        var playtimeError = Label("", muted: true);
+        playtimeError.IsVisible = false;
+        AutomationProperties.SetLiveSetting(playtimeError, AutomationLiveSetting.Polite);
+        if (!adding)
+        {
+            var hoursColumn = new StackPanel();
+            var minutesColumn = new StackPanel();
+            Field(hoursColumn, "Hours", hours);
+            Field(minutesColumn, "Minutes", minutes);
+            Grid.SetColumn(minutesColumn, 1);
+            var duration = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("*,*"),
+                ColumnSpacing = 8,
+                Children = { hoursColumn, minutesColumn }
+            };
+            Field(body, "Total playtime", duration);
+            body.Children.Add(playtimeError);
+        }
         var app = ModalTextField(game.SteamId > 0 ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null, "Steam App ID");
         app.MaxLength = 10;
         var search = new Button { Content = "Search Steam", Classes = { "lg" }, IsEnabled = _playing.Count == 0 };
@@ -402,6 +426,16 @@ internal sealed partial class Launcher
         {
             var name = title.Text?.Trim() ?? "";
             if (name.Length == 0) { error.Text = "Enter a game title."; return; }
+            var playSeconds = game.PlaySeconds;
+            var changedPlaytime = !adding && (hours.Text?.Trim() != originalHours || minutes.Text?.Trim() != originalMinutes);
+            if (changedPlaytime && !Game.TryParsePlaytime(hours.Text, minutes.Text, out playSeconds))
+            {
+                playtimeError.Text = "Enter whole hours and minutes (0–59) within the supported playtime range.";
+                playtimeError.IsVisible = true;
+                Dispatcher.UIThread.Post(() => playtimeError.BringIntoView(), DispatcherPriority.Loaded);
+                return;
+            }
+            playtimeError.IsVisible = false;
             var typedPath = executable.Text?.Trim().Trim('"') ?? "";
             if (!Path.IsPathFullyQualified(typedPath)) { error.Text = "Choose an executable using its full path."; return; }
             string path;
@@ -425,7 +459,7 @@ internal sealed partial class Launcher
                 error.Text = "Enter genres of up to 45 characters each.";
                 return;
             }
-            var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId);
+            var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
             var previousClassification = (game.Scale, game.AddedUtc);
@@ -458,6 +492,7 @@ internal sealed partial class Launcher
             game.Title = name;
             game.Path = path;
             game.Arguments = arguments.Text ?? "";
+            game.PlaySeconds = playSeconds;
             if (steamIdChanged)
             {
                 game.SteamTags = null;
@@ -485,7 +520,7 @@ internal sealed partial class Launcher
 
             if (!Save())
             {
-                (game.Title, game.Path, game.Arguments, game.SteamId) = previousDetails;
+                (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
                 (game.Scale, game.AddedUtc) = previousClassification;

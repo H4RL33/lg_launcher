@@ -18,7 +18,7 @@ The collection sidebar check opens a collection from its row, compares the game 
 
 The Library fixture opens Home, collapses and reopens the Library sidebar list, checks the plus signs and collection type chooser, and verifies that reverse sorting updates the list and Home grid together. The collection grid fixture checks the modded portrait indicator.
 
-The Home fixture checks that Collections hides its scrollbar and retains animated shelf arrows and horizontal wheel input. It captures the overflowing shelves across narrow, typical, and wide windows.
+The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, logo and title placement, and the context menu. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels.
 
 The App Behaviour fixture checks the rendering restart prompt in both directions, deferred restart, restart blocked during gameplay, the saved preference after reopening, and the software compositor. It checks that the Set process priority switch starts off and saves immediately in both directions, and captures Performance at three widths. It also verifies that the reset row dims while both prompts are pending and exercises the same prompt sequence used at startup.
 
@@ -59,7 +59,7 @@ Checks that preferences apply and persist, that older scale values map to the dr
 
 The About fixture switches from Stable to Next preview and back. It checks that both choices save and captures the shared picker and its open menu at 730, 1230, and 1600 pixels wide.
 
-The Library settings fixture checks that Theme music starts off and saves both switch states. It checks both Game Tiles switches and exercises Numeric and Friendly Last Launched dates, including the earlier-year format. It compares the playtime switch tracks with the trash button and captures the Library settings and open Date format menu at 730, 1230, and 1600 pixels wide.
+The Library settings fixture checks that Theme music starts off and saves both switch states. It checks both Game Tiles switches, exercises Numeric and Friendly Last Launched dates, and verifies that the Recently played window offers 1–12 months and saves to the profile. It compares the playtime switch tracks with the trash button and captures the Library settings and open Date format and Recently played menus at requested widths of 730, 1230, and 1600 pixels.
 
 The game tile layout fixture captures both layout settings at those widths, checks setting and restoring both values, and exercises the width boundary for each column. It checks that collection members and Home use the selected settings.
 
@@ -83,6 +83,8 @@ The accent picker fixture checks equal treatment of the default purple swatch an
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.Modals.cs`
 
 Exercises Edit game against an injected Steam genre lookup. It checks that the modal blocks the shell, fields are centred, invalid ID input leaves the genre value alone, and a successful lookup updates form fields before confirmation. It verifies nested focus and cancellation behaviour. The automatic-update prompt fixture verifies both choices, safe dismissal, and persistence, and captures the dialog at narrow, typical, and wider sizes.
+
+Playtime coverage checks that untouched fields retain the exact saved seconds. It also checks invalid minute input, rollback while the profile file is locked, and a successful retry with the original launch timestamp. The Windows return-from-play fixture tracks a process after changing its total in the editor and verifies that the session adds to the saved duration.
 
 The fixture opens Manage metadata from Edit game and captures its four file controls at 730, 1230, and 1600 pixels wide. At each width it checks the game title’s alignment with the modal heading and the vertical centring of the recommendations beside their field labels. It checks that pending Edit game fields survive dismissal.
 
