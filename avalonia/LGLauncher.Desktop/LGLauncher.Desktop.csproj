@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>LG Launcher</AssemblyName>
+    <AssemblyName>Loosey Launcher</AssemblyName>
     <RootNamespace>LGLauncher</RootNamespace>
     <Nullable>annotations</Nullable>
     <Version>0.1.19</Version>

@@ -11,7 +11,7 @@
 #endif
 
 #ifndef InstallerGroup
-  #define InstallerGroup "LG Launcher"
+  #define InstallerGroup "Loosey Launcher"
 #endif
 
 #ifndef InstallerAppMutex
@@ -20,9 +20,10 @@
 
 [Setup]
 AppId={#InstallerAppId}
-AppName=LG Launcher
+AppName=Loosey Launcher
 AppVersion={#ReleaseVersion}
-AppPublisher=LG Launcher
+AppPublisher=Loosey Launcher
+UninstallDisplayName=Loosey Launcher
 AppPublisherURL=https://github.com/H4RL33/lg_launcher
 AppUpdatesURL=https://github.com/H4RL33/lg_launcher/releases/latest
 DefaultDirName={localappdata}\Programs\{#InstallerGroup}
@@ -60,11 +61,11 @@ Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "LG-Launcher.exe"; Flag
 Filename: "{app}\LG-Launcher.install.ini"; Section: "Installation"; Key: "Scope"; String: "User"
 
 [Icons]
-Name: "{group}\LG Launcher"; Filename: "{app}\LG-Launcher.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\LG Launcher"; Filename: "{app}\LG-Launcher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Loosey Launcher"; Filename: "{app}\LG-Launcher.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\Loosey Launcher"; Filename: "{app}\LG-Launcher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\LG-Launcher.exe"; Description: "Launch LG Launcher"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\LG-Launcher.exe"; Description: "Launch Loosey Launcher"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\LG-Launcher.install.ini"
@@ -109,8 +110,33 @@ begin
   begin
     Log('The x64 .NET 10 Runtime is required.');
     if not WizardSilent then
-      if MsgBox('LG Launcher requires the x64 .NET 10 Runtime. Open the Microsoft download page?', mbInformation, MB_YESNO) = IDYES then
+      if MsgBox('Loosey Launcher requires the x64 .NET 10 Runtime. Open the Microsoft download page?', mbInformation, MB_YESNO) = IDYES then
         ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/10.0', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+  end;
+end;
+
+procedure RemoveLegacyShortcut(const Filename: String);
+var
+  Shell, Shortcut: Variant;
+begin
+  if not FileExists(Filename) then
+    Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Filename);
+    if CompareText(Shortcut.TargetPath, ExpandConstant('{app}\LG-Launcher.exe')) = 0 then
+      DeleteFile(Filename);
+  except
+    Log('Could not check the previous shortcut: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssPostInstall then
+  begin
+    RemoveLegacyShortcut(ExpandConstant('{group}\LG Launcher.lnk'));
+    RemoveLegacyShortcut(ExpandConstant('{autodesktop}\LG Launcher.lnk'));
   end;
 end;
 

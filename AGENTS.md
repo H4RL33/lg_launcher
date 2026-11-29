@@ -1,6 +1,6 @@
-# Agent instructions for LG Launcher
+# Agent instructions for Loosey Launcher
 
-LG Launcher is a desktop library for locally installed games. The Windows product is the .NET 10 Avalonia app in `avalonia/LGLauncher.Desktop/`. The shared model and services live in `src/` and are tested through the .NET 10 core fixture project. Preserve compatibility with existing saved profiles. The standalone `avalonia/LGLauncher.Gallery/` project uses sample data to preview `avalonia/LGLauncher.Components/`.
+Loosey Launcher is a desktop library for locally installed games. The Windows product is the .NET 10 Avalonia app in `avalonia/LGLauncher.Desktop/`. The shared model and services live in `src/` and are tested through the .NET 10 core fixture project. Preserve compatibility with existing saved profiles. The standalone `avalonia/LGLauncher.Gallery/` project uses sample data to preview `avalonia/LGLauncher.Components/`.
 
 ## Before changing files
 
