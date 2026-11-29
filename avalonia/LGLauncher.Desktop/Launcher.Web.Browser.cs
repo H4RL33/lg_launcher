@@ -997,6 +997,8 @@ internal sealed partial class Launcher
             WebTransferQueue.TrackBrowserDownload(path, Snapshot, CancelDownload, PauseDownload, ResumeDownload, ReleaseDownload);
             tab.ActiveDownloads++;
             operation.StateChanged += DownloadStateChanged;
+            if (_playing.Count > 0 && _library.Preferences.PauseTransfersDuringGameplay)
+                Dispatcher.UIThread.Post(ApplyGameplayTransferPreference);
             SetWebTabStatus(tab, "Download started.");
 
             WebDownloadProgress Snapshot()

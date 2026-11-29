@@ -196,6 +196,11 @@ internal sealed partial class Launcher
     {
         var path = await PickLocalPath("Choose a game executable", _library.Folder, Executables);
         if (path == null) return;
+        if (IsWebDownloadIncomplete(path))
+        {
+            await Notice("Download in progress", "Choose the installed executable after the download finishes.");
+            return;
+        }
         var existing = _library.Games.Find(game => game.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
@@ -264,15 +269,46 @@ internal sealed partial class Launcher
         title.MaxLength = 150;
         Field(body, "Game title", title);
         var executable = ModalTextField(game.Path, "Executable");
+        var selectedTransfer = game.SetupTransferId == null ? null : GameTransfer(game);
         var browse = ActionButton("Browse", async () =>
         {
             string? start;
-            try { start = Path.GetDirectoryName(executable.Text); }
+            try { start = Path.GetDirectoryName(executable.Text) ?? game.SetupTransferFolder; }
             catch (ArgumentException) { start = _library.Folder; }
             var path = await PickLocalPath("Choose a game executable", start, Executables);
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
-        Field(body, "Executable", Beside(executable, browse));
+        var pathField = Beside(executable, browse);
+        if (adding && game.SetupTransferId == null && _webTransfers is { } transfers)
+        {
+            var choices = transfers.Items.Where(item => !_library.Games.Any(entry => entry.SetupTransferId == item.Id)).ToArray();
+            if (choices.Length > 0)
+            {
+                var picker = BuildChoicePicker<WebTransfer?>("Game source", choices.Cast<WebTransfer?>().Prepend(null),
+                    null, item => item?.Snapshot.Name ?? "Installed executable", item =>
+                    {
+                        selectedTransfer = item;
+                        pathField.IsEnabled = item == null;
+                        if (item != null)
+                        {
+                            title.Text = Path.GetFileNameWithoutExtension(item.Snapshot.Name);
+                            executable.Clear();
+                        }
+                        return true;
+                    });
+                Field(body, "Game source", picker);
+            }
+        }
+        pathField.IsEnabled = adding ? selectedTransfer == null : game.SetupTransferId == null || CanSetUpTransferGame(game);
+        if (!adding && game.SetupTransferId != null)
+        {
+            LinkedTransferChanged += RefreshExecutable;
+            dialog.Closed += (_, _) => LinkedTransferChanged -= RefreshExecutable;
+        }
+        void RefreshExecutable() => pathField.IsEnabled = CanSetUpTransferGame(game);
+        Field(body, "Executable", pathField);
+        if (game.SetupTransferId != null)
+            body.Children.Add(Label("Choose the installed game executable after downloading and installing the game.", muted: true));
         var arguments = ModalTextField(game.Arguments, "Launch arguments");
         Field(body, "Launch arguments (optional)", arguments);
         var displayedSeconds = Math.Max(0, game.PlaySeconds);
@@ -419,16 +455,25 @@ internal sealed partial class Launcher
             }
             playtimeError.IsVisible = false;
             var typedPath = executable.Text?.Trim().Trim('"') ?? "";
-            if (!Path.IsPathFullyQualified(typedPath)) { error.Text = "Choose an executable using its full path."; return; }
-            string path;
-            try { path = Path.GetFullPath(typedPath); }
-            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
-            { error.Text = "Enter a valid Windows executable path."; return; }
-            if (!Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
-                ((adding || !path.Equals(game.Path, StringComparison.OrdinalIgnoreCase)) && !File.Exists(path)))
-            { error.Text = "Choose an existing .exe file."; return; }
-            if (_library.Games.Any(entry => entry != game && path.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)))
-            { error.Text = "This executable is already in the library."; return; }
+            var transferId = selectedTransfer?.Id ?? game.SetupTransferId;
+            var pending = transferId != null && typedPath.Length == 0;
+            var path = "";
+            if (pending && _library.Games.Any(entry => entry != game && entry.SetupTransferId == transferId))
+            { error.Text = "This transfer already has a game in the library."; return; }
+            if (!pending)
+            {
+                if (!Path.IsPathFullyQualified(typedPath)) { error.Text = "Choose an executable using its full path."; return; }
+                try { path = Path.GetFullPath(typedPath); }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+                { error.Text = "Enter a valid Windows executable path."; return; }
+                if (!Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+                    ((adding || !path.Equals(game.Path, StringComparison.OrdinalIgnoreCase)) && !File.Exists(path)))
+                { error.Text = "Choose an existing .exe file."; return; }
+                if (IsWebDownloadIncomplete(path) || transferId != null && !CanSetUpTransferGame(game))
+                { error.Text = "Wait for the download to finish and choose the installed executable."; return; }
+                if (_library.Games.Any(entry => entry != game && path.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)))
+                { error.Text = "This executable is already in the library."; return; }
+            }
             var id = 0;
             var typedId = app.Text?.Trim() ?? "";
             if (typedId.Length > 0 && !TrySteamAppId(typedId, out id))
@@ -442,6 +487,7 @@ internal sealed partial class Launcher
                 return;
             }
             var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
+            var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
             var previousClassification = (game.Scale, game.AddedUtc);
@@ -473,6 +519,19 @@ internal sealed partial class Launcher
             }
             game.Title = name;
             game.Path = path;
+            game.SetupTransferId = pending ? transferId : null;
+            game.SetupTransferFolder = pending ? game.SetupTransferFolder ?? selectedTransfer?.TargetDirectory : null;
+            game.SetupTransferOutcome = pending ? game.SetupTransferOutcome : null;
+            if (pending && selectedTransfer is { Snapshot: { } snapshot })
+            {
+                if (snapshot.OutputPath != null)
+                {
+                    game.SetupTransferOutcome = "Awaiting setup";
+                    game.SetupTransferFolder = PublishedGameFolder(snapshot.OutputPath, selectedTransfer.TargetDirectory);
+                }
+                else if (snapshot.Progress.State is WebDownloadState.Cancelled or WebDownloadState.Failed)
+                    game.SetupTransferOutcome = DescribeWebTransferState(snapshot.Progress);
+            }
             game.Arguments = arguments.Text ?? "";
             game.PlaySeconds = playSeconds;
             if (steamIdChanged)
@@ -503,6 +562,7 @@ internal sealed partial class Launcher
             if (!Save())
             {
                 (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
+                (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome) = previousSetup;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
                 (game.Scale, game.AddedUtc) = previousClassification;
@@ -606,7 +666,8 @@ internal sealed partial class Launcher
             _library.Games.Remove(game);
             _pendingMatches.Remove(game);
             _entries.Remove(game);
-            if (!_library.IgnoredPaths.Contains(game.Path, StringComparer.OrdinalIgnoreCase)) _library.IgnoredPaths.Add(game.Path);
+            if (!String.IsNullOrWhiteSpace(game.Path) && !_library.IgnoredPaths.Contains(game.Path, StringComparer.OrdinalIgnoreCase))
+                _library.IgnoredPaths.Add(game.Path);
             if (Save()) Status("Game removed.");
             Navigate(Page.Home);
             Scan();
@@ -618,7 +679,7 @@ internal sealed partial class Launcher
     {
         try
         {
-            var path = Path.GetDirectoryName(game.Path);
+            var path = game.SetupTransferFolder ?? Path.GetDirectoryName(game.Path);
             if (!Directory.Exists(path))
             {
                 await Notice("Folder unavailable", "The game’s folder could not be found. Edit the game to update its executable path.");

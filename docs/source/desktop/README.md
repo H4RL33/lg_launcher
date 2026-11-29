@@ -15,6 +15,6 @@ The Windows production build enters through `Program.Main`, then Avalonia's clas
 | [RSS and Atom](rss.md) | Subscriptions, imports, parsing, article views, caching, and images. |
 | [Notifications](notifications.md) | History, event deduplication, and Windows delivery. |
 | [Official updates](updates.md) | Feed validation, download, Windows executable replacement, or rollback. |
-| [Desktop verification](verification.md) | Isolated profile fixtures, visual smoke tests, and the updater test worker. |
+| [Desktop verification](verification.md) | Isolated profile fixtures, visual smoke tests, the updater test worker, and the [controlled torrent fixture](web.md#avalonialglauncherdesktoptorrentpauseverificationcs). |
 
 Keep the main-window constructor and rendering paths in mind when adding an asynchronous operation. The launcher cancels background work at shutdown, pauses automatic scans and metadata work during play, and resumes pending work when play ends. Use the surrounding methods to check that the originating game, view, or subscription still exists before applying a result.

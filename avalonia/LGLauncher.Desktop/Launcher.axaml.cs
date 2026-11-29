@@ -133,7 +133,11 @@ internal sealed partial class Launcher : Window
             if (_updateInstall != null) _updateInstall.Cancel();
             else _ = InstallUpdate(false);
         });
-        Click(PlayGame, () => Launch(_game));
+        Click(PlayGame, () =>
+        {
+            if (_game?.SetupTransferId != null) EditGame(_game, false);
+            else Launch(_game);
+        });
         Click(EditGameButton, () => { if (_game != null) EditGame(_game, false); });
         Click(GameOptions, () => { if (_game != null) GameMenu(GameOptions, _game); });
         Click(RefreshSteamButton, () => { if (_game != null) _ = RefreshGameFromSteam(_game); });
@@ -590,10 +594,21 @@ internal sealed partial class Launcher : Window
         RenderGenres(game);
         RenderStoreTags(game);
         var playing = _playing.Contains(game.Id);
-        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
-        PlayActionLabel.Text = playing ? "Running" : "Play";
+        UpdateGamePlayAction(game, playing);
         RenderGameModAction(game);
         if (!_editingArtwork) LoadDetailsArtwork(game);
+    }
+
+    private void UpdateGamePlayAction(Game game, bool playing)
+    {
+        if (game.SetupTransferId != null)
+        {
+            PlayGame.IsEnabled = CanSetUpTransferGame(game);
+            PlayActionLabel.Text = PlayGame.IsEnabled ? "Set up executable" : LinkedTransferStatus(game);
+            return;
+        }
+        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
+        PlayActionLabel.Text = playing ? "Running" : "Play";
     }
 
     private static string FormatDate(DateTime? utc) => utc?.ToLocalTime().ToString("d", CultureInfo.CurrentCulture) ?? "Never";
@@ -722,7 +737,7 @@ internal sealed partial class Launcher : Window
         Status("Scanning library folder…");
         try
         {
-            var found = await Task.Run(() => Discovery.Scan(folder, work.Token), work.Token);
+            var found = await Task.Run(() => Discovery.Scan(folder, work.Token, IsWebDownloadIncomplete), work.Token);
             if (_scan != work || _closed) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
             var previous = _discoveries;
@@ -765,12 +780,18 @@ internal sealed partial class Launcher : Window
     private void Launch(Game? game)
     {
         if (_updateHandoff) return;
-        if (game == null || _playing.Contains(game.Id)) return;
+        if (game == null || game.SetupTransferId != null || _playing.Contains(game.Id)) return;
+        if (!string.IsNullOrEmpty(game.Path) && IsWebDownloadIncomplete(game.Path))
+        {
+            Status("Wait for the game executable to finish downloading.");
+            return;
+        }
         if (!CanPlayWithMods(game)) { Status("Finish or recover the mod file operation before launching this game."); return; }
         try
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            ApplyGameplayTransferPreference();
             UpdateArtworkOptimization();
             game.LastPlayedUtc = DateTime.UtcNow;
             if (Save()) Status("Launched " + game.Title + ".");
@@ -791,6 +812,7 @@ internal sealed partial class Launcher : Window
     private void EndSession(string id, long seconds)
     {
         if (_closed || _allowClose || !_playing.Remove(id)) return;
+        ApplyGameplayTransferPreference();
         seconds = _sessions.Acknowledge(id);
         var returnedFromPlay = _playing.Count == 0;
         if (returnedFromPlay) RecordGameReturn();

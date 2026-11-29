@@ -767,7 +767,11 @@ internal sealed partial class Launcher
 
     private LibraryEntry GetEntry(Game game)
     {
-        if (!_entries.TryGetValue(game, out var entry)) _entries[game] = entry = new LibraryEntry(game, LoadIcon);
+        if (!_entries.TryGetValue(game, out var entry))
+        {
+            _entries[game] = entry = new LibraryEntry(game, LoadIcon);
+            if (game.SetupTransferId != null) entry.SetTransferStatus(LinkedTransferStatus(game));
+        }
         return entry;
     }
 
@@ -840,6 +844,14 @@ internal sealed partial class Launcher
         internal bool LoadedOnline { get; set; }
         internal bool Requested { get; private set; }
         public string Title => Game.Title;
+        public bool HasTransfer => Game.SetupTransferId != null;
+        public string? TransferStatus { get; private set; }
+        internal void SetTransferStatus(string status)
+        {
+            if (TransferStatus == status) return;
+            TransferStatus = status;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TransferStatus)));
+        }
         public IImage? SidebarIcon
         {
             get
