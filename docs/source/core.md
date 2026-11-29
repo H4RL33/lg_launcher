@@ -20,6 +20,8 @@ The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the 
 
 Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
 
+`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
+
 Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 ## `src/SteamCatalog.cs`
@@ -31,6 +33,8 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 - **Used by** — Desktop’s search/matching, game editor, artwork, logos, tags, genres, and refresh partials. `tests/CoreTests.cs` checks local parser fixtures, matching, asset selection, and transactional artwork refresh with injected responses.
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
+
+`GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
 
