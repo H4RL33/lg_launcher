@@ -50,7 +50,10 @@ Deno.test("reserves a grouped UIN and retries only a reported allocation collisi
     const { handle, calls } = fixture([{ status: 409, error: "collision" }, { status: 201, expiresAt }]);
     const response = await send(handle, "registrations", "POST", "{}");
     const offer = await response.json();
-    assert(response.status === 201 && response.headers.get("cache-control") === "no-store", "enrollment response");
+    assert(
+        response.status === 201 && response.headers.get("cache-control") === "no-store, no-transform",
+        "enrollment response",
+    );
     assert(/^([0-9]{4}-){3}[0-9]{4}$/.test(offer.uin), "grouped ASCII UIN");
     assert(
         /^[a-f0-9]{64}$/.test(offer.enrollmentToken) && offer.expiresAt === expiresAt,

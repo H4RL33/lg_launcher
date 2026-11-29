@@ -15,7 +15,7 @@ function expectStatus(
         `${description} returned ${response.status}, expected ${expected}`,
     );
     check(
-        response.headers.get("cache-control") === "no-store",
+        response.headers.get("cache-control") === "no-store, no-transform",
         `${description} must be private`,
     );
     return response;

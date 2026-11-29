@@ -12,6 +12,7 @@ Run commands from the repository root. The default Windows product is `build/Loo
 | Library editor, Home shelves, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
 | Social Tools accounts | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -SocialOnly` with the in-memory account service fixture. |
+| Hosted Social Tools service | Run the [Deno handler and disposable database checks](social-service.md#supabasetestsaccountsts). |
 | Windows Mods UI only | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -Launcher './build/Loosey Launcher.exe' -ModsOnly` |
 | Windows mod package and transaction fixtures | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMods.ps1 -Launcher './build/Loosey Launcher.exe'` |
 | OptiScaler catalog importer | `python -B -m unittest discover -s tests -p 'test_import_optiscaler_catalog.py'` |

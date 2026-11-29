@@ -67,7 +67,7 @@ const maxAllocationAttempts = 4;
 
 function reply(status: number, body?: object, extra?: HeadersInit): Response {
     const headers = new Headers(extra);
-    headers.set("Cache-Control", "no-store");
+    headers.set("Cache-Control", "no-store, no-transform");
     headers.set("X-Content-Type-Options", "nosniff");
     if (body !== undefined) headers.set("Content-Type", "application/json; charset=utf-8");
     return new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
