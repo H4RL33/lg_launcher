@@ -72,6 +72,8 @@ Sessions started with tracking off still report process exit. Disabling tracking
 
 ## `src/LauncherNotifications.cs`
 
-Stores up to 100 launcher notifications and 2,048 event keys in a separate profile file. Event keys deduplicate repeated deliveries and survive restart. The store atomically saves new items, read state, and the last observed RSS article identities. RSS matching normalizes Unicode and punctuation, matches whole phrases case-insensitively, and uses capitalized occurrences for one-word titles.
+Stores up to 100 launcher notifications and 2,048 event keys in a separate profile file. Event keys deduplicate repeated deliveries and survive restart. The store atomically saves new items, read state, and the last observed RSS article identities. It keeps up to 4,096 distinct identities per feed, 65,536 identities overall, and 1,024 feed cursors. A changed cursor gets priority within the total limits. Removing a subscription clears its cursor. A save that would exceed the 8 MiB read limit preserves the previous file.
+
+RSS matching normalizes Unicode and punctuation, matches whole phrases case-insensitively, and uses capitalized occurrences for one-word titles. When old cached text contains invalid Unicode, matching uses the original text and treats the invalid character as a word boundary.
 
 [Source](../../src/LauncherNotifications.cs)

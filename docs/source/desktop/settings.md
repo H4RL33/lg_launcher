@@ -60,6 +60,8 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 Builds the Storage destination in Settings. The segmented volume bar uses theme brushes, a readable name and a four-row legend with byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread and refreshes measured savings as the cache changes. The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
 
+The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
+
 [Storage settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.cs) · [Artwork optimization](steam.md#avalonialglauncherdesktopartworkoptimizercs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs`
