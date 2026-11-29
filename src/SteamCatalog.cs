@@ -52,6 +52,8 @@ namespace LGLauncher
         private readonly SemaphoreSlim backdropRequests = new SemaphoreSlim(1);
         private readonly SemaphoreSlim portraitRequests = new SemaphoreSlim(2);
         private readonly SemaphoreSlim logoRequests = new SemaphoreSlim(1);
+        internal object ArtworkPublishLock { get; } = new object();
+        internal event Action<string> ArtworkPublished;
         private readonly SemaphoreSlim artworkValidation = new SemaphoreSlim(1);
         private readonly ConcurrentDictionary<int, string> pictures = new ConcurrentDictionary<int, string>();
         private readonly string directory;
@@ -617,8 +619,13 @@ namespace LGLauncher
                 }
                 finally { artworkValidation.Release(); }
                 token.ThrowIfCancellationRequested();
-                try { File.Move(temporary, path, overwrite: replace); }
-                catch (IOException) when (!replace && File.Exists(path)) { }
+                lock (ArtworkPublishLock)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try { File.Move(temporary, path, overwrite: replace); }
+                    catch (IOException) when (!replace && File.Exists(path)) { return true; }
+                }
+                ArtworkPublished?.Invoke(path);
                 return true;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }

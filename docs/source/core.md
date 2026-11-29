@@ -2,7 +2,7 @@
 
 [Source map](README.md) · [Desktop](desktop/README.md)
 
-These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and `LauncherNotifications.cs` with the same SDK. Artwork framing is exercised through the desktop checks.
+These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile `Library.cs`, `ProfileStorage.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and `LauncherNotifications.cs` with the same SDK. Artwork framing is exercised through the desktop checks.
 
 ## `src/Library.cs`
 
@@ -24,6 +24,14 @@ Optional game properties store the added date, manual tags, scale, and Steam rel
 
 Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
+The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
+
+## `src/ProfileStorage.cs`
+
+Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. A single traversal classifies files beneath the profile's artwork and music directories as stored game assets and other profile files as launcher data. It skips reparse points and uses the remaining used capacity and total free space for the other two segments. Displayed logical file lengths are bounded by the drive's used capacity.
+
+[Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
+
 ## `src/SteamCatalog.cs`
 
 [Source](../../src/SteamCatalog.cs)
@@ -32,7 +40,7 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 - **Depends on** — `HttpClient`, `System.Text.Json`, filesystem APIs, Steam Store, Community, and asset endpoints, and the Desktop artwork decode validator.
 - **Used by** — Desktop’s search/matching, game editor, artwork, logos, tags, genres, and refresh partials. `tests/CoreTests.cs` checks local parser fixtures, matching, asset selection, and transactional artwork refresh with injected responses.
 
-Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
+Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 
 `GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 

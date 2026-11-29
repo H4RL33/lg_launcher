@@ -72,6 +72,7 @@ internal sealed partial class Launcher
             return;
         }
 
+        await VerifyStorage(preview);
         var game = _library.Games.Single(entry => entry.Id == "manual");
         var older = _library.Games.Single(entry => entry.Id == "prezoom");
         var dynamicCollection = _library.Collections.Single(collection => collection.Id == "racing");
@@ -431,7 +432,7 @@ internal sealed partial class Launcher
         Require(!_chromeArtwork.IsVisible && Equals(LibrarySurface.Background, this.FindResource("LG.Sidebar")),
             "Settings retained the game's frosted artwork.");
         Require(PageBody.Children.OfType<Button>().Select(Avalonia.Automation.AutomationProperties.GetName).SequenceEqual(
-            ["Appearance", "App Behaviour", "Library", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
+            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
             "Settings did not show the expected sections.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "settings.png"));
         await VerifyMods(game, preview);
