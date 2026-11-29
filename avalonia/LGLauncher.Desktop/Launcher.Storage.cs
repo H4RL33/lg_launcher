@@ -47,20 +47,37 @@ internal sealed partial class Launcher
                 await Task.Run(async () =>
                 {
                     var timer = Stopwatch.StartNew();
-                    void Process(string path)
+                    async Task ProcessAsync(string path)
                     {
-                        token.ThrowIfCancellationRequested();
-                        try { _artworkOptimizer.Process(path, token); }
-                        catch (Exception error) when (ArtworkOptimizer.IsFileError(error)) { }
+                        const int maximumRetries = 3;
+                        const int windowsAccessDenied = 5;
+                        const int windowsSharingViolation = 32;
+                        for (var attempt = 0; ; attempt++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            try
+                            {
+                                _artworkOptimizer.Process(path, token);
+                                break;
+                            }
+                            catch (Exception error) when (attempt < maximumRetries && OperatingSystem.IsWindows() &&
+                                error is IOException or UnauthorizedAccessException &&
+                                (error.HResult & 0xffff) is windowsAccessDenied or windowsSharingViolation)
+                            {
+                                // Windows can report access denied when a reader prevents replacing the destination.
+                                await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+                            }
+                            catch (Exception error) when (ArtworkOptimizer.IsFileError(error)) { break; }
+                        }
                         if (timer.Elapsed < TimeSpan.FromSeconds(5)) return;
                         Dispatcher.UIThread.Post(() => StorageChanged?.Invoke());
                         timer.Restart();
                     }
 
-                    foreach (var path in _artworkOptimizer.FetchedFiles()) Process(path);
+                    foreach (var path in _artworkOptimizer.FetchedFiles()) await ProcessAsync(path);
                     do
                     {
-                        while (queue.TryRead(out var path)) Process(path);
+                        while (queue.TryRead(out var path)) await ProcessAsync(path);
                         Dispatcher.UIThread.Post(() => StorageChanged?.Invoke());
                     } while (await queue.WaitToReadAsync(token));
                 }, token);

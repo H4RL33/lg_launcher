@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -9,7 +10,8 @@ using System.Xml.Linq;
 namespace LGLauncher;
 
 internal sealed record RssArticle(string Title, string? Link, string Text, DateTimeOffset? Published,
-    RssBlock[]? Blocks = null, string[]? Transfers = null);
+    RssBlock[]? Blocks = null, string[]? Transfers = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublisherId = null);
 internal sealed record RssSnapshot(string Title, RssArticle[] Articles, string? ETag = null, DateTimeOffset? Modified = null,
     int MarkupVersion = 0);
 internal sealed record RssSource(string Location, string? Name = null, bool IsFile = false);
@@ -19,7 +21,8 @@ internal sealed class RssReader(string profile, HttpClient? client = null, long 
     internal const int DefaultMinutes = 30;
     internal const int MaximumMinutes = 1440;
     internal const int MaximumArticleEnclosures = 16;
-    private const int CurrentMarkupVersion = 1;
+    private const int CurrentMarkupVersion = 2;
+    private const int MaximumPublisherIdLength = 4096;
     private const int MaximumFeedBytes = 4 * 1024 * 1024;
     private const long MaximumCacheBytes = 6L * MaximumFeedBytes;
     private static readonly HttpClient Client = new(new HttpClientHandler
@@ -179,8 +182,10 @@ internal sealed class RssReader(string profile, HttpClient? client = null, long 
                     blocks = [.. blocks, image];
                 var transfers = ArticleTransfers(item, atom, origin ?? articleOrigin)
                     .Where(address => address != link).Distinct(StringComparer.Ordinal).Take(MaximumArticleEnclosures).ToArray();
+                var publisherId = item.Element(item.Name.Namespace + (atom ? "id" : "guid"))?.Value.Trim();
                 return new RssArticle(title.Length == 0 ? "Untitled article" : title,
-                    link, RssMarkup.PlainText(blocks), published, blocks, transfers.Length > 0 ? transfers : null);
+                    link, RssMarkup.PlainText(blocks), published, blocks, transfers.Length > 0 ? transfers : null,
+                    publisherId is { Length: > 0 and <= MaximumPublisherIdLength } ? publisherId : null);
             }).ToArray();
         return new RssSnapshot(FeedText(Child(channel, "title"), false), articles, MarkupVersion: CurrentMarkupVersion);
     }
@@ -262,7 +267,10 @@ internal sealed class RssReader(string profile, HttpClient? client = null, long 
             if (!file.Exists || file.Length > maximumCacheBytes) return null;
             using var stream = file.OpenRead();
             var saved = JsonSerializer.Deserialize<RssSnapshot>(stream);
-            return saved?.Articles != null ? saved : null;
+            return saved?.Articles != null && saved.Articles.All(article => article is { Title: not null,
+                Text.Length: <= RssMarkup.MaximumPlainTextLength } &&
+                article.PublisherId is null or { Length: > 0 and <= MaximumPublisherIdLength })
+                ? saved : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }

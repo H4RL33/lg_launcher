@@ -89,6 +89,7 @@ internal sealed partial class Launcher
         File.WriteAllBytes(next, original);
         OnFetchedArtwork(next);
         await WaitFor(() => new FileInfo(next).Length < original.Length, "Newly fetched artwork was not processed.");
+        if (OperatingSystem.IsWindows()) await VerifyLockedArtworkRetry(logos, original);
         var savings = _artworkOptimizer.Savings();
         Require(File.ReadAllBytes(path).SequenceEqual(optimized) && savings.Reclaimed >= 2 * (original.Length - optimized.Length)
             && savings.Percent is > 0 and <= 100 && _store.Load().Preferences.OptimizeFetchedArtwork,
@@ -106,5 +107,23 @@ internal sealed partial class Launcher
         toggle.IsChecked = false;
         (Width, Height) = previousSize;
         Navigate(Page.Home);
+    }
+
+    private async Task VerifyLockedArtworkRetry(DirectoryInfo logos, byte[] original)
+    {
+        var path = Path.Combine(logos.FullName, "91000004.png");
+        var profile = Path.GetDirectoryName(_store.ArtworkDirectory)!;
+        var receipt = Path.Combine(profile, "artwork-optimization", "logos-91000004.png.json");
+        File.WriteAllBytes(path, original);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            OnFetchedArtwork(path);
+            // The receipt and missing staged file indicate the worker has attempted the blocked rename.
+            await WaitFor(() => File.Exists(receipt) && !File.Exists(path + ".optimizing"),
+                "The running optimizer did not attempt to replace the locked artwork.");
+            Require(File.ReadAllBytes(path).SequenceEqual(original), "A locked artwork replacement changed the original.");
+        }
+        await WaitFor(() => new FileInfo(path).Length < original.Length,
+            "The running optimizer did not retry the artwork after its lock was released.");
     }
 }

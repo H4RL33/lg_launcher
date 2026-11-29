@@ -6,7 +6,7 @@ The launcher executable includes isolated verification entry points so checks ca
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs`
 
-The desktop migration fixture opens Storage on an older profile, enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, shrinks a fetched shelf backdrop to the renderer's dimensions and captures the page at 730, 1230 and 1600 DIPs.
+The desktop migration fixture opens Storage on an older profile, enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, shrinks a fetched shelf backdrop to the renderer's dimensions and captures the page at 730, 1230 and 1600 DIPs. On Windows it also checks that the active worker retries a published logo after a transient file lock clears.
 
 [Storage fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -143,6 +143,8 @@ The theme playback fixture uses a silent WAV to check the selection delay, inter
 ## `avalonia/LGLauncher.Desktop/Launcher.Rss.Verification.cs`
 
 Tests RSS settings, file and OPML import, enablement, automatic refresh-interval saves, persisted browser and transfer routing, offline reuse, the Home shelf, article history, rendering, and image viewport loading. Local data and injected HTTP responses exercise Atom and RSS parsing, conditional requests, restricted web links, and bounded markup.
+
+The RSS identity fixture migrates a previous cache and cursor to publisher IDs. It covers a changed permalink, a new entry at a previously observed URL, an edited body, distinct notifications for articles sharing a URL, and navigation from older history. The body limit fixture places an emoji across the text cutoff and verifies matching on the retained text. Core fixtures verify matching with old malformed text and retention of history after an oversized RSS baseline.
 
 The transfer fixture covers HTML and Atom XHTML anchors, primary links, deduplicated enclosures, offline cache compatibility, and cancellation of the existing destination picker. It validates safe redirects, the descriptor size limit, and the temporary .torrent file provided to an injected association handler. No torrent app is launched.
 

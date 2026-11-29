@@ -23,6 +23,7 @@ internal sealed class RssMarkup
     private const int MaximumDepth = 64;
     private const int MaximumRuns = 4096;
     private const int MaximumTextLength = 160_000;
+    internal const int MaximumPlainTextLength = MaximumTextLength + MaximumBlocks - 1;
     private const int MaximumTransferTextLength = 160_000;
     private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder().DisableHtml().Build();
     private const RegexOptions HtmlOptions = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant;
@@ -240,8 +241,10 @@ internal sealed class RssMarkup
     {
         var length = Math.Min(text.Length, MaximumTextLength - _textLength);
         if (length <= 0 || IsFull) return;
-        _runCount++;
         _textLength += length;
+        if (length < text.Length && Char.IsSurrogatePair(text, length - 1)) length--;
+        if (length == 0) return;
+        _runCount++;
         _runs.Add(new RssRun(text[..length], style, KeepTransfer(transfer)));
     }
 

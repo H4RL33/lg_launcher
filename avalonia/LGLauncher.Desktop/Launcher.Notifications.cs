@@ -101,15 +101,11 @@ internal sealed partial class Launcher
         var gameTitles = _library.Games.Select(game => game.Title).ToArray();
         var batch = await Task.Run(() =>
         {
-            var entries = current.Articles.Select(article => (Article: article, Key: RssNotificationKey(source.Id, article))).ToArray();
-            var observed = entries.Select(entry => entry.Key).ToArray();
-            var known = (recorded ?? previous?.Articles.Select(article => RssNotificationKey(source.Id, article)).ToArray() ??
-                observed).ToHashSet(StringComparer.Ordinal);
+            var (entries, observed) = BuildRssObservation(source.Id, previous, current, recorded);
             var notices = new List<LauncherNotification>();
             foreach (var (article, key) in entries)
             {
                 token.ThrowIfCancellationRequested();
-                if (!known.Add(key)) continue;
                 var detail = RssGameMention(article, gameTitles) ?? feedTitle;
                 var target = RssReader.TryWebAddress(article.Link, out var address) ? address.AbsoluteUri : null;
                 notices.Add(new(LauncherNotificationKind.Rss, key, article.Title, detail, target));
@@ -120,9 +116,101 @@ internal sealed partial class Launcher
         if (source.Enabled && RssSubscriptions.Contains(source)) RecordNotifications(batch.Notices, source.Id, batch.Observed);
     }
 
+    private static ((RssArticle Article, string Key)[] NewEntries, string[] Observed) BuildRssObservation(Guid feed,
+        RssSnapshot? previous, RssSnapshot current, string[]? recorded)
+    {
+        var entries = current.Articles.OrderByDescending(article => article.Published)
+            .Select(article => (Article: article, Key: RssNotificationKey(feed, article)))
+            .DistinctBy(entry => entry.Key, StringComparer.Ordinal).Take(LauncherNotifications.RssFeedKeyLimit).ToArray();
+        var observed = entries.Select(entry => entry.Key).ToArray();
+        if (recorded == null && previous == null) return ([], observed);
+
+        var known = recorded?.ToHashSet(StringComparer.Ordinal) ?? previous!.Articles
+            .Select(article => RssNotificationKey(feed, article)).ToHashSet(StringComparer.Ordinal);
+        MigrateRssNotificationKeys(feed, previous, entries, known);
+        return (entries.Where(entry => !known.Contains(entry.Key)).ToArray(), observed);
+    }
+
+    private static void MigrateRssNotificationKeys(Guid feed, RssSnapshot? previous,
+        (RssArticle Article, string Key)[] entries, HashSet<string> known)
+    {
+        if (!entries.Any(entry => entry.Article.PublisherId != null && !known.Contains(entry.Key))) return;
+        var prior = previous?.Articles.Where(article => article.PublisherId == null)
+            .Select(article => (Key: LegacyRssNotificationKey(feed, article), Details: Fingerprint(article)))
+            .Where(entry => known.Contains(entry.Key)).ToHashSet() ?? [];
+        if (prior.Count > 0)
+        {
+            var uniquePrior = prior.GroupBy(entry => entry.Details).Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single());
+            foreach (var sameDetails in entries.GroupBy(entry => Fingerprint(entry.Article)))
+            {
+                if (sameDetails.Count() != 1 || !uniquePrior.TryGetValue(sameDetails.Key, out var old)) continue;
+                var entry = sameDetails.Single();
+                if (entry.Article.PublisherId == null && entry.Key != old.Key) continue;
+                known.Add(entry.Key);
+                prior.Remove(old);
+            }
+        }
+
+        var groups = entries.Where(entry => entry.Article.PublisherId != null && !known.Contains(entry.Key))
+            .GroupBy(entry => LegacyRssNotificationKey(feed, entry.Article))
+            .Where(group => known.Contains(group.Key)).ToArray();
+        if (groups.Length == 0) return;
+
+        var priorByLink = prior.ToLookup(entry => entry.Key, entry => entry.Details);
+        var current = entries.ToDictionary(entry => entry.Key, entry => entry.Article, StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            current.TryGetValue(group.Key, out var linkOnlyEntry);
+            if (previous == null)
+            {
+                // With only a legacy cursor, its URL can account for at most one observed entry.
+                if (linkOnlyEntry == null) known.Add(group.Last().Key);
+                continue;
+            }
+
+            var fingerprints = priorByLink[group.Key].ToHashSet();
+            if (linkOnlyEntry != null) fingerprints.Remove(Fingerprint(linkOnlyEntry));
+            foreach (var sameDetails in group.GroupBy(entry => Fingerprint(entry.Article)))
+            {
+                if (sameDetails.Count() == 1 && fingerprints.Remove(sameDetails.Key)) known.Add(sameDetails.Single().Key);
+            }
+
+            // A stable URL and an unambiguous dated headline can recognize an edited article body.
+            var dated = fingerprints.Where(entry => entry.Published.HasValue)
+                .GroupBy(entry => (entry.Title, entry.Published)).Where(matches => matches.Count() == 1)
+                .Select(matches => matches.Key).ToHashSet();
+            foreach (var sameHeadline in group.Where(entry => !known.Contains(entry.Key))
+                .GroupBy(entry => (entry.Article.Title, entry.Article.Published)))
+            {
+                if (sameHeadline.Count() == 1 && dated.Contains(sameHeadline.Key)) known.Add(sameHeadline.Single().Key);
+            }
+        }
+
+        static (string Title, DateTimeOffset? Published, string Text) Fingerprint(RssArticle article) =>
+            (article.Title, article.Published, article.Text);
+    }
+
     private static string RssNotificationKey(Guid feed, RssArticle article) =>
+        article.PublisherId is { } id ? LauncherNotifications.Key(LauncherNotificationKind.Rss, feed.ToString("N"), "id", id)
+            : LegacyRssNotificationKey(feed, article);
+
+    private static string LegacyRssNotificationKey(Guid feed, RssArticle article) =>
         LauncherNotifications.Key(LauncherNotificationKind.Rss, feed.ToString("N"), article.Link,
             article.Link == null ? article.Title : null, article.Link == null ? article.Published?.ToString("O") : null);
+
+    private ArticleView? FindRssNotificationArticle(LauncherNotification item)
+    {
+        var articles = RecentRssArticles().ToArray();
+        var match = articles.FirstOrDefault(entry => entry.Article.PublisherId != null &&
+            RssNotificationKey(entry.FeedId, entry.Article) == item.Key);
+        if (match != null) return match;
+
+        var legacy = articles.Where(entry => LegacyRssNotificationKey(entry.FeedId, entry.Article) == item.Key).ToArray();
+        if (legacy.Length == 1) return legacy[0];
+        var matchingTitles = legacy.Where(entry => entry.Article.Title == item.Title).Take(2).ToArray();
+        return matchingTitles.Length == 1 ? matchingTitles[0] : null;
+    }
 
     private void RenderNotifications()
     {
@@ -189,7 +277,7 @@ internal sealed partial class Launcher
                 Navigate(Page.About);
                 break;
             case LauncherNotificationKind.Rss:
-                var article = RecentRssArticles().FirstOrDefault(entry => RssNotificationKey(entry.FeedId, entry.Article) == item.Key);
+                var article = FindRssNotificationArticle(item);
                 if (article != null) Navigate(new ViewLocation(Page.RssArticle, Article: article));
                 else
                 {
