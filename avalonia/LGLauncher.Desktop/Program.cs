@@ -18,6 +18,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--verify-torrent-pause", var torrent, var output])
+            return TorrentPauseVerification.RunAsync(torrent, output).GetAwaiter().GetResult();
         if (args is ["--verify-mods", var fixtureDirectory])
             return ModVerification.Run(fixtureDirectory);
         if (args is ["--verify-mods", var assetsFixture, var archives])

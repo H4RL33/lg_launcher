@@ -99,3 +99,21 @@ Carries the license notices for Avalonia Controls WebView, the WebView2 SDK, Mon
 Uses a fresh launcher profile and a loopback server to check Web navigation, tab history, bookmark persistence, the Magnet confirmation, and the WebView2 download-to-Files handoff. It checks the symbolic rail, address bar placement, tab-strip width and overflow, the three settings pages, live ad blocking, automatic pop-ups, the homepage, and custom address-bar searches. It exercises animated transfer and folder menus, the timed warning, the two removal choices, a live browser stop and resume, Quick Access pinning and navigation, changing the download folder, batch confirmation, file menu operations, and column drag resize and auto-fit. A queued torrent keeps its visible and protected partial directory while the fixture switches views. The staging fixture checks live and temporarily unreadable ownership claims, previous-version session locks, recovery of visible partial files, cleanup of abandoned private scratch, and renaming a completed download folder. The fixture hovers a page link at each tested window width and checks that the viewport stays full-height with no URL popup. It sends mouse Back and Forward to the launcher and the native renderer, checks in-session Files history, and follows a transfer context menu’s target folder back to Downloads and forward again. An offline browser fixture checks that uBO Lite blocks a request and replaces another with its local script. It captures the workspace at 730, 1230, and 1600 dips, with separate native page captures because an Avalonia bitmap omits the native child window.
 
 [Web fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Verification.cs) · [Build and test guide](../build-and-tests.md)
+
+## `avalonia/LGLauncher.Desktop/TorrentPauseVerification.cs`
+
+The `--verify-torrent-pause` entry point creates a transfer queue in a disposable directory, binds peers to IPv4 loopback, disables DHT, and applies a shared 180 KiB/s download cap. After the first MiB it pauses for gameplay, checks that progress stays fixed, resumes, and waits for publication. It then pauses and resumes seeding, manually stops the seed, and checks the reported and connected seed counts. [Verification source](../../../avalonia/LGLauncher.Desktop/TorrentPauseVerification.cs) · [Fixture driver](../../../tests/verify_torrent_pause.py)
+
+### Controlled transfer measurements
+
+On Windows, MonoTorrent 3.0.2 and qBittorrent 5.3.0 downloaded the same generated private torrent from a single loopback peer delivering 16 KiB blocks at a nominal 384 KiB/s. Both used new data directories. An interruption closed the peer socket after 3 MiB, then allowed immediate reconnection. Each completed file was compared byte for byte with the source.
+
+| Payload and condition | Launcher elapsed | qBittorrent elapsed |
+| --- | ---: | ---: |
+| 8 MiB, uninterrupted | 23.3 s | 32.7 s |
+| 8 MiB, one disconnect | 22.7 s | 92.3 s |
+| 40 MiB, one disconnect | 109.1 s | 178.4 s |
+
+These are single-run, end-to-end timings including startup, completion polling and client shutdown. In the longer interrupted run the peer measured 108.6 s and 167.1 s respectively from first to last block sent. The fixture isolates piece handling and reconnection with one known peer. Public swarm discovery, Internet routing and multi-hour behavior require separate measurements.
+
+In a separate 8 MiB run the launcher finished in 42.7 s with a 180 KiB/s download cap. After a two-second gameplay pause using MonoTorrent's native paused mode, it stayed one 64 KiB piece short through the 180 s deadline. Stopping the peer session for gameplay and restarting the same manager retained the verified pieces and published the correct file in 45.2 s. The queue records payload counters before stopping to preserve the seeding ratio.

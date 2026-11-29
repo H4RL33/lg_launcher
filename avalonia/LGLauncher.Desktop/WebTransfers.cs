@@ -878,11 +878,23 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
         TorrentManager manager, CancellationToken token)
     {
         if (!download.HoldForGameplay || manager.State is not (TorrentState.Downloading or TorrentState.Seeding)) return;
-        await manager.PauseAsync().ConfigureAwait(false);
+        // Clear outstanding download requests while keeping the same manager and validated paths.
+        // A published seed has no incoming pieces and keeps its read guards throughout native pause.
+        bool downloading = transfer.Snapshot.OutputPath == null;
+        if (downloading)
+        {
+            download.RecordPayload(manager.Monitor);
+            await manager.StopAsync(StopTimeout).ConfigureAwait(false);
+        }
+        else
+        {
+            await manager.PauseAsync().ConfigureAwait(false);
+        }
         var previous = transfer.Snapshot;
         transfer.Snapshot = previous with { Progress = previous.Progress with { State = WebDownloadState.Stopped } };
         while (download.HoldForGameplay) await Task.Delay(100, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        if (downloading) download.BeginPayload();
         await manager.StartAsync().ConfigureAwait(false);
         transfer.Snapshot = previous;
     }
