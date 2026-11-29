@@ -63,6 +63,7 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
     }
 
     internal InfoHashes? TorrentHash { get; } = torrentHash;
+    internal string Id { get; } = Guid.NewGuid().ToString("N");
     internal string TargetDirectory { get; } = targetDirectory;
     internal Func<Task>? Start { get; set; }
     internal Func<Task>? Stop { get; set; }

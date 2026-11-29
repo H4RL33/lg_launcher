@@ -999,7 +999,7 @@ internal sealed partial class Launcher
         knownSize = true;
         var menu = await OpenWebFixtureMenu(row, new Point(3, row.Bounds.Height / 2));
         Require(menu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Header as string)
-            .SequenceEqual(["Start", "Stop", "Remove", "Open target folder"]), "The transfer menu did not show all four actions.");
+            .SequenceEqual(["Start", "Stop", "Remove", "Add game", "Open target folder"]), "The transfer menu actions changed.");
         Require(menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Start")).IsEnabled == false,
             "Start was enabled for a running transfer.");
         Require(row.Classes.Contains("web-menu-open") &&
@@ -1031,6 +1031,30 @@ internal sealed partial class Launcher
             "Mouse Forward did not reopen the target folder.");
         ReleaseHistoryButton(forward: false);
 
+        var pendingGame = await LinkTransferToGame(row, pending);
+        Require(!PlayGame.IsEnabled && pendingGame.Path == "" && GetEntry(pendingGame).TransferStatus == "Downloading 25%",
+            "A pending transfer exposed Play or failed to show sidebar progress.");
+        Launch(pendingGame);
+        Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
+        foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            Width = width;
+            Height = height;
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The linked game fixture could not resize.");
+            UpdateLayout();
+            var item = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.Content is LibraryEntry entry && entry.Game == pendingGame);
+            var statusText = item.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == "Downloading 25%");
+            Require(statusText.TranslatePoint(new Point(0, statusText.Bounds.Height), item) is { } bottom &&
+                bottom.Y <= item.Bounds.Height, "The sidebar clipped a linked game's download progress.");
+            Capture(Path.Combine(captures, $"transfer-game-{width}.png"));
+        }
+        Navigate(Page.Web);
+        SelectWebView(WebView.Downloads);
+        state = WebDownloadState.Failed;
+        queue.PollBrowserDownloads();
+        RefreshLinkedTransferGames();
+        Require(_store.Load().Games.Single(game => game.Id == pendingGame.Id).SetupTransferOutcome == "Failed",
+            "The failed transfer outcome did not survive reloading the library.");
         InvokeWebFixtureMenu(await OpenWebFixtureMenu(row), "Remove");
         Require(DialogHost.HasModal, "Removing a transfer did not show the confirmation.");
         Capture(Path.Combine(captures, "web-transfer-remove.png"));
@@ -1041,8 +1065,27 @@ internal sealed partial class Launcher
         ClickWebDialogAction("Remove and delete files");
         await WaitFor(() => !queue.Items.Contains(pending), "The confirmed removal did not clear the transfer.");
         Require(!File.Exists(partial), "The explicit delete action left the fixture partial file.");
+        Require(_store.Load().Games.Single(game => game.Id == pendingGame.Id).SetupTransferOutcome == "Transfer removed" &&
+            pendingGame.Path == "", "Removing a linked transfer lost its setup state.");
 
         var completed = FindWebTableRow(_webDownloads!, Path.GetFileName(downloaded));
+        var completedTransfer = queue.Items.Single(transfer => transfer.Snapshot.OutputPath == downloaded);
+        var completedGame = await LinkTransferToGame(completed, completedTransfer);
+        var reloaded = _store.Load().Games.Single(game => game.Id == completedGame.Id);
+        Require(reloaded.SetupTransferOutcome == "Awaiting setup" && reloaded.Path == "" && PlayActionLabel.Text == "Set up executable",
+            "The completed download became launchable before explicit executable setup.");
+        var editor = ShowGameEditor(completedGame, false, (_, _) => Task.FromResult<List<string>?>(null));
+        UpdateLayout();
+        var executable = DialogHost.GetVisualDescendants().OfType<TextBox>().Single(field => AutomationProperties.GetName(field) == "Executable");
+        var installed = Path.Combine(Program.DataDirectory, "Installed fixture.exe");
+        await File.WriteAllTextAsync(installed, "Fixture placeholder");
+        executable.Text = installed;
+        ClickWebDialogAction("Save changes");
+        await editor;
+        Require(completedGame.SetupTransferId == null && completedGame.Path == installed && PlayActionLabel.Text == "Play" && PlayGame.IsEnabled,
+            "Explicit executable setup did not enable Play.");
+        Navigate(Page.Web);
+        SelectWebView(WebView.Downloads);
         InvokeWebFixtureMenu(await OpenWebFixtureMenu(completed), "Remove");
         ClickWebDialogAction("Remove");
         await WaitFor(() => !queue.Items.Any(transfer => transfer.Snapshot.OutputPath == downloaded),
@@ -1067,11 +1110,70 @@ internal sealed partial class Launcher
             "A download that finished during Remove was not kept in Downloads.");
     }
 
+    internal async Task VerifyTransfersOnly(string preview)
+    {
+        Navigate(Page.Web);
+        SelectWebView(WebView.Downloads);
+        var queue = WebTransferQueue;
+        var path = queue.ReserveBrowserPath("game-archive.zip");
+        await File.WriteAllTextAsync(path, "Fixture");
+        queue.TrackBrowserDownload(path, () => new(7, 7, WebDownloadState.Completed), () => { });
+        queue.PollBrowserDownloads();
+        await VerifyWebTransferActions(queue.Items.Single().Snapshot.OutputPath!, Path.GetDirectoryName(preview)!);
+
+        var state = WebDownloadState.Active;
+        path = queue.ReserveBrowserPath("queued-game.zip");
+        queue.TrackBrowserDownload(path, () => new(0, 7, state), () => state = WebDownloadState.Cancelled);
+        var pending = queue.Items.Single(item => item.Snapshot.Name == "queued-game.zip");
+        AddGame.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var source = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Game source");
+        await ChoosePreference(source, pending.Snapshot.Name);
+        ClickWebDialogAction("Add to library");
+        await WaitFor(() => _game?.SetupTransferId == pending.Id, "Add game did not accept a current transfer.");
+        pending.RequestCancel();
+        queue.PollBrowserDownloads();
+        RefreshLinkedTransferGames();
+        Require(_game?.SetupTransferOutcome == "Cancelled" && _game.Path == "", "Cancelling a transfer lost the linked game.");
+
+        Navigate(Page.Web);
+        SelectWebView(WebView.Downloads);
+        var archive = queue.ReserveBrowserPath("awaiting-setup.zip");
+        await File.WriteAllTextAsync(archive, "Fixture");
+        queue.TrackBrowserDownload(archive, () => new(7, 7, WebDownloadState.Completed), () => { });
+        queue.PollBrowserDownloads();
+        _refreshWebTransferPage?.Invoke();
+        var completed = queue.Items.Single(item => item.Snapshot.Name == "awaiting-setup.zip");
+        await LinkTransferToGame(FindWebTableRow(_webDownloads!, completed.Snapshot.Name), completed);
+        Capture(preview);
+    }
+
+    internal void VerifyTransferReopen(string preview)
+    {
+        var game = _library.Games.Single(game => game.SetupTransferOutcome == "Awaiting setup");
+        SelectGame(game);
+        UpdateLayout();
+        Require(_webTransfers == null && game.Path == "" && GetEntry(game).TransferStatus == "Awaiting setup" &&
+            PlayActionLabel.Text == "Set up executable", "Reopening the profile lost pending setup or exposed Play.");
+        Launch(game);
+        Require(!_playing.Contains(game.Id) && !DialogHost.HasModal, "The relaunched profile bypassed executable setup.");
+        Capture(preview);
+    }
+
     private void ClickWebDialogAction(string action)
     {
         var dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
         dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, action))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private async Task<Game> LinkTransferToGame(Control row, WebTransfer transfer)
+    {
+        InvokeWebFixtureMenu(await OpenWebFixtureMenu(row), "Add game");
+        await WaitFor(() => DialogHost.HasModal, "The transfer action did not open Add game.");
+        ClickWebDialogAction("Add to library");
+        await WaitFor(() => !DialogHost.HasModal && _game?.SetupTransferId == transfer.Id, "Add game did not select the linked library entry.");
+        return _game!;
     }
 
     private async Task<FrostedContextMenu> OpenWebFixtureMenu(Control target, Point? point = null)

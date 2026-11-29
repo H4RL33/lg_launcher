@@ -180,6 +180,8 @@ The selected executable supplies the embedded fixtures. Any failed fixture fails
 
 [Mod harness](../../tests/Verify-AvaloniaMods.ps1)
 
+Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
+
 ## `scripts/import_optiscaler_catalog.py`
 
 Reads the committed tables from a local checkout of the official OptiScaler wiki and produces versioned advisory JSON. With `--previous`, it preserves the published file when the entries are unchanged and rejects large unexpected losses. To check upstream data locally, clone the wiki into `.build-work/optiscaler-wiki`, then run `python -B scripts/import_optiscaler_catalog.py --wiki-dir .build-work/optiscaler-wiki --output .build-work/optiscaler-v1.json`.

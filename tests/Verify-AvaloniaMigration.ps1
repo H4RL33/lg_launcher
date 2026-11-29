@@ -3,7 +3,8 @@ param(
     [string]$ExistingLibrary,
     [string]$PortraitSample,
     [switch]$ModsOnly,
-    [switch]$WebOnly
+    [switch]$WebOnly,
+    [switch]$TransfersOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,6 +63,13 @@ function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
     if ($Mode -eq '--verify-existing' -and $before -ne (Get-FileHash -LiteralPath (Join-Path $Data 'library.json')).Hash) {
         throw 'Opening the legacy data changed the library file.'
     }
+}
+
+if ($TransfersOnly) {
+    Test-Library $fixture '--verify-transfers' (Join-Path $run 'transfers.png')
+    Test-Library $fixture '--verify-transfer-reopen' (Join-Path $run 'transfer-reopen.png')
+    Write-Output "Transfer and relaunch verification passed. $run"
+    return
 }
 
 if ($WebOnly) {

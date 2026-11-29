@@ -58,6 +58,7 @@ internal sealed partial class Launcher
             timer.Tick += (_, _) =>
             {
                 transfers.PollBrowserDownloads();
+                RefreshLinkedTransferGames();
                 _refreshWebTransferPage?.Invoke();
                 if (RefreshTransferFiles() && !transfers.Items.Any(item => item.Snapshot.Progress.State == WebDownloadState.Active))
                     timer.Stop();
@@ -351,6 +352,13 @@ internal sealed partial class Launcher
         var remove = menu.AddAction("Remove", () => _ = ChangeWebTransfer(transfer, () => ConfirmWebTransferRemoval(transfer)),
             "LG.Icon.Delete");
         menu.AddSeparator();
+        var addGame = menu.AddAction("Add game", () => EditGame(new Game
+        {
+            Title = Path.GetFileNameWithoutExtension(transfer.Snapshot.Name),
+            Path = "",
+            SetupTransferId = transfer.Id,
+            SetupTransferFolder = transfer.TargetDirectory,
+        }, true), "LG.Icon.Plus");
         menu.AddAction("Open target folder", () =>
             ShowWebFiles(transfer.TargetDirectory, fromTransfer: true), "LG.Icon.FolderOpen");
         var open = menu.AddAction("Open in Files", () =>
@@ -360,6 +368,7 @@ internal sealed partial class Launcher
         menu.Opening += (_, _) =>
         {
             var busy = _webTransferActions.Contains(transfer);
+            addGame.IsEnabled = !busy && !_library.Games.Any(game => game.SetupTransferId == transfer.Id);
             start.IsEnabled = !busy && transfer.CanStart;
             stop.IsEnabled = !busy && transfer.CanStop;
             remove.IsEnabled = !busy;
@@ -385,8 +394,64 @@ internal sealed partial class Launcher
             deleteFiles = true;
             dialog.Close(true);
         }, "destructive"));
-        if (await ShowModal(dialog) && !_closed)
-            await WebTransferQueue.RemoveAsync(transfer, deleteFiles);
+        if (!await ShowModal(dialog) || _closed) return;
+        await WebTransferQueue.RemoveAsync(transfer, deleteFiles);
+        if (_library.Games.FirstOrDefault(game => game.SetupTransferId == transfer.Id) is { } linked)
+        {
+            linked.SetupTransferOutcome = !deleteFiles && transfer.Snapshot.OutputPath != null ? "Awaiting setup" : "Transfer removed";
+            Save();
+            RefreshLinkedTransferGames();
+        }
+    }
+
+    private WebTransfer? GameTransfer(Game game) => _webTransfers?.Items.FirstOrDefault(item => item.Id == game.SetupTransferId);
+
+    private void PrepareTransferGameRow(object? sender, ContainerPreparedEventArgs args)
+    {
+        if (args.Container is not ListBoxItem row) return;
+        if (row.Content is LibraryEntry { HasTransfer: true }) row.Height = double.NaN;
+        else row.ClearValue(HeightProperty);
+    }
+
+    private bool CanSetUpTransferGame(Game game) => GameTransfer(game) is not
+    {
+        Snapshot:
+        {
+            OutputPath: null,
+            Progress.State: WebDownloadState.Active or WebDownloadState.Stopped
+        }
+    };
+
+    private string LinkedTransferStatus(Game game)
+    {
+        var transfer = GameTransfer(game);
+        if (transfer == null) return game.SetupTransferOutcome ?? "Transfer interrupted";
+        var snapshot = transfer.Snapshot;
+        if (snapshot.OutputPath != null) return "Awaiting setup";
+        var progress = snapshot.Progress;
+        if (progress.State == WebDownloadState.Active && progress.Total > 0)
+            return $"Downloading {Math.Clamp(100d * progress.Received / progress.Total.Value, 0, 100):0}%";
+        return transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped ? "Paused for gameplay" : DescribeWebTransferState(progress);
+    }
+
+    private void RefreshLinkedTransferGames()
+    {
+        var save = false;
+        foreach (var game in _library.Games.Where(game => game.SetupTransferId != null))
+        {
+            var status = LinkedTransferStatus(game);
+            var snapshot = GameTransfer(game)?.Snapshot;
+            if (snapshot != null && (snapshot.OutputPath != null || snapshot.Progress.State is WebDownloadState.Failed or WebDownloadState.Cancelled)
+                && game.SetupTransferOutcome != status)
+            {
+                game.SetupTransferOutcome = status;
+                if (snapshot.OutputPath is { } output && Directory.Exists(output)) game.SetupTransferFolder = output;
+                save = true;
+            }
+            GetEntry(game).SetTransferStatus(status);
+            if (_page == Page.Game && _game == game) UpdateGamePlayAction(game, false);
+        }
+        if (save) Save();
     }
 
     private async Task ChangeWebTransfer(WebTransfer transfer, Func<Task> action)
@@ -460,7 +525,12 @@ internal sealed partial class Launcher
         _refreshWebTransferPage = null;
         try
         {
-            if (_webTransfers is { } transfers) await transfers.StopAsync();
+            if (_webTransfers is { } transfers)
+            {
+                RefreshLinkedTransferGames();
+                await transfers.StopAsync();
+                RefreshLinkedTransferGames();
+            }
         }
         catch (Exception error)
         {

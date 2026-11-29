@@ -529,7 +529,7 @@ internal sealed partial class Launcher
     private void RenderGameModAction(Game game)
     {
         GameModsButton.IsVisible = OperatingSystem.IsWindows() && !_editingArtwork;
-        GameModsButton.IsEnabled = !_modFileOperation;
+        GameModsButton.IsEnabled = game.SetupTransferId == null && !_modFileOperation;
         RefreshGameModList(game);
     }
 

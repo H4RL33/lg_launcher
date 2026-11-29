@@ -129,7 +129,11 @@ internal sealed partial class Launcher : Window
             if (_updateInstall != null) _updateInstall.Cancel();
             else _ = InstallUpdate(false);
         });
-        Click(PlayGame, () => Launch(_game));
+        Click(PlayGame, () =>
+        {
+            if (_game?.SetupTransferId != null) EditGame(_game, false);
+            else Launch(_game);
+        });
         Click(EditGameButton, () => { if (_game != null) EditGame(_game, false); });
         Click(GameOptions, () => { if (_game != null) GameMenu(GameOptions, _game); });
         Click(RefreshSteamButton, () => { if (_game != null) _ = RefreshGameFromSteam(_game); });
@@ -570,10 +574,21 @@ internal sealed partial class Launcher : Window
         RenderGenres(game);
         RenderStoreTags(game);
         var playing = _playing.Contains(game.Id);
-        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
-        PlayActionLabel.Text = playing ? "Running" : "Play";
+        UpdateGamePlayAction(game, playing);
         RenderGameModAction(game);
         if (!_editingArtwork) LoadDetailsArtwork(game);
+    }
+
+    private void UpdateGamePlayAction(Game game, bool playing)
+    {
+        if (game.SetupTransferId != null)
+        {
+            PlayGame.IsEnabled = CanSetUpTransferGame(game);
+            PlayActionLabel.Text = PlayGame.IsEnabled ? "Set up executable" : LinkedTransferStatus(game);
+            return;
+        }
+        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
+        PlayActionLabel.Text = playing ? "Running" : "Play";
     }
 
     private static string FormatDate(DateTime? utc) => utc?.ToLocalTime().ToString("d", CultureInfo.CurrentCulture) ?? "Never";
@@ -743,7 +758,7 @@ internal sealed partial class Launcher : Window
     private void Launch(Game? game)
     {
         if (_updateHandoff) return;
-        if (game == null || _playing.Contains(game.Id)) return;
+        if (game == null || game.SetupTransferId != null || _playing.Contains(game.Id)) return;
         if (!CanPlayWithMods(game)) { Status("Finish or recover the mod file operation before launching this game."); return; }
         try
         {

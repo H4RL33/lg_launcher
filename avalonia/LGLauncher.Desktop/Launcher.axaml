@@ -86,10 +86,15 @@
                         <ContentControl x:Name="LibrarySectionHeader"/>
                         <Border Grid.Row="1" x:Name="LibrarySectionClip" ClipToBounds="True">
                             <Grid x:Name="LibrarySection" RowDefinitions="*,Auto" VerticalAlignment="Top">
-                                <ListBox x:Name="LibraryGames" Classes="lg sidebar-list" AutomationProperties.Name="Library games">
+                                <ListBox x:Name="LibraryGames" Classes="lg sidebar-list" AutomationProperties.Name="Library games"
+                                         ContainerPrepared="PrepareTransferGameRow">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:CompileBindings="False">
-                                            <lg:LibraryRow Title="{Binding Title}" Icon="{Binding SidebarIcon}"/>
+                                            <StackPanel>
+                                                <lg:LibraryRow Title="{Binding Title}" Icon="{Binding SidebarIcon}"/>
+                                                <TextBlock Text="{Binding TransferStatus}" IsVisible="{Binding HasTransfer}"
+                                                           Margin="28,0,4,3" Classes="lg-muted" TextWrapping="Wrap"/>
+                                            </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>

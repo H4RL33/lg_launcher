@@ -15,6 +15,9 @@ namespace LGLauncher
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title { get; set; }
         [DataMember] public string Path;
+        [DataMember(EmitDefaultValue = false)] public string SetupTransferId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SetupTransferFolder { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SetupTransferOutcome { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;
         [DataMember] public long PlaySeconds;

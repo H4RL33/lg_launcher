@@ -89,3 +89,5 @@ Confirmation dialogs can use the shared red button treatment for the submit acti
 - **Used by** the main window, collection editor, RSS settings, Home, artwork replacement, App Behaviour error reporting, and the modal and migration smoke tests.
 
 [Dialogs source](../../../avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs) · [Library views](library.md) · [Verification](verification.md)
+
+Add game can register an in-session browser or torrent transfer with an empty executable path. The editor also completes setup for a downloaded game by validating an explicitly selected executable. Saving setup clears the pending transfer fields. A failed save restores them. [Transfer-linked games](web.md#avalonialglauncherdesktoplauncherwebtransferscs)
