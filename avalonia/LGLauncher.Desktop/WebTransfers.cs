@@ -751,14 +751,14 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
                 transfer.DeleteOutput = () => DeletePublishedDirectory(output, transfer.TargetDirectory, publishedFiles, publishedFolders);
             }
 
+            current = new(Path.GetFileName(output), current.Progress, output);
+            transfer.Snapshot = current;
             stageGuard?.Dispose();
             stageGuard = null;
             DeleteStage(stage);
             transfer.Stage = null;
-            current = new(Path.GetFileName(output), current.Progress, output);
             if (torrent.Size > 0 && ShouldSeed(download.Ratio))
             {
-                transfer.Snapshot = current;
                 var publishedRoot = isSingleFile ? transfer.TargetDirectory : output;
                 await SeedPublishedTorrentAsync(download, transfer, manager, publishedRoot, publishedFiles, publishedFolders, seedGuards, token)
                     .ConfigureAwait(false);
