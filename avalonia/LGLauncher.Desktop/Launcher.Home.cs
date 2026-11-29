@@ -315,7 +315,14 @@ internal sealed partial class Launcher
         library.ItemTemplate = new FuncDataTemplate<Game[]>((row, _) =>
         {
             if (row == null) return null;
-            var grid = new UniformGrid { Columns = columns, ColumnSpacing = GameTileColumnSpacing, Margin = new Thickness(0, 4, 0, 10) };
+            // Rounding each cell independently can push the last card past the row at fractional widths.
+            var grid = new UniformGrid
+            {
+                Columns = columns,
+                ColumnSpacing = GameTileColumnSpacing,
+                Margin = new Thickness(0, 4, 0, 10),
+                UseLayoutRounding = false
+            };
             // Use the laid-out column width so a sort keeps the scroll extent while it realizes new rows.
             var tileWidth = (library.Bounds.Width - (columns - 1) * GameTileColumnSpacing) / columns;
             foreach (var game in row)

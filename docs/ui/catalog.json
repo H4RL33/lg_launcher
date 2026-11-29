@@ -1120,7 +1120,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit, and its sort picker shared with the sidebar. Sorting from either picker preserves Home's vertical scroll position.",
+      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1403,9 +1403,10 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Shows Home, Collections, Web, RSS, and Settings. Library and Collections share semibold headings, smaller light sort labels, and animated list clips with plus-leading Add new actions.",
+      "summary": "Scrolls Home, Collections, Web, RSS, both sidebar sections, and Settings in one vertical viewport. Library and Collections expand to full height and use animated clips, shared heading styles, sort controls, and plus-leading Add new actions.",
       "symbols": [
         "LibrarySurface",
+        "SidebarScroll",
         "HomeNav",
         "CollectionsNav",
         "WebNav",
@@ -1423,7 +1424,7 @@
         "AddCollection",
         "SettingsNav"
       ],
-      "selectors": ["ListBox.sidebar-list ListBoxItem", "TextBlock.sidebar-heading", "TextBlock.sidebar-sort"],
+      "selectors": ["ListBox.sidebar-list", "ListBox.sidebar-list ListBoxItem", "TextBlock.sidebar-heading", "TextBlock.sidebar-sort"],
       "resourceKeys": ["LG.SidebarRowHeight", "LG.Font.12", "LG.Font.11"],
       "related": [
         "component.library-row",
