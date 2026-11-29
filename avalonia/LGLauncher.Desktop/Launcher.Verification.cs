@@ -679,13 +679,15 @@ internal sealed partial class Launcher
         var originalDate = game.LastPlayedUtc;
         var logoId = Guid.NewGuid().ToString("N");
         var logoPath = _store.CustomArtworkPath(logoId);
+        var brightId = Guid.NewGuid().ToString("N");
+        var brightPath = _store.CustomArtworkPath(brightId);
         var now = DateTime.UtcNow;
         var reports = Path.GetDirectoryName(preview)!;
         var extraGames = Enumerable.Range(1, 32).Select(index => new Game
         {
             Title = $"Sample game {index:00}",
             LastPlayedUtc = index <= 8 ? now.AddDays(-2).AddHours(-index) : index == 9 ? now.AddMonths(-4) : null,
-            CustomArtworkId = index <= 8 ? game.CustomArtworkId : null,
+            CustomArtworkId = index == 2 ? brightId : index <= 8 ? game.CustomArtworkId : null,
             CustomLogoId = index == 1 ? logoId : null,
             PlaySeconds = index == 32 ? 60 : index == 31 ? 59 : 0
         }).ToArray();
@@ -712,6 +714,13 @@ internal sealed partial class Launcher
                 using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
                 using var logo = File.Create(logoPath!);
                 png.SaveTo(logo);
+            }
+            using (var bright = new SKBitmap(640, 360))
+            {
+                bright.Erase(SKColors.White);
+                using var png = bright.Encode(SKEncodedImageFormat.Png, 100);
+                using var backdrop = File.Create(brightPath!);
+                png.SaveTo(backdrop);
             }
 
             Width = MinWidth;
@@ -744,13 +753,18 @@ internal sealed partial class Launcher
             Require(recentCards[0].Logo is Bitmap logoBitmap && logoBitmap.PixelSize.Width <= RecentlyPlayedLogoWidth &&
                 logoBitmap.PixelSize.Height <= RecentlyPlayedLogoHeight && LogoCenter() is { } center &&
                 center.X < recentCards[0].Bounds.Width / 2 && Math.Abs(center.Y - recentCards[0].Bounds.Height / 2) <= 1 &&
-                !recentCards[0].GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle").IsVisible,
+                !recentCards[0].GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle").IsEffectivelyVisible,
                 $"The bounded game logo did not sit at the centre-left or hide the title. Logo centre {LogoCenter()}, card {recentCards[0].Bounds.Size}.");
             recentCards[0].LogoVerticalPosition = 25;
             UpdateLayout();
             Require(LogoCenter() is { } raised && raised.Y - logoView.Bounds.Height / 2 >= 0 &&
                 raised.Y < recentCards[0].Bounds.Height / 2 - 4,
                 "Adjusting a Recently played logo did not raise it within the artwork.");
+            await WaitFor(() => recentCards[1].Artwork is Bitmap, "The bright Recently played fixture artwork did not load.");
+            var fallback = recentCards[1].GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle");
+            Require(fallback.GetVisualParent() is Border { Background: ISolidColorBrush brush } &&
+                brush.Color is { A: >= 185, R: <= 32, G: <= 32, B: <= 48 } && fallback.IsEffectivelyVisible,
+                "The fallback title had no local contrast on bright Recently played artwork.");
             foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
                 (Width, Height) = size;
@@ -845,6 +859,7 @@ internal sealed partial class Launcher
             _library.Collections.RemoveAll(extraCollections.Contains);
             Render();
             File.Delete(logoPath!);
+            File.Delete(brightPath!);
             PreferencesChanged?.Invoke();
             ContentScroll.Offset = default;
         }

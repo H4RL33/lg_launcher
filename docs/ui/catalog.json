@@ -2374,10 +2374,10 @@
       "kind": "control-theme",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
-      "summary": "Applies the shared artwork clip and outline. The logo uses adjustable space above and below it, while a fallback title stays vertically centred.",
+      "summary": "Applies the shared artwork clip and outline. The logo uses adjustable space above and below it, and the fallback title has a local contrast backing.",
       "resourceKey": "{x:Type lg:LandscapeGameCard}",
       "targetType": "LandscapeGameCard",
-      "symbols": ["LandscapeFrame", "LandscapeTitle", "LandscapeLogoLayout", "LandscapeLogo", "LandscapeOutline"],
+      "symbols": ["LandscapeFrame", "LandscapeTitleBacking", "LandscapeTitle", "LandscapeLogoLayout", "LandscapeLogo", "LandscapeOutline"],
       "related": ["component.landscape-game-card"]
     },
     {
