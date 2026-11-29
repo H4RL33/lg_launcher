@@ -196,14 +196,14 @@ internal sealed partial class Launcher
                 SelectWebView(WebView.Downloads);
                 UpdateLayout();
                 var transferRow = VerifyWebTable(_webDownloads!, "WebTransfersAddressBar", "WebTransferHeaders",
-                    ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio"], Path.GetFileName(downloaded));
+                    ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio", "Seeds", "Peers"], Path.GetFileName(downloaded));
                 var transferValues = transferRow.GetVisualDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
                 Require(transferValues.Contains("Browser") && transferValues.Contains("Completed") &&
                     transferValues.Contains("100%") && transferValues.Contains("32 B"), "The transfer row did not show completed download details.");
                 var transferScroll = _webDownloads!.GetVisualDescendants().OfType<ScrollViewer>()
                     .Single(control => control.Name == "WebTransferScroll");
-                Require((transferScroll.Extent.Width > transferScroll.Viewport.Width + 1) == (width == 730),
-                    "The transfer table did not scroll horizontally only at the narrow window size.");
+                Require(width != 730 || transferScroll.Extent.Width > transferScroll.Viewport.Width + 1,
+                    "The transfer table did not scroll horizontally at the narrow window size.");
                 Capture(Path.Combine(directory, $"web-downloads-{width}.png"));
                 if (width == 730)
                 {
@@ -212,7 +212,7 @@ internal sealed partial class Launcher
                     Capture(Path.Combine(directory, "web-downloads-730-scrolled.png"));
                     transferScroll.Offset = default;
                 }
-                Require(transferRow.ColumnDefinitions.Count == 9 && !transferRow.GetVisualDescendants().OfType<Button>().Any(),
+                Require(transferRow.ColumnDefinitions.Count == 11 && !transferRow.GetVisualDescendants().OfType<Button>().Any(),
                     "The transfer table retained a trailing action column.");
                 var completedRow = FindWebTableRow(_webDownloads, Path.GetFileName(downloaded));
                 InvokeWebFixtureMenu(await OpenWebFixtureMenu(completedRow), "Open in Files");
@@ -438,7 +438,13 @@ internal sealed partial class Launcher
                 Require(_store.Load().Preferences.WebTorrentBindAddress == "127.0.0.1", "The inline bind address did not save.");
                 bind.Clear();
                 bind.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Enter });
-                var ratio = PageBody.GetVisualDescendants().OfType<NumericUpDown>().Single();
+                var numbers = PageBody.GetVisualDescendants().OfType<NumericUpDown>();
+                var ratio = numbers.Single(field => AutomationProperties.GetName(field) == "Stop ratio");
+                var cap = numbers.Single(field => AutomationProperties.GetName(field) == "Download limit");
+                Require(cap.Value == 0 && !_store.Load().Preferences.PauseTransfersDuringGameplay, "Legacy transfer defaults changed.");
+                cap.Value = 1024;
+                Require(_store.Load().Preferences.WebTorrentDownloadKiB == 1024, "The aggregate download limit did not persist.");
+                cap.Value = 0;
                 Require(ratio.Value == 1, "The transfer stop ratio did not default to 1.0 in a number spinner.");
                 ratio.Value = 1.5m;
                 Require(_store.Load().Preferences.WebTorrentStopRatio == 1.5, "Changing the stop ratio did not autosave.");
@@ -537,7 +543,18 @@ internal sealed partial class Launcher
             var path = queue.ReserveBrowserPath("fixture.txt");
             var staging = Path.GetDirectoryName(path)!;
             var state = WebDownloadState.Active;
-            queue.TrackBrowserDownload(path, () => new WebDownloadProgress(12, 12, state), () => state = WebDownloadState.Cancelled);
+            queue.TrackBrowserDownload(path, () => new WebDownloadProgress(12, 12, state), () => state = WebDownloadState.Cancelled,
+                () => state = WebDownloadState.Stopped, () => state = WebDownloadState.Active);
+            var browser = queue.Items.Single();
+            await queue.SetGameplayAsync(true);
+            Require(browser.HeldForGameplay && state == WebDownloadState.Stopped, "Gameplay did not pause the browser operation.");
+            await queue.SetGameplayAsync(false);
+            Require(state == WebDownloadState.Active, "Gameplay did not resume the paused browser operation.");
+            await queue.SetGameplayAsync(true);
+            await browser.RequestStopAsync();
+            await queue.SetGameplayAsync(false);
+            Require(state == WebDownloadState.Stopped, "Leaving gameplay restarted a manually stopped operation.");
+            await browser.RequestStartAsync();
             Require(IsWebDownloadIncomplete(staging) && BlocksFileOperation(entry),
                 "Files did not protect a live transfer staging directory and its destination.");
             var stagingRoot = Path.Combine(destination, WebTransfers.StagingDirectoryName);

@@ -749,6 +749,7 @@ internal sealed partial class Launcher : Window
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            ApplyGameplayTransferPreference();
             game.LastPlayedUtc = DateTime.UtcNow;
             if (Save()) Status("Launched " + game.Title + ".");
             if (_scan != null) { _rescan = true; _scan.Cancel(); _scan = null; }
@@ -768,6 +769,7 @@ internal sealed partial class Launcher : Window
     private void EndSession(string id, long seconds)
     {
         if (_closed || _allowClose || !_playing.Remove(id)) return;
+        ApplyGameplayTransferPreference();
         seconds = _sessions.Acknowledge(id);
         var returnedFromPlay = _playing.Count == 0;
         if (returnedFromPlay) RecordGameReturn();

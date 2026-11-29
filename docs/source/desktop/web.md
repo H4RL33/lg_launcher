@@ -44,6 +44,8 @@ Owns browser and BitTorrent transfer state for the current session. It starts Mo
 
 [Transfer engine source](../../../avalonia/LGLauncher.Desktop/WebTransfers.cs) · [MonoTorrent](https://github.com/alanmcgovern/monotorrent)
 
+Transfer Manager settings apply separate download and upload limits in KiB/s across all torrents immediately. Zero means unlimited. Native browser downloads keep their page session and WebView2 supports pause, resume and cancel without offering a rate limiter. Optional gameplay pausing covers both engines, including new transfers, and resumes held transfers after the last tracked game exits. A manual Stop during gameplay keeps that transfer stopped. [WebView2 download operation](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2downloadoperation)
+
 ## `avalonia/LGLauncher.Desktop/WebDhtEngine.cs`
 
 Keeps the latest nonempty IPv4 DHT routing nodes in the profile’s `web/dht-nodes.bin` on graceful shutdown. A fresh engine checks and reuses that cache alongside its bootstrap routers. A missing or invalid cache falls back to router discovery, and an empty session preserves the last usable snapshot.
@@ -55,6 +57,8 @@ Keeps the latest nonempty IPv4 DHT routing nodes in the profile’s `web/dht-nod
 Builds the Downloads table beneath a full-width field for Magnet and HTTPS `.torrent` links. Rows show name, source, status, progress, size, download and upload speeds, ETA, and ratio. Progress is shown as a percentage or a dash when the size is unknown. The table scrolls horizontally in narrow windows. Column headers and values align left. Drag a column’s right header edge to resize it, or double-click the edge to fit its contents. Right-click anywhere across a row for the shared animated menu with Start, Stop, Remove, and Open target folder. Completed downloads also offer Open in Files. Invalid transfer submissions display a timed amber warning beneath the address bar. Remove uses the standard menu foreground. Remove offers a separate confirmation to delete files. Hover over the status for the full message or over the size for the received byte count. Browser progress and download speed are sampled on the UI thread while transfers are active.
 
 [Downloads source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Transfers.cs)
+
+Seeds and Peers each show connected and tracker-reported counts. Peers counts downloading peers separately from seeds. When multiple trackers report totals, the table uses the highest reported count for each group. A dash indicates unavailable data, including swarm size for trackerless torrents.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Files.cs`
 

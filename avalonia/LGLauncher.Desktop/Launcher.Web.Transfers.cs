@@ -31,6 +31,7 @@ internal sealed partial class Launcher
                 return (!preferences.DisableWebDht, preferences.WebTorrentBindAddress, preferences.WebTorrentProtocol);
             });
             transfers.SetStopRatio(_library.Preferences.WebTorrentStopRatio ?? WebTransfers.DefaultStopRatio);
+            _ = transfers.SetBandwidthAsync(_library.Preferences.WebTorrentDownloadKiB, _library.Preferences.WebTorrentUploadKiB);
             string? lastFilesDirectory = null;
             var lastFilesPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool RefreshTransferFiles()
@@ -68,7 +69,36 @@ internal sealed partial class Launcher
             };
             _webTransfers = transfers;
             _webTransferTimer = timer;
+            ApplyGameplayTransferPreference();
             return transfers;
+        }
+    }
+
+    private async void ApplyGameplayTransferPreference()
+    {
+        if (_webTransfers == null || _closed) return;
+        try
+        {
+            await _webTransfers.SetGameplayAsync(_playing.Count > 0 && _library.Preferences.PauseTransfersDuringGameplay);
+            _refreshWebTransferPage?.Invoke();
+            _webTransferTimer?.Start();
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or COMException or MonoTorrent.TorrentException)
+        {
+            if (!_closed) Status("Could not change the gameplay transfer pause: " + error.Message);
+        }
+    }
+
+    private async void ApplyTorrentBandwidth()
+    {
+        if (_webTransfers == null) return;
+        try
+        {
+            await _webTransfers.SetBandwidthAsync(_library.Preferences.WebTorrentDownloadKiB, _library.Preferences.WebTorrentUploadKiB);
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or MonoTorrent.TorrentException)
+        {
+            if (!_closed) Status("Could not apply the torrent bandwidth limit: " + error.Message);
         }
     }
 
@@ -203,9 +233,9 @@ internal sealed partial class Launcher
         empty.Margin = new Thickness(10, 8);
         var list = new StackPanel { Name = "WebTransferList", Children = { empty } };
         var rows = new Dictionary<WebTransfer, WebTransferRow>();
-        var columns = new WebTableColumns(125, 73, 102, 76, 79, 87, 78, 70, 56);
+        var columns = new WebTableColumns(125, 73, 102, 76, 79, 87, 78, 70, 56, 76, 76);
         var headers = WebTableHeaders("WebTransferHeaders", columns,
-            ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio"],
+            ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio", "Seeds", "Peers"],
             column => rows.Values.Select(row => row.ColumnText(column)));
 
         void Refresh()
@@ -231,7 +261,8 @@ internal sealed partial class Launcher
                     : (double?)null;
                 row.Name.Text = snapshot.Name;
                 ToolTip.SetTip(row.Name, snapshot.Name);
-                row.Status.Text = DescribeWebTransferState(progress);
+                row.Status.Text = transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped
+                    ? "Paused for gameplay" : DescribeWebTransferState(progress);
                 ToolTip.SetTip(row.Status, progress.Detail ?? row.Status.Text);
                 AutomationProperties.SetHelpText(row.Status, progress.Detail ?? "");
                 row.Percent.Text = percent is { } knownPercent ? $"{knownPercent:0}%" : "—";
@@ -245,6 +276,9 @@ internal sealed partial class Launcher
                 row.Up.Text = active ? FormatWebTransferRate(progress.UploadRate) : "—";
                 row.Eta.Text = FormatWebTransferEta(progress);
                 row.Ratio.Text = progress.Ratio?.ToString("0.00") ?? "—";
+                var peers = progress.Peers;
+                row.Seeds.Text = FormatPeerCount(active, peers?.ConnectedSeeds, peers?.TotalSeeds);
+                row.Peers.Text = FormatPeerCount(active, peers?.ConnectedPeers, peers?.TotalPeers);
             }
         }
 
@@ -295,12 +329,16 @@ internal sealed partial class Launcher
         var up = WebTableCell("");
         var eta = WebTableCell("");
         var ratio = WebTableCell("");
-        var panel = WebTableRow(columns, WebTableName(icon, name), source, status, percent, size, down, up, eta, ratio);
+        var seeds = WebTableCell("");
+        var peers = WebTableCell("");
+        ToolTip.SetTip(seeds, "Connected seeds / tracker-reported seeds");
+        ToolTip.SetTip(peers, "Connected downloading peers / tracker-reported downloading peers");
+        var panel = WebTableRow(columns, WebTableName(icon, name), source, status, percent, size, down, up, eta, ratio, seeds, peers);
         var menu = BuildWebTransferMenu(transfer);
         menu.Opened += (_, _) => panel.Classes.Add("web-menu-open");
         menu.Closed += (_, _) => panel.Classes.Remove("web-menu-open");
         panel.ContextMenu = menu;
-        return new(panel, name, status, percent, size, down, up, eta, ratio);
+        return new(panel, name, status, percent, size, down, up, eta, ratio, seeds, peers);
     }
 
     private ContextMenu BuildWebTransferMenu(WebTransfer transfer)
@@ -389,6 +427,9 @@ internal sealed partial class Launcher
 
     private static string FormatWebTransferRate(long? rate) => rate is { } bytes ? $"{FormatWebTransferSize(bytes)}/s" : "—";
 
+    private static string FormatPeerCount(bool active, int? connected, int? total) =>
+        connected.HasValue ? $"{(active ? connected.Value : 0)} / {total?.ToString() ?? "—"}" : "—";
+
     private static string FormatWebTransferEta(WebDownloadProgress progress)
     {
         if (progress.State != WebDownloadState.Active || progress.DownloadRate is not > 0 ||
@@ -430,7 +471,7 @@ internal sealed partial class Launcher
     private void DisposeWebTransfers() => _ = StopWebTransfersForCloseAsync();
 
     private sealed record WebTransferRow(Border Panel, TextBlock Name, TextBlock Status, TextBlock Percent, TextBlock Size,
-        TextBlock Down, TextBlock Up, TextBlock Eta, TextBlock Ratio)
+        TextBlock Down, TextBlock Up, TextBlock Eta, TextBlock Ratio, TextBlock Seeds, TextBlock Peers)
     {
         public string? ColumnText(int column) => column == 0 ? Name.Text :
             (Panel.Child as Grid)?.Children.OfType<TextBlock>().FirstOrDefault(cell => Grid.GetColumn(cell) == column)?.Text;

@@ -1440,7 +1440,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Transfers.cs",
-      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, and ratio. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Open target folder, and Open in Files for completed downloads. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
+      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Open target folder, and Open in Files for completed downloads. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
       "symbols": [
         "BuildWebTransfers",
         "WebMagnetInput",
@@ -1497,7 +1497,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs",
-      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, provider icons, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
+      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, provider icons, global torrent bandwidth limits, optional gameplay pause for both transfer engines, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
       "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "BuildFileViewerSettings"],
       "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files"]
     },

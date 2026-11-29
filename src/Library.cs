@@ -210,6 +210,9 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string WebTorrentBindAddress { get; set; }
         [DataMember(EmitDefaultValue = false)] public string WebTorrentProtocol { get; set; }
         [DataMember(EmitDefaultValue = false)] public double? WebTorrentStopRatio { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int WebTorrentDownloadKiB { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int WebTorrentUploadKiB { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool PauseTransfersDuringGameplay { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideWebSingleTab { get; set; }
         [DataMember(EmitDefaultValue = false)] public string WebDownloadsDirectory { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool OpenRssLinksInInternalBrowser { get; set; }
