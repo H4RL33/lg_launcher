@@ -80,7 +80,7 @@ internal sealed partial class Launcher
             {
                 try
                 {
-                    var path = await PickFile(this, "Choose " + label.ToLowerInvariant(), format, null);
+                    var path = await PickLocalPath("Choose " + label.ToLowerInvariant(), null, format);
                     return token.IsCancellationRequested ? null : path;
                 }
                 catch (Exception error) when (IsArtworkError(error))
