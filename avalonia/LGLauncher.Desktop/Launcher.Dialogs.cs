@@ -192,21 +192,9 @@ internal sealed partial class Launcher
         return ShowModal(dialog);
     }
 
-    private async Task<string?> PickFile(Window owner, string title, FilePickerFileType type, string? directory)
-    {
-        var start = Directory.Exists(directory) ? await owner.StorageProvider.TryGetFolderFromPathAsync(directory!) : null;
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = title,
-            SuggestedStartLocation = start,
-            FileTypeFilter = [type]
-        });
-        return files.FirstOrDefault()?.TryGetLocalPath();
-    }
-
     private async void AddFromFile()
     {
-        var path = await PickFile(this, "Choose a game executable", Executables, _library.Folder);
+        var path = await PickLocalPath("Choose a game executable", _library.Folder, Executables);
         if (path == null) return;
         var existing = _library.Games.Find(game => game.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
@@ -220,13 +208,7 @@ internal sealed partial class Launcher
 
     private async void ChooseFolder()
     {
-        var start = Directory.Exists(_library.Folder) ? await StorageProvider.TryGetFolderFromPathAsync(_library.Folder) : null;
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = "Choose the folder that contains your installed games",
-            SuggestedStartLocation = start
-        });
-        if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        if (await PickLocalPath("Choose the folder that contains your installed games", _library.Folder) is not { } path) return;
         ChangeFolder(path);
         Navigate(Page.Discoveries);
     }
@@ -287,7 +269,7 @@ internal sealed partial class Launcher
             string? start;
             try { start = Path.GetDirectoryName(executable.Text); }
             catch (ArgumentException) { start = _library.Folder; }
-            var path = await PickFile(this, "Choose a game executable", Executables, start);
+            var path = await PickLocalPath("Choose a game executable", start, Executables);
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
         Field(body, "Executable", Beside(executable, browse));
