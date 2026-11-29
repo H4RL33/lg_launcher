@@ -78,6 +78,12 @@ internal sealed partial class Launcher
             if (_closed || token.IsCancellationRequested || request != _updateCheckRequest) return;
             _updateResult = result;
             if (result.UpdateAvailable) Status(result.Message);
+            if (result is { UpdateAvailable: true, AvailableRelease: { } release })
+            {
+                var version = UpdateFeed.ReleaseTag(release.Version);
+                RecordNotifications([new(LauncherNotificationKind.Update,
+                    LauncherNotifications.Key(LauncherNotificationKind.Update, version), "Launcher update available", version)]);
+            }
             _automaticUpdatePending = startup && !Program.IsUpdateRestart && AvailableInstaller != null;
             RefreshUpdateActions();
             RefreshReleaseNotes();

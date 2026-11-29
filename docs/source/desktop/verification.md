@@ -10,6 +10,8 @@ Implements the main desktop smoke check. It covers saved library data, startup, 
 
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
 
+The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
+
 Update fixtures check the Stable and Next endpoints, exact package identity, preview revision ordering, same-base stable promotion, and rejection of older, draft, or unrelated releases.
 
 The navigation check verifies eviction of the oldest route at the 64-entry limit and Back and Forward after eviction. The genre fixture persists two Steam App IDs together and verifies that manual genres and a rematched game survive the batch. Search covers a query with terms split between the title and genres.

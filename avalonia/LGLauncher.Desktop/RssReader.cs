@@ -87,7 +87,7 @@ internal sealed class RssReader(string profile, HttpClient? client = null, long 
         return [new RssSource(path, feed.Title, IsFile: true)];
     }
 
-    internal async Task<(RssSnapshot? Snapshot, string? Error)> Refresh(RssSubscription feed, CancellationToken token)
+    internal async Task<(RssSnapshot? Snapshot, string? Error, RssSnapshot? Previous)> Refresh(RssSubscription feed, CancellationToken token)
     {
         var saved = ReadCache(feed.Id);
         RssSnapshot current;
@@ -105,7 +105,7 @@ internal sealed class RssReader(string profile, HttpClient? client = null, long 
                     request.Headers.IfModifiedSince = saved.Modified;
                 }
                 using var response = await (client ?? Client).SendAsync(request, token).ConfigureAwait(false);
-                if (response.StatusCode == HttpStatusCode.NotModified && saved != null) return (saved, null);
+                if (response.StatusCode == HttpStatusCode.NotModified && saved != null) return (saved, null, saved);
                 response.EnsureSuccessStatusCode();
                 using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                 current = Parse(ReadXml(stream), response.RequestMessage?.RequestUri ?? address) with
@@ -125,15 +125,15 @@ internal sealed class RssReader(string profile, HttpClient? client = null, long 
                 HttpRequestException => "The feed could not be downloaded.",
                 FileNotFoundException or DirectoryNotFoundException => "The feed file could not be found.",
                 _ => "The feed could not be read as RSS or Atom."
-            });
+            }, saved);
         }
 
         try { WriteCache(feed.Id, current); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return (current, "Articles loaded, but the offline copy could not be saved.");
+            return (current, "Articles loaded, but the offline copy could not be saved.", saved);
         }
-        return (current, null);
+        return (current, null, saved);
     }
 
     private static bool IsFeedError(Exception error) =>

@@ -91,6 +91,7 @@ internal static class CoreTests
         Directory.CreateDirectory(root);
         try
         {
+            VerifyNotifications(root);
             var folder = Directory.CreateDirectory(Path.Combine(root, "Star Voyage"));
             var nested = Directory.CreateDirectory(Path.Combine(folder.FullName, "Binaries", "Win64"));
             var executable = Path.Combine(nested.FullName, "Voyage-Win64-Shipping.exe");
@@ -333,5 +334,27 @@ internal static class CoreTests
             }
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void VerifyNotifications(string root)
+    {
+        var path = Path.Combine(root, "notification-fixture.json");
+        var history = new LauncherNotifications(path);
+        var item = new LauncherNotification(LauncherNotificationKind.Transfer, "transfer-1", "Download complete", "Test archive");
+        Check(history.Add([item, item]).Count == 1 && history.Items.Count == 1, "Notification history deduplicates an event");
+        history = new LauncherNotifications(path);
+        Check(history.Add([item]).Count == 0 && history.Items.Count == 1 && !history.Items[0].Read,
+            "Notification deduplication and unread state persist across restart");
+        history.MarkRead("transfer-1");
+        Check(new LauncherNotifications(path).Items.Single().Read, "Reading a notification persists its read state");
+        var feed = Guid.NewGuid();
+        history.Add([], feed, ["baseline"]);
+        Check(new LauncherNotifications(path).ObservedRss(feed)?.SequenceEqual(["baseline"]) == true,
+            "The RSS notification cursor persists independently of the cached feed");
+        var titles = LauncherNotifications.MatchGameTitles(
+            "We can control the ship. STAR—VOYAGE and Portal 2 were updated. Portal 20 and HADES also shipped.",
+            ["Control", "Star Voyage", "Portal 2", "Portal 20", "Portal 3", "Hades"]);
+        Check(titles.SequenceEqual(["Star Voyage", "Portal 2", "Portal 20", "Hades"]),
+            "RSS title matching handles punctuation, case, word boundaries, and multiple games");
     }
 }

@@ -89,6 +89,8 @@ When the last tracked game exits, `EndSession` saves the game-return count with 
 
 When the window opens minimised after an update, it acknowledges the restart before awaiting library discovery. It shows the update result once the launcher is ready to display status.
 
+The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
+
 `Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable.
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.

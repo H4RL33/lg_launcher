@@ -6,6 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="CoreTests.cs" />
-    <Compile Include="../src/Library.cs;../src/SteamCatalog.cs;../src/GameSessions.cs" LinkBase="Core" />
+    <Compile Include="../src/Library.cs;../src/SteamCatalog.cs;../src/GameSessions.cs;../src/LauncherNotifications.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

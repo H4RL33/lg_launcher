@@ -61,7 +61,12 @@ internal sealed partial class Launcher
                     .Single(toggle => AutomationProperties.GetName(toggle) == "Hardware rendering").IsChecked == false,
                     "App Behaviour did not restore the saved rendering preference.");
             }
-            if (Program.VerificationMode == "--verify-setup") await VerifySetupUpdates(preview);
+            if (Program.VerificationMode == "--verify-setup")
+            {
+                await VerifySetupUpdates(preview);
+                if (Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1")
+                    await VerifyNotificationHistory(preview);
+            }
             Capture(preview);
             return;
         }
@@ -428,6 +433,7 @@ internal sealed partial class Launcher
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "settings.png"));
         await VerifyMods(game, preview);
         await VerifyRss(preview);
+        await VerifyNotificationHistory(preview);
         Navigate(Page.Appearance);
         UpdateLayout();
         Require(_viewMotion.Count == 0 && ContentScroll.Opacity == 1, "Navigation moved with animations disabled.");
