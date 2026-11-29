@@ -53,7 +53,7 @@ internal static class Program
         catch (AbandonedMutexException) { acquired = true; }
         if (!acquired)
         {
-            if (activation == null) return Run("LG Launcher is already open.");
+            if (activation == null) return Run("Loosey Launcher is already open.");
             activation.Set();
             return _restartId == null ? 0 : 2;
         }

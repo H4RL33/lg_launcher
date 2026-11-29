@@ -1828,7 +1828,7 @@ internal sealed partial class Launcher
     private async Task RunModFileOperation(Func<CancellationToken, Task<ModOperationResult>> operation)
     {
         if (_closed || _modFileOperation || _updateHandoff) return;
-        if (_playing.Count > 0) { await Notice("Close running games", "Close games launched from LG Launcher before changing mod files."); return; }
+        if (_playing.Count > 0) { await Notice("Close running games", "Close games launched from Loosey Launcher before changing mod files."); return; }
         _modFileOperation = true;
         RefreshGameMods();
         RefreshModsSettings();

@@ -3,17 +3,17 @@
         xmlns:lg="using:LGLauncher.Components"
         xmlns:demo="using:LGLauncher.Gallery"
         x:Class="LGLauncher.Gallery.MainWindow"
-        Title="LG Launcher Component Gallery" Width="1230" Height="805" MinWidth="880" MinHeight="630"
+        Title="Loosey Launcher Component Gallery" Width="1230" Height="805" MinWidth="880" MinHeight="630"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource LG.Canvas}" Foreground="{DynamicResource LG.Text}">
     <Grid RowDefinitions="*,33" ColumnDefinitions="214,*">
         <Border Background="{DynamicResource LG.Sidebar}" BorderBrush="{DynamicResource LG.Line}" BorderThickness="0,0,1,0">
             <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="15,22,14,14">
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="5,0,0,24">
                     <Border Width="34" Height="34" Background="{DynamicResource LG.Accent}" CornerRadius="9">
-                        <TextBlock Text="LG" Foreground="{DynamicResource LG.OnAccent}" FontSize="13" FontWeight="Bold"
+                        <TextBlock Text="LL" Foreground="{DynamicResource LG.OnAccent}" FontSize="13" FontWeight="Bold"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Text="LG Launcher" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="Loosey Launcher" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Spacing="3">
                     <Button x:Name="LibraryNav" Classes="lg quiet nav selected" AutomationProperties.Name="Library widgets">

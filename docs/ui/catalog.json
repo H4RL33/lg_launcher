@@ -66,7 +66,7 @@
       "kind": "component",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/StartupWindow.axaml",
-      "summary": "Fixed-size startup window with frosted-glass controller artwork on the right, gradient overlays, status text, and a compact progress bar.",
+      "summary": "Fixed-size startup window with the Loosey Launcher title, frosted-glass controller artwork on the right, gradient overlays, status text, and a compact progress bar.",
       "symbols": [
         "StartupWindow",
         "SplashArtwork",
@@ -1604,7 +1604,7 @@
       "kind": "pattern",
       "scope": "gallery",
       "source": "avalonia/LGLauncher.Gallery/MainWindow.axaml",
-      "summary": "Demonstrates the shared library, status, input, and artwork components with sample data and actions. The gallery has no production library or release behaviour.",
+      "summary": "Demonstrates the shared library, status, input, and artwork components under the Loosey Launcher heading with sample data and actions. The gallery has no production library or release behaviour.",
       "symbols": [
         "MainWindow",
         "LibraryPage",

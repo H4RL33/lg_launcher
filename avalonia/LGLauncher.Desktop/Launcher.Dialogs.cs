@@ -155,8 +155,8 @@ internal sealed partial class Launcher
             _updateHandoff || _playing.Count > 0 || !IsVisible || WindowState == WindowState.Minimized || DialogHost.HasModal) return;
 
         _contributionReminderPending = false;
-        var dialog = new ModalDialog("Thanks for using LG Launcher", 453);
-        dialog.Body.Children.Add(Label("If you find LG Launcher useful, you’re welcome to support its development on Ko-fi."));
+        var dialog = new ModalDialog("Thanks for using Loosey Launcher", 453);
+        dialog.Body.Children.Add(Label("If you find Loosey Launcher useful, you’re welcome to support its development on Ko-fi."));
         dialog.Body.Children.Add(Label("You can also suggest an idea or report a bug on GitHub."));
         var github = IconButton("View on GitHub", "LG.Icon.ExternalLink", () => _ = OpenProjectPage(ProjectRepositoryUrl, "GitHub"));
         var kofi = IconButton("Visit Ko-fi", "LG.Icon.KoFi", OpenSupportPage);

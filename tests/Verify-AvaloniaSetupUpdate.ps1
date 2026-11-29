@@ -11,6 +11,9 @@ $tempDirectory = (New-Item -ItemType Directory -Path (Join-Path $root 'temp')).F
 $target = Join-Path $programDirectory 'LG-Launcher.exe'
 $uninstaller = Join-Path $programDirectory 'unins000.exe'
 $uninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\${appId}_is1"
+$shortcutFolder = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) "Loosey Launcher Setup Upgrade $id"
+$legacyShortcut = Join-Path $shortcutFolder 'LG Launcher.lnk'
+$shortcut = Join-Path $shortcutFolder 'Loosey Launcher.lnk'
 $project = Join-Path $repository 'avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj'
 $installer = Join-Path $repository 'installer/LGLauncher.iss'
 $localSdk = Join-Path $work '.avalonia-sdk/dotnet.exe'
@@ -29,9 +32,9 @@ function New-SetupFixture([string]$Version) {
         "-p:FileVersion=$fileVersion" "-p:SetupFixtureAppId=$appId" `
         -p:IncludeSourceRevisionInInformationalVersion=false -o $output | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Could not build the $Version setup fixture." }
-    $binary = Join-Path $output 'LG Launcher.exe'
+    $binary = Join-Path $output 'Loosey Launcher.exe'
     & $Compiler "/DLauncherBinary=$binary" "/DReleaseVersion=$Version" "/DInstallerAppId=$appId" `
-        "/DInstallerGroup=LG Launcher Setup Upgrade $id" "/DInstallerAppMutex=Local\$appId" "/O$output" $installer | Out-Host
+        "/DInstallerGroup=Loosey Launcher Setup Upgrade $id" "/DInstallerAppMutex=Local\$appId" "/O$output" $installer | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Could not compile the $Version setup fixture." }
     return [PSCustomObject]@{ Launcher = $binary; Setup = (Join-Path $output "LG-Launcher-Setup-$Version.exe") }
 }
@@ -73,6 +76,10 @@ try {
         -WindowStyle Hidden -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "The initial Setup fixture exited with code $($install.ExitCode). $installLog" }
 
+    $oldLink = (New-Object -ComObject WScript.Shell).CreateShortcut($legacyShortcut)
+    $oldLink.TargetPath = $target
+    $oldLink.Save()
+
     $marker = 'LG-Launcher.install.ini'
     $copy = (New-Item -ItemType Directory -Path (Join-Path $root 'Copied Install')).FullName
     Copy-Item -LiteralPath $target, (Join-Path $programDirectory $marker) -Destination $copy
@@ -83,7 +90,9 @@ try {
     }
 
     $result = Invoke-UpdateFixture $programDirectory 0
-    if ($result -ne 'LG Launcher updated to 0.0.2.' -or
+    if (Test-Path -LiteralPath $legacyShortcut) { throw 'Setup left the previous Start menu shortcut in place.' }
+    if (!(Test-Path -LiteralPath $shortcut)) { throw 'Setup did not create the Loosey Launcher Start menu shortcut.' }
+    if ($result -ne 'Loosey Launcher updated to 0.0.2.' -or
         (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $next.Launcher).Hash -or
         (Get-ChildItem -LiteralPath $tempDirectory -Directory -Filter 'lg-launcher-setup-update-*')) {
         throw "Setup did not update and restart the registered installation. $result"
@@ -93,6 +102,7 @@ try {
         $registration = $registry.OpenSubKey($uninstallKey)
         try {
             if (!$registration -or $registration.GetValue('DisplayVersion') -ne '0.0.2' -or
+                $registration.GetValue('DisplayName') -ne 'Loosey Launcher' -or
                 $registration.GetValue('InstallLocation').TrimEnd('\') -ne $programDirectory) {
                 throw 'Setup did not preserve the registered directory and update its version.'
             }
@@ -106,14 +116,14 @@ try {
             if ($remove.ExitCode -ne 0) { throw "The Setup fixture uninstaller exited with code $($remove.ExitCode)." }
         }
     } finally {
+        if (Test-Path -LiteralPath $legacyShortcut) { Remove-Item -LiteralPath $legacyShortcut -Force }
         $env:DOTNET_CLI_HOME = $previousCliHome
         $env:NUGET_PACKAGES = $previousPackages
         $env:TEMP = $previousTemp
         $env:TMP = $previousTmp
     }
 }
-$shortcutFolder = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) "LG Launcher Setup Upgrade $id"
-if ((Test-Path -LiteralPath "HKCU:\$uninstallKey") -or (Test-Path -LiteralPath (Join-Path $shortcutFolder 'LG Launcher.lnk')) -or
+if ((Test-Path -LiteralPath "HKCU:\$uninstallKey") -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $legacyShortcut) -or
     (Test-Path -LiteralPath $target)) {
     throw 'The Setup fixture left its registration, shortcut, or executable installed.'
 }

@@ -22,7 +22,7 @@ internal sealed partial class Launcher
     private static readonly int[] TileColumnChoices = Enumerable.Range(1, MaximumTileColumns).ToArray();
     private static readonly int[] TileWidthChoices = [32, 48, 64, 80, 96, 112, DefaultTileMinimumWidth, 128, 144, 160, 192, 224, 256];
     private const string UsageDisclosure =
-        "LG Launcher is for legally obtained games. Do not use it to launch pirated copies. LG Launcher does not condone video game piracy.";
+        "Loosey Launcher is for legally obtained games. Do not use it to launch pirated copies. Loosey Launcher does not condone video game piracy.";
     private const int MinimumInterfaceScale = 75;
     private const int MaximumInterfaceScale = 200;
     private static readonly int[] FontSizes = [11, 12, 13, 14, 15, 16, 17, 18];

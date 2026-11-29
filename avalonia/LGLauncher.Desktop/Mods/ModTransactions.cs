@@ -560,7 +560,7 @@ internal sealed class ModTransactions(string profile, Action<ModTransactionStep>
                 var current = ModFileSnapshot.Read(path)?.Hash;
                 if (current == operation.Before?.Hash) continue;
                 if (current != operation.After?.Hash)
-                    throw new IOException($"A file changed outside LG Launcher: {operation.Relative}");
+                    throw new IOException($"A file changed outside Loosey Launcher: {operation.Relative}");
                 WriteGameFile(folder, journal, operation.Relative, current, operation.Before, operation.BeforeBackup, forward: false);
             }
         }
