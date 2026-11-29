@@ -1,4 +1,4 @@
-# LG Launcher coding style
+# Loosey Launcher coding style
 
 [Developer documentation](README.md) · [Source map](source/README.md) · [UI catalog](ui/README.md)
 

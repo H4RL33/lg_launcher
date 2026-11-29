@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -45,6 +46,8 @@ internal sealed partial class Launcher
     private UniformGrid? _webTabStrip;
     private ScrollViewer? _webTabScroll;
     private Border? _webTabBar;
+    private bool? _webTabBarShown;
+    private int _webTabBarRevision;
     private StackPanel? _webBookmarkRows;
     private ScrollViewer? _webBookmarkPanel;
     private TextBox? _webAddress;
@@ -112,7 +115,9 @@ internal sealed partial class Launcher
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         _webTabScroll.ScrollChanged += (_, _) => SizeWebTabs();
-        _webTabBar = WebChromePanel(_webTabScroll, "LG.Surface", new Thickness(0, 1, 0, 0));
+        var tabBar = WebChromePanel(_webTabScroll, "LG.Surface", new Thickness(0, 1, 0, 0));
+        tabBar.VerticalAlignment = VerticalAlignment.Top;
+        _webTabBar = new Border { Name = "WebTabBar", Child = tabBar, ClipToBounds = true };
         var chrome = WebChromePanel(new StackPanel { Children = { toolbar, _webTabBar } }, "LG.Sidebar", new Thickness(0, 0, 0, 1));
 
         _webStatus = Label("", muted: true);
@@ -217,8 +222,55 @@ internal sealed partial class Launcher
 
     private void UpdateWebTabStripVisibility()
     {
-        if (_webTabBar != null) _webTabBar.IsVisible = !_library.Preferences.HideWebSingleTab || _webTabs.Count > 1;
         SizeWebTabs();
+        if (_webTabBar is not { Child: { } tabBar } clip) return;
+
+        var shown = !_library.Preferences.HideWebSingleTab || _webTabs.Count > 1;
+        if (_webTabBarShown == shown) return;
+
+        var initial = _webTabBarShown == null;
+        var from = clip.IsVisible ? clip.Bounds.Height : 0;
+        _webTabBarShown = shown;
+        var revision = ++_webTabBarRevision;
+        CancelMotion(clip);
+
+        void Settle()
+        {
+            clip.IsVisible = shown;
+            clip.ClearValue(MaxHeightProperty);
+            tabBar.ClearValue(HeightProperty);
+            tabBar.ClearValue(RenderTransformProperty);
+        }
+
+        clip.IsVisible = true;
+        if (initial || !CanAnimate(clip))
+        {
+            Settle();
+            return;
+        }
+
+        tabBar.ClearValue(HeightProperty);
+        var width = _webBrowserChrome?.Bounds.Width ?? 0;
+        tabBar.Measure(new Size(width > 0 ? width : double.PositiveInfinity, double.PositiveInfinity));
+        var height = tabBar.DesiredSize.Height;
+        var slideHeight = Math.Max(from, height);
+        var translation = new TranslateTransform(0, from - slideHeight);
+        tabBar.Height = slideHeight;
+        tabBar.RenderTransform = translation;
+        clip.MaxHeight = from;
+        clip.SizeChanged += SlideBar;
+        AnimateMotion(clip, async token =>
+        {
+            try { await ViewMotion.RevealFromTop(clip, MaxHeightProperty, from, shown ? height : 0, token); }
+            finally
+            {
+                clip.SizeChanged -= SlideBar;
+                if (_webTabBarRevision == revision) Settle();
+            }
+        });
+
+        void SlideBar(object? sender, SizeChangedEventArgs args) =>
+            translation.Y = Math.Min(0, args.NewSize.Height - slideHeight);
     }
 
     private void SizeWebTabs()
@@ -759,7 +811,11 @@ internal sealed partial class Launcher
         if (_webNativeHost == null) return;
 
         _webNativeHost.IsVisible = IsWebBrowserDisplayed();
-        if (_webBookmarkPanel != null) _webBookmarkPanel.IsVisible = _showWebBookmarks;
+        if (_webBookmarkPanel != null)
+        {
+            if (!_showWebBookmarks) CancelMotion(_webBookmarkPanel);
+            _webBookmarkPanel.IsVisible = _showWebBookmarks;
+        }
         foreach (var tab in _webTabs.Concat(_closedWebTabs))
         {
             if (tab.Browser != null) tab.Browser.IsVisible = tab == _activeWebTab && !tab.Closed;
@@ -807,6 +863,7 @@ internal sealed partial class Launcher
         _showWebBookmarks = !_showWebBookmarks;
         if (_showWebBookmarks) RefreshWebBookmarks();
         UpdateWebBrowserVisibility();
+        if (_showWebBookmarks && _webBookmarkPanel != null) AnimateView(_webBookmarkPanel);
         UpdateWebToolbar();
     }
 

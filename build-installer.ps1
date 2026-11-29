@@ -11,7 +11,7 @@ $parsedVersion = $null
 if ($binary.Extension -ne '.exe' -or ![Version]::TryParse($version, [ref]$parsedVersion) -or
     $parsedVersion.Build -lt 0 -or $parsedVersion.Revision -eq 0 -or $parsedVersion.Revision -gt 65534 -or
     $version -cne $parsedVersion.ToString()) {
-    throw 'Select a packaged LG Launcher Windows executable.'
+    throw 'Select a packaged Loosey Launcher Windows executable.'
 }
 if (!$Compiler) {
     $portable = Join-Path $PSScriptRoot '.build-work\inno-toolchain\compiler\ISCC.exe'
@@ -32,7 +32,7 @@ if ($Smoke) {
     $id = [Guid]::NewGuid().ToString('N')
     $root = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot ".build-work\installer-smoke\$id") -Force).FullName
     $appId = "LGLauncher.SetupCheck.$id"
-    $group = "LG Launcher Setup Check $id"
+    $group = "Loosey Launcher Setup Check $id"
     $testSetup = Build-Setup $root @("/DInstallerAppId=$appId", "/DInstallerGroup=$group", "/DInstallerAppMutex=Local\$appId")
     $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
     $installDir = Join-Path $localAppData "Programs\$group"
@@ -45,14 +45,15 @@ if ($Smoke) {
     $uninstaller = Join-Path $installDir 'unins000.exe'
     $uninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\${appId}_is1"
     $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
-    $shortcut = Join-Path $programs "$group\LG Launcher.lnk"
+    $shortcut = Join-Path $programs "$group\Loosey Launcher.lnk"
     $userRegistry = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
     try {
         try {
             $registration = $userRegistry.OpenSubKey($uninstallKey)
             try {
-                if ($null -eq $registration -or $registration.GetValue('DisplayVersion') -ne $version) {
-                    throw 'Apps & Features does not show the correct per-user registration.'
+                if ($null -eq $registration -or $registration.GetValue('DisplayVersion') -ne $version -or
+                    $registration.GetValue('DisplayName') -ne 'Loosey Launcher') {
+                    throw 'Apps & Features does not show the correct per-user name and version.'
                 }
             } finally {
                 if ($registration) { $registration.Dispose() }

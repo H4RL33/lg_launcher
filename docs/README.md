@@ -1,6 +1,6 @@
-# LG Launcher developer documentation
+# Loosey Launcher developer documentation
 
-Start here before working on LG Launcher. This documentation is organised by the layer that owns the behaviour and then by the file that implements it.
+Start here before working on Loosey Launcher. This documentation is organised by the layer that owns the behaviour and then by the file that implements it.
 
 | Start with | Use it to |
 | --- | --- |

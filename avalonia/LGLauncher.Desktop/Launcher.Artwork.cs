@@ -417,7 +417,7 @@ internal sealed partial class Launcher
     {
         var game = _game;
         if (game == null || _editingArtwork || _replacingArtwork) return;
-        var source = await PickFile(this, "Choose artwork for " + game.Title, Images, null);
+        var source = await PickLocalPath("Choose artwork for " + game.Title, null, Images);
         if (source != null) await ReplaceArtwork(game, source);
     }
 

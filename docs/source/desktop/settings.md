@@ -62,9 +62,21 @@ Builds the Storage destination in Settings. The segmented volume bar uses theme 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs`
 
-Builds the Browser, Transfer Manager, and File Viewer pages using the shared preference rows, choice menus, and dialogs. Browser defaults to an empty homepage, no search provider, a visible tab strip, and enabled uBO Lite and pop-up blocking. The homepage and search template are inline fields. Search providers have icons, and the template enables when Custom is selected. Transfer Manager defaults to IPv4, all addresses, DHT on, and a stop ratio of 1.0. Bind, protocol, and DHT are read when the torrent engine starts. The shared number spinner saves on step, Enter, or focus loss and applies the ratio live. File Viewer shows hidden items and filename extensions by default. Its Quick Access section changes the launcher downloads directory through the folder picker. The profile stores saved settings and retains previous values if saving fails.
+Builds the Browser, Transfer Manager, and File Viewer pages using the shared preference rows, choice menus, and dialogs. Browser defaults to an empty homepage, no search provider, a visible tab strip, and enabled uBO Lite and pop-up blocking. The homepage and search template are inline fields. The choice menu uses embedded provider favicons. DDG and DDG-NOAI share DuckDuckGo’s favicon. None and Custom keep symbolic icons, and the template enables when Custom is selected. Transfer Manager defaults to IPv4, all addresses, DHT on, and a stop ratio of 1.0. Bind, protocol, and DHT are read when the torrent engine starts. The shared number spinner saves on step, Enter, or focus loss and applies the ratio live. File Viewer shows hidden items and filename extensions by default. Its Quick Access section changes the launcher downloads directory through the folder picker. The profile stores saved settings and retains previous values if saving fails.
 
 [Web settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs) · [Web workspace](web.md)
+
+## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/google.png`
+
+The 32 × 32 image from Google's ICO is embedded for the Google choice in Browser settings. [Google favicon](https://www.google.com/favicon.ico)
+
+## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/duckduckgo.png`
+
+The 32 × 32 image is embedded for the DDG and DDG-NOAI choices. Both provider sites serve the same favicon. [DuckDuckGo favicon](https://duckduckgo.com/favicon.ico) · [DuckDuckGo No AI favicon](https://noai.duckduckgo.com/favicon.ico)
+
+## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/startpage.png`
+
+The 32 × 32 image from Startpage's ICO is embedded for the Startpage choice. [Startpage favicon](https://cdn.startpage.com/sp/cdn/favicons/favicon--light.ico)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ReleaseNotes.cs`
 
@@ -77,7 +89,7 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs`
 
-Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, native pickers, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels.
+Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 
 When a game save fails, Add game and Edit game keep the draft open and show a retry message in the form. The previous library and ignored paths are restored, and the discovery list and Steam retry state change only after a successful save.
 
@@ -91,7 +103,7 @@ Confirmation dialogs can use the shared red button treatment for the submit acti
 
 `TryShowContributionReminder` uses the same dismissible dialog on the first return from play and on each multiple of 50 returns. It waits until the launcher is visible and any open modal has closed. Its buttons open the project's GitHub repository or the existing Ko-fi page in the user's browser.
 
-- **Depends on** Avalonia font and storage APIs, shared `ModalHost`, `ModalDialog`, and menu builders, the profile and `SteamCatalog`, and the main window's game, artwork, and collection helpers.
+- **Depends on** Avalonia font and file-type APIs, the internal picker, shared `ModalHost`, `ModalDialog`, and menu builders, the profile and `SteamCatalog`, and the main window's game, artwork, and collection helpers.
 - **Used by** the main window, collection editor, RSS settings, Home, artwork replacement, App Behaviour error reporting, and the modal and migration smoke tests.
 
 [Dialogs source](../../../avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs) · [Library views](library.md) · [Verification](verification.md)

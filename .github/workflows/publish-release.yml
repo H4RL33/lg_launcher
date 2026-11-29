@@ -1,4 +1,4 @@
-name: Publish LG Launcher release
+name: Publish Loosey Launcher release
 
 on:
   push:
@@ -67,11 +67,11 @@ jobs:
           if ($preview) {
             pwsh -NoProfile -File ./build.ps1 -PreviewRevision $revision -Smoke
             $path = Join-Path $stage 'LG-Launcher.exe'
-            Copy-Item -LiteralPath 'build/LG Launcher.exe' -Destination $path
+            Copy-Item -LiteralPath 'build/Loosey Launcher.exe' -Destination $path
             $hash = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
             "$hash  LG-Launcher.exe" | Set-Content -LiteralPath (Join-Path $stage 'LG-Launcher.exe.sha256')
             $commitUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/commit/$sourceCommit"
-            @("# LG Launcher $tag", '', "Next preview built from this [source commit]($commitUrl).") |
+            @("# Loosey Launcher $tag", '', "Next preview built from this [source commit]($commitUrl).") |
               Set-Content -LiteralPath (Join-Path $stage 'RELEASE-NOTES.md')
           } else {
             git fetch --quiet --no-tags --depth=1 $repository $assetRef
@@ -195,7 +195,7 @@ jobs:
           $alreadyPublished = $found -and $draft -cne 'true'
           if (!$alreadyPublished) {
             if (!$found) {
-              $title = if ($preview) { "LG Launcher $env:RELEASE_TAG" } else { "LG Launcher $env:RELEASE_VERSION" }
+              $title = if ($preview) { "Loosey Launcher $env:RELEASE_TAG" } else { "Loosey Launcher $env:RELEASE_VERSION" }
               gh release create $env:RELEASE_TAG --verify-tag --draft --title $title --notes-file $notes
             }
             gh release upload $env:RELEASE_TAG --clobber @downloads

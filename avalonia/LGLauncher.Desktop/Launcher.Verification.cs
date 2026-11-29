@@ -21,7 +21,7 @@ internal sealed partial class Launcher
     internal async Task VerifyMigration(string preview, bool legacyFixture)
     {
         UpdateLayout();
-        Require(WindowTitle.Text == $"LG Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}" && WindowTitle.Text == Title,
+        Require(WindowTitle.Text == $"Loosey Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}" && WindowTitle.Text == Title,
             "The title bar did not show the running launcher version.");
         if (OperatingSystem.IsWindows())
             Require(WindowsDesktop.HasNativeCaption(this) &&
@@ -544,7 +544,7 @@ internal sealed partial class Launcher
         }
 
         ModalDialog ContributionReminder() => DialogHost.Children.OfType<ModalDialog>()
-            .Single(dialog => AutomationProperties.GetName(dialog) == "Thanks for using LG Launcher");
+            .Single(dialog => AutomationProperties.GetName(dialog) == "Thanks for using Loosey Launcher");
 
         static void CloseReminder(ModalDialog dialog) =>
             dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Close"))
@@ -1383,7 +1383,7 @@ internal sealed partial class Launcher
         {
             UpdateLayout();
             var prompt = DialogHost.GetVisualDescendants().OfType<ModalDialog>()
-                .Single(dialog => AutomationProperties.GetName(dialog) == "Restart LG Launcher?");
+                .Single(dialog => AutomationProperties.GetName(dialog) == "Restart Loosey Launcher?");
             Require(RestartButton(prompt, "Restart now").IsEnabled, "The restart action was missing.");
             return prompt;
         }

@@ -30,7 +30,7 @@ foreach ($case in @('install', 'rollback', 'activation', 'timeout', 'missing-mes
     $message = Get-Content -LiteralPath $report -Raw
     $prefix = if ($rollback) { 'The update could not be installed.' }
         elseif ($case -eq 'missing-message') { 'Restart was acknowledged without a result message.' }
-        else { 'LG Launcher updated to ' }
+        else { 'Loosey Launcher updated to ' }
     if (!$message.StartsWith($prefix)) { throw "The update $case did not report its outcome. $message" }
     if (Get-ChildItem -LiteralPath $folder.FullName -Force -Directory -Filter '.lg-launcher-update-*') {
         throw "The update $case did not clean up the staging folder."
