@@ -155,8 +155,8 @@ internal sealed partial class Launcher
             _updateHandoff || _playing.Count > 0 || !IsVisible || WindowState == WindowState.Minimized || DialogHost.HasModal) return;
 
         _contributionReminderPending = false;
-        var dialog = new ModalDialog("Thanks for using LG Launcher", 453);
-        dialog.Body.Children.Add(Label("If you find LG Launcher useful, you’re welcome to support its development on Ko-fi."));
+        var dialog = new ModalDialog("Thanks for using Loosey Launcher", 453);
+        dialog.Body.Children.Add(Label("If you find Loosey Launcher useful, you’re welcome to support its development on Ko-fi."));
         dialog.Body.Children.Add(Label("You can also suggest an idea or report a bug on GitHub."));
         var github = IconButton("View on GitHub", "LG.Icon.ExternalLink", () => _ = OpenProjectPage(ProjectRepositoryUrl, "GitHub"));
         var kofi = IconButton("Visit Ko-fi", "LG.Icon.KoFi", OpenSupportPage);
@@ -192,21 +192,9 @@ internal sealed partial class Launcher
         return ShowModal(dialog);
     }
 
-    private async Task<string?> PickFile(Window owner, string title, FilePickerFileType type, string? directory)
-    {
-        var start = Directory.Exists(directory) ? await owner.StorageProvider.TryGetFolderFromPathAsync(directory!) : null;
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = title,
-            SuggestedStartLocation = start,
-            FileTypeFilter = [type]
-        });
-        return files.FirstOrDefault()?.TryGetLocalPath();
-    }
-
     private async void AddFromFile()
     {
-        var path = await PickFile(this, "Choose a game executable", Executables, _library.Folder);
+        var path = await PickLocalPath("Choose a game executable", _library.Folder, Executables);
         if (path == null) return;
         if (IsWebDownloadIncomplete(path))
         {
@@ -225,13 +213,7 @@ internal sealed partial class Launcher
 
     private async void ChooseFolder()
     {
-        var start = Directory.Exists(_library.Folder) ? await StorageProvider.TryGetFolderFromPathAsync(_library.Folder) : null;
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = "Choose the folder that contains your installed games",
-            SuggestedStartLocation = start
-        });
-        if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        if (await PickLocalPath("Choose the folder that contains your installed games", _library.Folder) is not { } path) return;
         ChangeFolder(path);
         Navigate(Page.Discoveries);
     }
@@ -293,7 +275,7 @@ internal sealed partial class Launcher
             string? start;
             try { start = Path.GetDirectoryName(executable.Text) ?? game.SetupTransferFolder; }
             catch (ArgumentException) { start = _library.Folder; }
-            var path = await PickFile(this, "Choose a game executable", Executables, start);
+            var path = await PickLocalPath("Choose a game executable", start, Executables);
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
         var pathField = Beside(executable, browse);
@@ -329,6 +311,30 @@ internal sealed partial class Launcher
             body.Children.Add(Label("Choose the installed game executable after downloading and installing the game.", muted: true));
         var arguments = ModalTextField(game.Arguments, "Launch arguments");
         Field(body, "Launch arguments (optional)", arguments);
+        var displayedSeconds = Math.Max(0, game.PlaySeconds);
+        var originalHours = (displayedSeconds / 3600).ToString(CultureInfo.InvariantCulture);
+        var originalMinutes = (displayedSeconds % 3600 / 60).ToString(CultureInfo.InvariantCulture);
+        var hours = ModalTextField(originalHours, "Total playtime hours");
+        var minutes = ModalTextField(originalMinutes, "Total playtime minutes");
+        var playtimeError = Label("", muted: true);
+        playtimeError.IsVisible = false;
+        AutomationProperties.SetLiveSetting(playtimeError, AutomationLiveSetting.Polite);
+        if (!adding)
+        {
+            var hoursColumn = new StackPanel();
+            var minutesColumn = new StackPanel();
+            Field(hoursColumn, "Hours", hours);
+            Field(minutesColumn, "Minutes", minutes);
+            Grid.SetColumn(minutesColumn, 1);
+            var duration = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("*,*"),
+                ColumnSpacing = 8,
+                Children = { hoursColumn, minutesColumn }
+            };
+            Field(body, "Total playtime", duration);
+            body.Children.Add(playtimeError);
+        }
         var app = ModalTextField(game.SteamId > 0 ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null, "Steam App ID");
         app.MaxLength = 10;
         var search = new Button { Content = "Search Steam", Classes = { "lg" }, IsEnabled = _playing.Count == 0 };
@@ -438,6 +444,16 @@ internal sealed partial class Launcher
         {
             var name = title.Text?.Trim() ?? "";
             if (name.Length == 0) { error.Text = "Enter a game title."; return; }
+            var playSeconds = game.PlaySeconds;
+            var changedPlaytime = !adding && (hours.Text?.Trim() != originalHours || minutes.Text?.Trim() != originalMinutes);
+            if (changedPlaytime && !Game.TryParsePlaytime(hours.Text, minutes.Text, out playSeconds))
+            {
+                playtimeError.Text = "Enter whole hours and minutes (0–59) within the supported playtime range.";
+                playtimeError.IsVisible = true;
+                Dispatcher.UIThread.Post(() => playtimeError.BringIntoView(), DispatcherPriority.Loaded);
+                return;
+            }
+            playtimeError.IsVisible = false;
             var typedPath = executable.Text?.Trim().Trim('"') ?? "";
             var transferId = selectedTransfer?.Id ?? game.SetupTransferId;
             var pending = transferId != null && typedPath.Length == 0;
@@ -470,7 +486,7 @@ internal sealed partial class Launcher
                 error.Text = "Enter genres of up to 45 characters each.";
                 return;
             }
-            var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId);
+            var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
             var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
@@ -517,6 +533,7 @@ internal sealed partial class Launcher
                     game.SetupTransferOutcome = DescribeWebTransferState(snapshot.Progress);
             }
             game.Arguments = arguments.Text ?? "";
+            game.PlaySeconds = playSeconds;
             if (steamIdChanged)
             {
                 game.SteamTags = null;
@@ -544,7 +561,7 @@ internal sealed partial class Launcher
 
             if (!Save())
             {
-                (game.Title, game.Path, game.Arguments, game.SteamId) = previousDetails;
+                (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
                 (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome) = previousSetup;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;

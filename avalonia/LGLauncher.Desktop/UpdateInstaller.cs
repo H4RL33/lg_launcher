@@ -154,7 +154,7 @@ internal static class UpdateInstaller
         {
             VerifyStagedPackage(stage.DownloadPath, digest, length, version);
             Replace(stage.Target, stage.DownloadPath, stage.BackupPath);
-            WriteResult(stage, $"LG Launcher updated to {version}.");
+            WriteResult(stage, $"Loosey Launcher updated to {version}.");
             if (RestartAndWait(stage)) return 0;
         }
         catch (Exception error) when (ExpectedFailure(error)) { }
@@ -189,7 +189,7 @@ internal static class UpdateInstaller
             {
                 RequireVersion(stage.Target, version);
                 installed = true;
-                message = $"LG Launcher updated to {version}.";
+                message = $"Loosey Launcher updated to {version}.";
             }
         }
         catch (Exception error) when (ExpectedFailure(error))
@@ -238,7 +238,7 @@ internal static class UpdateInstaller
         bool acquired;
         try { acquired = gate.WaitOne(TimeSpan.FromSeconds(6)); }
         catch (AbandonedMutexException) { acquired = true; }
-        if (!acquired) throw new IOException("LG Launcher is still open.");
+        if (!acquired) throw new IOException("Loosey Launcher is still open.");
         try { File.Replace(source, target, backup); }
         finally { gate.ReleaseMutex(); }
     }
@@ -355,7 +355,7 @@ internal static class UpdateInstaller
         using var registration = currentUser.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{appId}_is1");
         if (registration?.GetValue("InstallLocation") is not string registered || !Path.IsPathFullyQualified(registered) ||
             !SamePath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(registered)), directory))
-            throw new IOException("Open LG Launcher from its registered Windows Setup folder to install this update.");
+            throw new IOException("Open Loosey Launcher from its registered Windows Setup folder to install this update.");
         return directory;
     }
 

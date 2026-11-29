@@ -103,7 +103,7 @@ internal sealed partial class App : Application
     {
         var window = new Window
         {
-            Title = "LG Launcher", Width = 460, SizeToContent = SizeToContent.Height,
+            Title = "Loosey Launcher", Width = 460, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterScreen
         };
         var close = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, Classes = { "lg", "primary" } };

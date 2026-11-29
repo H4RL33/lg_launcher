@@ -66,7 +66,7 @@
       "kind": "component",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/StartupWindow.axaml",
-      "summary": "Fixed-size startup window with frosted-glass controller artwork on the right, gradient overlays, status text, and a compact progress bar.",
+      "summary": "Fixed-size startup window with the Loosey Launcher title, frosted-glass controller artwork on the right, gradient overlays, status text, and a compact progress bar.",
       "symbols": [
         "StartupWindow",
         "SplashArtwork",
@@ -126,6 +126,15 @@
         "theme.game-card",
         "pattern.desktop.game-card"
       ]
+    },
+    {
+      "id": "component.landscape-game-card",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Widgets.cs",
+      "summary": "Displays a native 16:9 game button with landscape artwork and a centre-left logo or wrapped title.",
+      "symbols": ["LandscapeGameCard", "Title", "Artwork", "Logo"],
+      "related": ["theme.landscape-game-card", "pattern.desktop.recently-played"]
     },
     {
       "id": "component.library-row",
@@ -1047,16 +1056,16 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Builds the add/edit game form, file selection and Steam controls, and retains the draft for retry when saving fails.",
+      "summary": "Builds the add/edit game form, editable total hours and minutes for saved games, file selection and Steam controls, and retains the draft for retry when saving fails.",
       "symbols": [
         "EditGame",
         "ShowGameEditor",
         "AddFromFile",
-        "PickFile",
         "TrySteamAppId"
       ],
       "related": [
         "pattern.desktop.dialogs",
+        "pattern.desktop.local-picker",
         "style.list-box",
         "style.muted-text"
       ]
@@ -1066,7 +1075,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Creates the game action menu shared by detail actions and portrait tiles. Offers Open Folder, Edit game, Refresh from Steam, Add to collection, and Remove from library.",
+      "summary": "Creates the game action menu shared by details and game cards. Offers Open Folder, Edit game, Refresh from Steam, Add to collection, and Remove from library.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
@@ -1098,7 +1107,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised game grid with the configured tile-width threshold and column limit, and its sort picker shared with the sidebar. Sorting from either picker preserves Home's vertical scroll position. Recently played uses the same sizing.",
+      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit, and its sort picker shared with the sidebar. Sorting from either picker preserves Home's vertical scroll position.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1119,15 +1128,25 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Renders the Home horizontal shelves with conditional previous and next buttons and delegates scrolling to SmoothScroll. Collections and RSS can scroll with their horizontal scrollbars hidden.",
+      "summary": "Renders the Home horizontal shelves with conditional previous and next buttons, hidden scrollbars, and SmoothScroll navigation.",
       "symbols": [
         "RenderHome",
         "AddHomeShelf"
       ],
       "related": [
         "helper.smooth-scroll",
-        "pattern.desktop.rss-shelf"
+        "pattern.desktop.rss-shelf",
+        "pattern.desktop.recently-played"
       ]
+    },
+    {
+      "id": "pattern.desktop.recently-played",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
+      "summary": "Shows all games in the saved month window, newest first, and manages artwork and logos near the shelf viewport.",
+      "symbols": ["AddRecentlyPlayedShelf", "RecentlyPlayedRow", "LoadRecentlyPlayedMedia"],
+      "related": ["component.landscape-game-card", "pattern.desktop.home-shelves", "pattern.desktop.library-settings"]
     },
     {
       "id": "pattern.desktop.icon-button",
@@ -1184,7 +1203,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Groups playtime recording and clearing, game tile columns and minimum width, visibility switches, compact date format, game metadata and music, and the recent RSS shelf.",
+      "summary": "Groups playtime recording and clearing, game tile sizing and visibility, date format, game metadata and music, the Recently played window, and recent RSS.",
       "symbols": [
         "BuildLibrarySettings",
         "GameTileColumns",
@@ -1418,11 +1437,12 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Browser.cs",
-      "summary": "Places the square address field and New tab icon above a full-height, evenly divided tab strip. Each tab contains its own close icon. The bookmark icon opens the saved list and current-page action. Opens the native WebView2 page on first navigation. Reload retries the last address when a tab’s controller fails. Mouse Back and Forward follow the active tab’s history. The Magnet confirmation offers an Always open checkbox. Browser preferences control single-tab visibility, the homepage, address bar searches, ad blocking, and pop-ups.",
+      "summary": "Places the square address field and New tab icon above a full-height, evenly divided tab strip. Each tab contains its own close icon. The bookmark icon animates the saved list into view with the current-page action. The tab strip slides up and down when hidden or shown. Opens the native WebView2 page on first navigation. Reload retries the last address when a tab’s controller fails. Mouse Back and Forward follow the active tab’s history. The Magnet confirmation offers an Always open checkbox. Browser preferences control single-tab visibility, the homepage, address bar searches, ad blocking, and pop-ups.",
       "symbols": [
         "BuildWebBrowser",
         "WebAddress",
         "WebTabStrip",
+        "WebTabBar",
         "WebAddressBar",
         "WebNewTab",
         "WebBookmarkList",
@@ -1484,6 +1504,15 @@
       "related": ["pattern.desktop.web-files", "pattern.desktop.web-downloads"]
     },
     {
+      "id": "pattern.desktop.local-picker",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Files.Picker.cs",
+      "summary": "Uses the shared Files listing, directory slide, Quick Access, and context menus in a titleless, fixed-height file or folder picker with a flush top path bar. The footer shows the selected path beside Cancel and confirmation. File mode filters the selectable files to the caller’s accepted types.",
+      "symbols": ["PickLocalPath", "PickWebDownloadFolder", "WebDownloadFolderFooter", "LocalPickerPath"],
+      "related": ["pattern.desktop.web-files", "pattern.desktop.web-file-actions", "component.modal-dialog"]
+    },
+    {
       "id": "pattern.desktop.web-file-actions",
       "kind": "pattern",
       "scope": "desktop",
@@ -1497,7 +1526,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs",
-      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, provider icons, global torrent bandwidth limits, optional gameplay pause for both transfer engines, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
+      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, bundled provider favicons, global torrent bandwidth limits, optional gameplay pause for both transfer engines, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
       "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "BuildFileViewerSettings"],
       "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files"]
     },
@@ -1604,7 +1633,7 @@
       "kind": "pattern",
       "scope": "gallery",
       "source": "avalonia/LGLauncher.Gallery/MainWindow.axaml",
-      "summary": "Demonstrates the shared library, status, input, and artwork components with sample data and actions. The gallery has no production library or release behaviour.",
+      "summary": "Demonstrates the shared library, status, input, and artwork components under the Loosey Launcher heading with sample data and actions. The gallery has no production library or release behaviour.",
       "symbols": [
         "MainWindow",
         "LibraryPage",
@@ -2316,6 +2345,17 @@
         "ModdedBadge",
         "ModdedWrench"
       ]
+    },
+    {
+      "id": "theme.landscape-game-card",
+      "kind": "control-theme",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
+      "summary": "Applies a shared artwork clip and outline, with a left-weighted shade for a centre-left logo or title.",
+      "resourceKey": "{x:Type lg:LandscapeGameCard}",
+      "targetType": "LandscapeGameCard",
+      "symbols": ["LandscapeFrame", "LandscapeTitle", "LandscapeLogo", "LandscapeOutline"],
+      "related": ["component.landscape-game-card"]
     },
     {
       "id": "style.game-icon",

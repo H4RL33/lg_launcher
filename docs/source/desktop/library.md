@@ -13,9 +13,11 @@ Keeps up to 64 in-process view entries for games, collections, and RSS articles.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Home.cs`
 
-Builds Home from profile data. It places the optional RSS shelf ahead of up to three recently played games, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. New rows use the current column width to size portraits before measurement. Its rows and the Recently played shelf fit up to the configured number of game columns using the saved minimum tile width and the available space. The reusable shelf helper exposes accessible arrow controls when a row overflows. The Collections and RSS shelves hide their horizontal scrollbars and support horizontal scrolling with arrows or a horizontal input gesture. The RSS shelf supplies its own header content with settings and refresh actions.
+Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. New rows use the configured column limit and minimum width to size portraits before measurement.
 
-- **Depends on** the main window's page body, card factory and UI helpers, the recent RSS and collection card builders, and the shared `SmoothScroll` helper.
+Recently played lists every game whose launch timestamp falls within the saved month window, newest first. Its 16:9 cards use up to 268 DIP of the available width. Their centre-left logo or title honours Use Game Logos. The shelf requests and retains bounded artwork near the horizontal viewport, cancels requests when a card leaves that range, and releases artwork when the shelf closes. All three shelves hide horizontal scrollbars and support scrolling with accessible arrows or a horizontal input gesture when a row overflows. RSS supplies header settings and refresh actions.
+
+- **Depends on** the main window's page body, card factory and UI helpers, the recent RSS and collection card builders, the shared `LandscapeGameCard` and `SmoothScroll`, and the bounded artwork and logo decoders.
 - **Used by** the main view dispatcher, the RSS partial for its Home shelf, and the smoke tests for overflow, row sizing, and scroll behaviour.
 
 [Home source](../../../avalonia/LGLauncher.Desktop/Launcher.Home.cs) · [RSS](rss.md) · [Verification](verification.md)

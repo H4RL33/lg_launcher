@@ -94,6 +94,10 @@ internal sealed partial class Launcher
             ToggleWebBookmarks();
             Require(_webBookmarkPanel?.IsVisible == true && _webNativeHost?.IsVisible == false,
                 "The bookmark list did not replace the native page surface.");
+            var bookmarkPanel = _webBookmarkPanel!;
+            if (CanAnimate(bookmarkPanel))
+                Require(_viewMotion.ContainsKey(bookmarkPanel), "Bookmarks opened without the view transition.");
+            await WaitFor(() => !_viewMotion.ContainsKey(bookmarkPanel), "The bookmark transition did not finish.");
             Capture(Path.Combine(directory, "web-bookmarks.png"));
             CloseWebTab(second);
 
@@ -404,6 +408,7 @@ internal sealed partial class Launcher
             var inputs = PageBody.GetVisualDescendants().OfType<TextBox>().ToArray();
             Require(inputs.All(field => field.VerticalContentAlignment == Avalonia.Layout.VerticalAlignment.Center),
                 $"The text in {name} settings fields was not vertically centered.");
+            Button? engines = null;
             if (name == "Browser")
             {
                 var homepage = inputs.Single(field => AutomationProperties.GetName(field) == "Default homepage");
@@ -415,10 +420,14 @@ internal sealed partial class Launcher
                 Require(_store.Load().Preferences.WebHomepage == "example.test", "The inline homepage did not save.");
                 homepage.Clear();
                 homepage.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Enter });
-                var engines = PageBody.GetVisualDescendants().OfType<Button>()
+                engines = PageBody.GetVisualDescendants().OfType<Button>()
                     .Single(button => AutomationProperties.GetName(button) == "Default search engine");
-                Require(engines.ContextMenu!.Items.OfType<MenuItem>().All(item => item.Icon is SymbolIcon { Data: not null }),
-                    "Search-engine choices did not show icons.");
+                var icons = engines.ContextMenu!.Items.OfType<MenuItem>().ToDictionary(item => (string)item.Header!, item => item.Icon);
+                Require(icons["None"] is SymbolIcon { Data: not null } && icons["Custom"] is SymbolIcon { Data: not null },
+                    "The unbranded search-engine choices did not show symbolic icons.");
+                Require(new[] { "Google", "DDG", "DDG-NOAI", "Startpage" }.All(name =>
+                    icons[name] is Image { Source: Avalonia.Media.Imaging.Bitmap { PixelSize: { Width: 32, Height: 32 } } }),
+                    "A search-provider choice did not load its bundled favicon.");
                 await ChoosePreference(engines, "Custom");
                 Require(custom.IsEffectivelyEnabled, "Choosing Custom did not enable the inline search URL.");
                 custom.Text = "https://example.test/?q=%s";
@@ -457,6 +466,17 @@ internal sealed partial class Launcher
                 await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The Web settings window did not resize.");
                 UpdateLayout();
                 Capture(Path.Combine(captures, $"web-settings-{name.Replace(' ', '-').ToLowerInvariant()}-{width}.png"));
+                if (engines != null)
+                {
+                    engines.BringIntoView();
+                    UpdateLayout();
+                    var menu = (FrostedContextMenu)engines.ContextMenu!;
+                    menu.Open(engines);
+                    await WaitFor(() => menu.RevealProgress == 1, "The search provider menu did not finish opening.");
+                    CaptureControl(menu, Path.Combine(captures, $"web-search-providers-{width}.png"));
+                    menu.Close();
+                    await WaitFor(() => !menu.IsOpen, "The search provider menu did not finish closing.");
+                }
             }
         }
     }
@@ -862,7 +882,7 @@ internal sealed partial class Launcher
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var destination = Directory.CreateDirectory(Path.Combine(WebDataDirectory, "Magnet fixture folder")).FullName;
         var childFolder = Directory.CreateDirectory(Path.Combine(destination, "Subfolder")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(destination, "file.txt"), "The picker only shows folders.");
+        await File.WriteAllTextAsync(Path.Combine(destination, "file.txt"), "File picker fixture");
         await VerifyWebFolderPicker(destination, childFolder, Path.Combine(captures, "web-download-folder-picker.png"));
         await WaitFor(() => _webView == WebView.Downloads && _webTransfers?.Items.Count == 1,
             "Confirming the Magnet link and its folder did not queue it.");
@@ -951,16 +971,69 @@ internal sealed partial class Launcher
         picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo")
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
-        await WaitFor(() => entries.ItemsSource is WebFileEntry[] { Length: 1 } items &&
-            items[0].FullPath == childFolder && items[0].IsFolder, "The picker did not list only subfolders.");
+        var listing = picker.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "WebFilesListing");
+        var moving = listing.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "WebFilesListingContent");
+        var filePath = Path.Combine(destination, "file.txt");
+        await WaitFor(() => entries.Items.OfType<WebFileEntry>().Any(item => item.FullPath == childFolder && item.IsFolder) &&
+            entries.Items.OfType<WebFileEntry>().Any(item => item.FullPath == filePath && !item.IsFolder),
+            "The folder picker did not list the folder and the file.");
         Require(selectedPath.Text == destination, "The footer did not show the current folder.");
-        if (preview != null) Capture(preview);
-        entries.SelectedIndex = 0;
+        if (preview != null)
+        {
+            await WaitFor(() => !_viewMotion.ContainsKey(moving), "The picker navigation did not settle.");
+            Capture(preview);
+            var folderRow = FindWebTableRow(entries, Path.GetFileName(childFolder)).FindAncestorOfType<ListBoxItem>()!;
+            var folderMenu = await OpenWebFixtureMenu(folderRow, new Point(16, folderRow.Bounds.Height / 2));
+            Require(folderMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, "Add to Quick Access")),
+                "The picker folder menu did not offer Quick Access.");
+            folderMenu.Close();
+            await WaitFor(() => !folderMenu.IsOpen, "The picker folder menu did not close.");
+            var fileRow = FindWebTableRow(entries, "file.txt").FindAncestorOfType<ListBoxItem>()!;
+            var fileMenu = await OpenWebFixtureMenu(fileRow, new Point(16, fileRow.Bounds.Height / 2));
+            Require(new[] { "Rename", "Copy", "Cut", "Delete" }.All(action =>
+                fileMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, action))),
+                "The picker file menu did not offer the Files commands.");
+            CaptureControl(fileMenu, Path.Combine(Path.GetDirectoryName(preview)!, "web-picker-file-menu.png"));
+            InvokeWebFixtureMenu(fileMenu, "Copy");
+            await WaitFor(() => !fileMenu.IsOpen, "The picker file menu did not close.");
+            entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(item => item.FullPath == filePath);
+            entries.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Require(DialogHost.Children.Contains(picker) && selectedPath.Text == destination,
+                "Activating a file in folder mode changed or confirmed the folder.");
+        }
+
+        entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(item => item.FullPath == childFolder);
         entries.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         await WaitFor(() => path.Text == childFolder && selectedPath.Text == childFolder && choose.IsEnabled,
             "The picker footer did not update after navigating into the subfolder.");
+        if (CanAnimate(moving))
+            Require(moving.RenderTransform is TranslateTransform { X: > 0 }, "Entering a picker folder did not slide left.");
         UpdateLayout();
         Require(Math.Abs(picker.Bounds.Height - height) < 1, "The folder picker resized during navigation.");
+
+        if (preview != null)
+        {
+            await WaitFor(() => !_viewMotion.ContainsKey(moving), "The picker navigation did not settle.");
+            var backgroundMenu = await OpenWebFixtureMenu(listing, new Point(16, listing.Bounds.Height / 2));
+            Require(new[] { "Paste", "New Directory", "Go Back" }.All(action =>
+                backgroundMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, action) && item.IsEnabled)),
+                "The picker background menu did not offer Paste, New Directory, and Go Back.");
+            CaptureControl(backgroundMenu, Path.Combine(Path.GetDirectoryName(preview)!, "web-picker-background-menu.png"));
+            InvokeWebFixtureMenu(backgroundMenu, "Paste");
+            var copied = Path.Combine(childFolder, "file.txt");
+            await WaitFor(() => File.Exists(copied) && entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == copied),
+                "Pasting from the picker menu did not copy and display the file.");
+
+            var view = _webView;
+            ReleaseHistoryButton(forward: false);
+            await WaitFor(() => selectedPath.Text == destination, "Mouse Back did not return to the previous picker folder.");
+            if (CanAnimate(moving))
+                Require(moving.RenderTransform is TranslateTransform { X: < 0 }, "Going back in the picker did not slide right.");
+            ReleaseHistoryButton(forward: true);
+            await WaitFor(() => selectedPath.Text == childFolder && choose.IsEnabled && _webView == view,
+                "Mouse Forward did not restore the picker folder independently of the launcher.");
+        }
+
         choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
@@ -1446,14 +1519,20 @@ internal sealed partial class Launcher
         var browser = first.Core!;
         preferences.HideWebSingleTab = true;
         UpdateWebTabStripVisibility();
-        Require(_webTabBar?.IsVisible == false, "The tab strip did not hide with one tab.");
+        var tabBar = _webTabBar!;
+        if (CanAnimate(tabBar)) Require(_viewMotion.ContainsKey(tabBar), "The tab strip hid without sliding.");
+        await WaitFor(() => !tabBar.IsVisible, "The tab strip did not hide with one tab.");
         var additional = AddWebTab(focusAddress: false, useHomepage: false)!;
-        Require(_webTabBar?.IsVisible == true, "The tab strip did not reappear with two tabs.");
+        if (CanAnimate(tabBar)) Require(_viewMotion.ContainsKey(tabBar), "The tab strip showed without sliding.");
+        await WaitFor(() => tabBar.IsVisible && tabBar.Bounds.Height > 0 && !_viewMotion.ContainsKey(tabBar),
+            "The tab strip did not reappear with two tabs.");
         CloseWebTab(additional);
-        Require(_webTabBar?.IsVisible == false, "Closing the extra tab did not hide the strip again.");
+        await WaitFor(() => !tabBar.IsVisible, "Closing the extra tab did not hide the strip again.");
         preferences.HideWebSingleTab = false;
         UpdateWebTabStripVisibility();
-        Require(_webTabBar?.IsVisible == true, "The tab strip did not show with the preference enabled.");
+        await WaitFor(() => tabBar.IsVisible && tabBar.Bounds.Height > 0 && !_viewMotion.ContainsKey(tabBar),
+            "The tab strip did not show with the preference enabled.");
+        Require(!browser.Settings.IsStatusBarEnabled, "The native browser hover overlay was not disabled.");
         Require(WebAddress.ParseInput("two words", "Google", null)?.Query == "?q=two%20words" &&
             WebAddress.ParseInput("two words", "DDG-NOAI", null)?.Host == "noai.duckduckgo.com" &&
             WebAddress.ParseInput("two words", null, null) == null &&

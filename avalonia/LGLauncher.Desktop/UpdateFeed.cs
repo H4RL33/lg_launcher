@@ -81,9 +81,9 @@ internal static class UpdateFeed
         if (Compare(latest, current) <= 0)
             return new(!includePreviews && current.Revision > 0
                 ? "You’re on a Next preview. This copy will update when a newer Stable release is available."
-                : "LG Launcher is up to date.");
+                : "Loosey Launcher is up to date.");
         var (portable, setup) = ReadPackages(release, ReleaseTag(latest), latest);
-        return new($"LG Launcher {DisplayVersion(latest)} is available.", ReleasePage(latest),
+        return new($"Loosey Launcher {DisplayVersion(latest)} is available.", ReleasePage(latest),
             true, portable, new(latest, ReleaseBody(release)), setup);
     }
 

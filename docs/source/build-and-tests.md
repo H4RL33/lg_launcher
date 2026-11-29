@@ -2,19 +2,20 @@
 
 [Source map](README.md) · [Coding style and lint](../coding-style.md) · [Desktop](desktop/README.md)
 
-Run commands from the repository root. The default Windows product is `build/LG Launcher.exe`. Smoke fixtures and staging files belong under `.build-work/`. Create that directory before running the standalone gallery smoke on a fresh checkout. The source tree can be used without release credentials.
+Run commands from the repository root. The default Windows product is `build/Loosey Launcher.exe`. Smoke fixtures and staging files belong under `.build-work/`. Create that directory before running the standalone gallery smoke on a fresh checkout. The source tree can be used without release credentials.
 
 | When | Command |
 | --- | --- |
 | After changes | `pwsh -NoProfile -File ./lint.ps1` |
 | Shared model, parsers, process tracking, or discovery | `pwsh -NoProfile -File ./build.ps1 -Test` |
 | Windows desktop behaviour, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
+| Library editor, Home shelves, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
-| Windows Mods UI only | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -Launcher './build/LG Launcher.exe' -ModsOnly` |
-| Windows mod package and transaction fixtures | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMods.ps1 -Launcher './build/LG Launcher.exe'` |
+| Windows Mods UI only | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -Launcher './build/Loosey Launcher.exe' -ModsOnly` |
+| Windows mod package and transaction fixtures | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMods.ps1 -Launcher './build/Loosey Launcher.exe'` |
 | OptiScaler catalog importer | `python -B -m unittest discover -s tests -p 'test_import_optiscaler_catalog.py'` |
 | Shared UI preview and control smoke | `dotnet run --project avalonia/LGLauncher.Gallery/LGLauncher.Gallery.csproj -- --smoke .build-work/gallery.png` |
-| Windows Setup changes | `pwsh -NoProfile -File ./build-installer.ps1 -Launcher './build/LG Launcher.exe' -Smoke` |
+| Windows Setup changes | `pwsh -NoProfile -File ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Smoke` |
 | In-app Windows Setup upgrade | `pwsh -NoProfile -File ./tests/Verify-AvaloniaSetupUpdate.ps1` |
 
 ## Stable Windows releases
@@ -22,7 +23,7 @@ Run commands from the repository root. The default Windows product is `build/LG 
 1. Select changes for `next` and set `Version` in the [Desktop project](../../avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj) to the approved three-part version. Review the `next` → `main` pull request after Windows integration passes. [Development and release workflow](../workflow.md#publish-from-main)
 2. Build and verify the Windows x64 portable executable from the resulting `main` commit. In a fresh PowerShell session, set `$env:IncludeSourceRevisionInInformationalVersion = 'false'` before running `pwsh -NoProfile -File ./build.ps1 -Smoke`. The publication workflow and Setup builder require the executable's `ProductVersion` to equal the three-part release version. Run the additional fixtures relevant to the release.
 3. Stage `LG-Launcher.exe`, its GNU-format `LG-Launcher.exe.sha256`, and `RELEASE-NOTES.md` on `release-assets/vX.Y.Z`. The workflow compiles Setup using the installer files from the tagged source commit. With release authorization, push the staging branch before pushing the matching `vX.Y.Z` tag from `main`.
-4. Wait for the read-only verification job to check the portable executable and smoke-test Windows Setup. On stable tags, it uploads the verified portable executable, checksum, Setup, and release notes as a GitHub Actions artifact. A separate write-enabled job downloads the artifact by ID, validates it, and publishes its files. It then checks public access to the three downloads and deletes the staging branch if it still points to the verified commit. The updater uses the GitHub digest for the package that matches the installation.
+4. Wait for the read-only verification job to check the portable executable and smoke-test Windows Setup. On stable tags, it uploads the verified portable executable, checksum, Setup, and release notes as a GitHub Actions artifact. A separate write-enabled job downloads the artifact by ID, validates it, and publishes its files. It then checks public access to the three downloads and deletes the staging branch if it still points to the verified commit. The updater uses the GitHub digest for the package that matches the installation. Keep the LG-Launcher asset filenames so previously installed versions can discover the rebranded update.
 
 Packaging-only `verify-packaging-vX.Y.Z` tags can verify a candidate from `next`. They leave the staging branch available for publication. Add a numeric suffix such as `-2` to repeat the check. Restore the staging branch first if the release workflow has deleted it.
 
@@ -58,7 +59,7 @@ Attaches Setup to a previously published stable release. Stage `LG-Launcher-Setu
 
 [Source](../../build-installer.ps1)
 
-- **Purpose** — Builds Windows Setup from a particular versioned launcher executable. The optional smoke run gives Setup a unique identity, default folder name, and application mutex. It checks the launcher under the account's Local Programs directory, the user Start menu shortcut, the HKCU uninstall registration, the installed executable hash, the installed update controls, and uninstall. It checks that the fixture library hash survives launch and uninstall.
+- **Purpose** — Builds Windows Setup from a particular versioned launcher executable. The optional smoke run gives Setup a unique identity, default folder name, and application mutex. It checks the launcher under the account's Local Programs directory, the Loosey Launcher Start menu shortcut and HKCU display name, the installed executable hash, the installed update controls, and uninstall. It checks that the fixture library hash survives launch and uninstall.
 - **Depends on** — PowerShell, Inno Setup’s `ISCC.exe`, `installer/LGLauncher.iss`, and a built Windows executable. Installer smoke runs under the current user's permissions and writes its log, isolated profile, and captures to `.build-work/installer-smoke/`.
 - **Used by** — Local packaging and the Stable and Next release workflow. The Setup file is written to `build/`.
 
@@ -100,7 +101,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 [Source](../../installer/LGLauncher.iss)
 
-- **Purpose** — Installs for the current account without elevation. The default destination is `%LOCALAPPDATA%\Programs\LG Launcher`, the shortcut goes in the current user's Start menu, and uninstall is registered in HKCU. Setup checks for the x64 .NET 10 Runtime and adds a `Scope=User` marker in `LG-Launcher.install.ini` beside the executable. With the same application ID and install scope, upgrades use the existing install directory. Setup and uninstall preserve the separate `%LOCALAPPDATA%\LG Launcher` profile. Inno treats the former machine-wide installation as a separate installation. The [Windows installation instructions](../../README.md#install-on-windows) describe the one-time transition.
+- **Purpose** — Installs for the current account without elevation. The default destination for new installs is `%LOCALAPPDATA%\Programs\Loosey Launcher`, the shortcut goes in the current user's Start menu, and uninstall is registered in HKCU. Setup checks for the x64 .NET 10 Runtime and adds a `Scope=User` marker in `LG-Launcher.install.ini` beside the executable. Upgrades retain the same application ID and executable path and replace the old Start menu shortcut with Loosey Launcher. Setup and uninstall preserve the separate `%LOCALAPPDATA%\LG Launcher` profile. Inno treats the former machine-wide installation as a separate installation. The [Windows installation instructions](../../README.md#install-on-windows) describe the one-time transition.
 - **Depends on** — Inno Setup, preprocessor values from `build-installer.ps1`, the launcher icon, and the Desktop app’s Windows mutex and startup registration conventions.
 - **Used by** — The installer builder for local and official Windows releases.
 
@@ -168,7 +169,7 @@ The same generated tone encoded as Ogg Opus. It checks that a supplied Opus trac
 
 [Source](../../tests/Verify-AvaloniaSetupUpdate.ps1)
 
-- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It checks that a copied marker cannot apply an upgrade, then runs the real Setup update worker from the registered custom directory and checks the installed hash, registration, restart, and staging cleanup. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
+- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It checks that a copied marker cannot apply an upgrade, then runs the real Setup update worker from the registered custom directory and checks the installed hash, registration, restart, and staging cleanup. It adds a legacy Start menu shortcut to verify that Setup replaces it. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
 - **Depends on** — Windows, the x64 .NET 10 SDK and runtime, Inno Setup, the Desktop project's `SetupFixtureAppId` build property, and `UpdateInstallVerification.cs`.
 - **Used by** — Direct verification when changing the installed update or setup handoff.
 
@@ -184,7 +185,7 @@ Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer act
 
 ## `tests/verify_torrent_pause.py`
 
-Run `python -B tests/verify_torrent_pause.py "build/LG Launcher.exe"` against a local development build. The Python standard-library fixture serves a private torrent through a loopback tracker and a single throttled seed. It starts the launcher's headless pause check, verifies the entire published 8 MiB payload, and writes its descriptor and output under `.build-work/torrent-pause/`. The fixture takes about 45 seconds to publish the payload. Stopping a resumed published seed can take another minute in MonoTorrent 3.0.2. [Fixture source](../../tests/verify_torrent_pause.py) · [Transfer measurements](desktop/web.md#controlled-transfer-measurements)
+Run `python -B tests/verify_torrent_pause.py "build/Loosey Launcher.exe"` against a local development build. The Python standard-library fixture serves a private torrent through a loopback tracker and a single throttled seed. It starts the launcher's headless pause check, verifies the entire published 8 MiB payload, and writes its descriptor and output under `.build-work/torrent-pause/`. The fixture takes about 45 seconds to publish the payload. Stopping a resumed published seed can take another minute in MonoTorrent 3.0.2. [Fixture source](../../tests/verify_torrent_pause.py) · [Transfer measurements](desktop/web.md#controlled-transfer-measurements)
 
 ## `scripts/import_optiscaler_catalog.py`
 
@@ -206,7 +207,7 @@ Provides representative wiki tables for the importer tests, including entries an
 
 ## `.github/workflows/optiscaler-catalog.yml`
 
-Runs in the public LG Launcher repository on `main`. The job runs at 04:37 UTC daily, on changes to the publisher or its fixtures, and when dispatched manually. It runs the tests and fetches the wiki on each run. It publishes changed entries as `optiscaler-v1.json` on `mods-support/compatibility-catalog`. When the entries are unchanged, it normally exits without a commit and makes an empty keepalive commit if the branch's last commit is at least 30 days old. A failed import or validation leaves the previous catalog available.
+Runs in the public Loosey Launcher repository on `main`. The job runs at 04:37 UTC daily, on changes to the publisher or its fixtures, and when dispatched manually. It runs the tests and fetches the wiki on each run. It publishes changed entries as `optiscaler-v1.json` on `mods-support/compatibility-catalog`. When the entries are unchanged, it normally exits without a commit and makes an empty keepalive commit if the branch's last commit is at least 30 days old. A failed import or validation leaves the previous catalog available.
 
 [Workflow](../../.github/workflows/optiscaler-catalog.yml) · [Launcher catalog cache](desktop/mods.md#avalonialglauncherdesktopmodsmodcatalogstorecs)
 

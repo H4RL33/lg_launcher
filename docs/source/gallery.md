@@ -40,7 +40,7 @@ Gallery is a standalone preview with sample data. It exercises the component ass
 
 [Source](../../avalonia/LGLauncher.Gallery/MainWindow.axaml)
 
-- **Purpose** — Lays out Library, Controls, and Artwork demo pages, plus navigation and a sample status line. Exposes the component variants in an app-like layout.
+- **Purpose** — Lays out Library, Controls, and Artwork demo pages, plus navigation, a Loosey Launcher heading, and a sample status line. Exposes the component variants in an app-like layout.
 - **Depends on** — Shared controls, theme resources, and named elements wired by the paired code-behind.
 - **Used by** — Gallery `MainWindow` and its preview and smoke capture.
 

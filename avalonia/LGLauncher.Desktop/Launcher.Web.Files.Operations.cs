@@ -19,30 +19,24 @@ internal sealed partial class Launcher
 
     private sealed record WebFileClipboard(WebFileEntry Entry, bool Cut);
 
-    private WebFileClipboard? _webFileClipboard;
-    private bool _webFilesDirectoryReadable;
-    private bool _webFileOperationPending;
+    private bool _webFileOperationPending => _webFilesView?.Actions.OperationPending == true;
 
-    private ContextMenu WebFileRowMenu(ListBoxItem row, WebFileEntry entry)
+    private ContextMenu WebFileRowMenu(WebFilesView view, ListBoxItem row, WebFileEntry entry)
     {
         var menu = LauncherMenus.Create();
         MenuItem? run = null;
         if (entry.IsExecutable)
         {
-            run = menu.AddAction("Run", () =>
-            {
-                if (_webFilesView is not { } view) return;
-                _ = OpenWebFile(view, entry);
-            }, "LG.Icon.Play");
+            run = menu.AddAction("Run", () => _ = OpenWebFile(view, entry), "LG.Icon.Play");
             run.Name = "WebFileRun";
             menu.AddSeparator();
         }
 
-        var rename = menu.AddAction("Rename", () => _ = RenameWebFile(entry), "LG.Icon.Edit");
-        var copy = menu.AddAction("Copy", () => SetWebFileClipboard(new(entry, Cut: false)), "LG.Icon.Copy");
-        var cut = menu.AddAction("Cut", () => SetWebFileClipboard(new(entry, Cut: true)), "LG.Icon.Cut");
+        var rename = menu.AddAction("Rename", () => _ = RenameWebFile(view, entry), "LG.Icon.Edit");
+        var copy = menu.AddAction("Copy", () => SetWebFileClipboard(view, new(entry, Cut: false)), "LG.Icon.Copy");
+        var cut = menu.AddAction("Cut", () => SetWebFileClipboard(view, new(entry, Cut: true)), "LG.Icon.Cut");
         var destroy = false;
-        var delete = menu.AddAction("Delete", () => _ = DeleteWebFile(entry, destroy), "LG.Icon.Delete");
+        var delete = menu.AddAction("Delete", () => _ = DeleteWebFile(view, entry, destroy), "LG.Icon.Delete");
         rename.Name = "WebFileRename";
         copy.Name = "WebFileCopy";
         cut.Name = "WebFileCut";
@@ -64,8 +58,8 @@ internal sealed partial class Launcher
         Border? rowVisual = null;
         menu.Opening += (_, _) =>
         {
-            ClearWebFileSelection();
-            var available = !_webFileOperationPending && !IsWebDownloadIncomplete(entry.FullPath);
+            view.Entries.SelectedItem = null;
+            var available = view.Actions.OperationFolder != null && !IsWebDownloadIncomplete(entry.FullPath);
             rename.IsEnabled = copy.IsEnabled = cut.IsEnabled = delete.IsEnabled = available;
             if (run != null) run.IsEnabled = available;
             SetDestroyMode(OperatingSystem.IsWindows() && GetKeyState(VirtualKeyShift) < 0);
@@ -108,55 +102,51 @@ internal sealed partial class Launcher
         }
     }
 
-    private ContextMenu WebFileListingMenu()
+    private ContextMenu WebFileListingMenu(WebFilesView view)
     {
         var menu = LauncherMenus.Create();
-        var paste = menu.AddAction("Paste", () => _ = PasteWebFile(), "LG.Icon.Paste");
-        var create = menu.AddAction("New Directory", () => _ = CreateWebDirectory(), "LG.Icon.Plus");
-        var back = menu.AddAction("Go Back", () => MoveInWebFileHistory(-1), "LG.Icon.Back");
+        var paste = menu.AddAction("Paste", () => _ = PasteWebFile(view), "LG.Icon.Paste");
+        var create = menu.AddAction("New Directory", () => _ = CreateWebDirectory(view), "LG.Icon.Plus");
+        var back = menu.AddAction("Go Back", view.Actions.GoBack, "LG.Icon.Back");
         paste.Name = "WebFilesPaste";
         create.Name = "WebFilesNewDirectory";
         back.Name = "WebFilesGoBack";
         menu.Opening += (_, _) =>
         {
-            ClearWebFileSelection();
-            var available = WebFileOperationFolder != null;
-            paste.IsEnabled = available && _webFileClipboard != null;
+            view.Entries.SelectedItem = null;
+            var available = view.Actions.OperationFolder != null;
+            paste.IsEnabled = available && view.Actions.Clipboard != null;
             create.IsEnabled = available;
-            back.IsEnabled = _webFilesHistoryIndex > 0;
+            back.IsEnabled = view.Actions.CanGoBack();
         };
         return menu;
     }
 
-    private string? WebFileOperationFolder => !_webFileOperationPending && _webFilesLoading == null &&
-        _webFilesDirectoryReadable ? _webFilesDirectory : null;
-
-    private void SetWebFileClipboard(WebFileClipboard? clipboard)
+    private static void SetWebFileClipboard(WebFilesView view, WebFileClipboard? clipboard)
     {
-        _webFileClipboard = clipboard;
-        if (_webFilesView is not { } view) return;
+        view.Actions.Clipboard = clipboard;
         foreach (var row in view.Entries.GetVisualDescendants().OfType<Border>())
         {
-            if (row.Tag is WebFileEntry entry) ApplyWebFileRowTint(row, entry);
+            if (row.Tag is WebFileEntry entry) ApplyWebFileRowTint(row, entry, clipboard);
         }
     }
 
-    private void ClearWebFileClipboard(string path)
+    private static void ClearWebFileClipboard(WebFilesView view, string path)
     {
-        if (_webFileClipboard is { } clipboard && IsWebFileAtOrBelow(clipboard.Entry.FullPath, path))
+        if (view.Actions.Clipboard is { } clipboard && IsWebFileAtOrBelow(clipboard.Entry.FullPath, path))
         {
-            SetWebFileClipboard(null);
+            SetWebFileClipboard(view, null);
         }
     }
 
-    private async Task RenameWebFile(WebFileEntry entry)
+    private async Task RenameWebFile(WebFilesView view, WebFileEntry entry)
     {
-        if (WebFileOperationFolder is not { } folder) return;
+        if (view.Actions.OperationFolder is not { } folder) return;
         var name = await PromptForWebFileName("Rename", entry.Name, "Rename");
         if (name == null || name == entry.Name) return;
 
-        var downloads = WebDownloadDirectory;
-        await PerformWebFileOperation("rename item", folder, async () =>
+        var downloads = view.Actions.StagingRoot();
+        await PerformWebFileOperation(view, "rename item", folder, async () =>
         {
             var renamed = await Task.Run(() =>
             {
@@ -165,19 +155,19 @@ internal sealed partial class Launcher
                 MoveWebFile(source, destination, entry.IsFolder);
                 return destination;
             });
-            ClearWebFileClipboard(entry.FullPath);
+            ClearWebFileClipboard(view, entry.FullPath);
             return renamed;
         });
     }
 
-    private async Task CreateWebDirectory()
+    private async Task CreateWebDirectory(WebFilesView view)
     {
-        if (WebFileOperationFolder is not { } folder) return;
+        if (view.Actions.OperationFolder is not { } folder) return;
         var name = await PromptForWebFileName("New Directory", "New Directory", "Create");
         if (name == null) return;
 
-        var downloads = WebDownloadDirectory;
-        await PerformWebFileOperation("create directory", folder, () => Task.Run(() =>
+        var downloads = view.Actions.StagingRoot();
+        await PerformWebFileOperation(view, "create directory", folder, () => Task.Run(() =>
         {
             var destination = WebFileDestination(folder, name, downloads);
             CreateWebDirectoryPath(destination);
@@ -185,14 +175,14 @@ internal sealed partial class Launcher
         }));
     }
 
-    private async Task DeleteWebFile(WebFileEntry entry, bool destroy)
+    private async Task DeleteWebFile(WebFilesView view, WebFileEntry entry, bool destroy)
     {
-        if (WebFileOperationFolder is not { } folder) return;
+        if (view.Actions.OperationFolder is not { } folder) return;
         if (destroy && !await Confirm("Destroy item?", $"Permanently delete “{entry.Name}”?\n\n{entry.FullPath}",
                 "Destroy", destructive: true)) return;
 
-        var downloads = WebDownloadDirectory;
-        await PerformWebFileOperation(destroy ? "destroy item" : "recycle item", folder, async () =>
+        var downloads = view.Actions.StagingRoot();
+        await PerformWebFileOperation(view, destroy ? "destroy item" : "recycle item", folder, async () =>
         {
             var path = await Task.Run(() =>
             {
@@ -205,16 +195,16 @@ internal sealed partial class Launcher
                 return source;
             });
             if (!destroy) await RecycleWebFile(path);
-            ClearWebFileClipboard(entry.FullPath);
+            ClearWebFileClipboard(view, entry.FullPath);
             return null;
         });
     }
 
-    private async Task PasteWebFile()
+    private async Task PasteWebFile(WebFilesView view)
     {
-        if (WebFileOperationFolder is not { } folder || _webFileClipboard is not { } clipboard) return;
-        var downloads = WebDownloadDirectory;
-        await PerformWebFileOperation("paste item", folder, async () =>
+        if (view.Actions.OperationFolder is not { } folder || view.Actions.Clipboard is not { } clipboard) return;
+        var downloads = view.Actions.StagingRoot();
+        await PerformWebFileOperation(view, "paste item", folder, async () =>
         {
             var entry = clipboard.Entry;
             var (source, destination) = await Task.Run(() =>
@@ -243,7 +233,7 @@ internal sealed partial class Launcher
                 {
                     selectDestination = await MoveWebClipboardItem(source, destination, entry.IsFolder);
                 }
-                if (ReferenceEquals(_webFileClipboard, clipboard)) SetWebFileClipboard(null);
+                if (ReferenceEquals(view.Actions.Clipboard, clipboard)) SetWebFileClipboard(view, null);
             }
             else
             {
@@ -293,23 +283,25 @@ internal sealed partial class Launcher
         return await ShowModal(dialog) ? field.Text?.TrimStart() : null;
     }
 
-    private async Task PerformWebFileOperation(string action, string folder, Func<Task<string?>> operation)
+    private async Task PerformWebFileOperation(WebFilesView view, string action, string folder, Func<Task<string?>> operation)
     {
-        if (!WebQuickAccessPathComparer.Equals(WebFileOperationFolder, folder)) return;
-        _webFileOperationPending = true;
+        var actions = view.Actions;
+        if (!WebQuickAccessPathComparer.Equals(actions.OperationFolder, folder)) return;
+        actions.OperationPending = true;
+        actions.OperationChanged?.Invoke();
         try
         {
             var selected = await operation();
-            if (!_closed && _webFilesView is { } view && WebQuickAccessPathComparer.Equals(_webFilesDirectory, folder) &&
-                (_webFilesLoading == null || WebQuickAccessPathComparer.Equals(view.Path.Text, folder)))
+            if (actions.IsActive() && WebQuickAccessPathComparer.Equals(actions.Directory(), folder) &&
+                (!actions.Loading || WebQuickAccessPathComparer.Equals(view.Path.Text, folder)))
             {
-                _ = ReadWebFileLocation(view, folder, selected);
+                actions.Reload(view, folder, selected);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
             NotSupportedException or Win32Exception or SecurityException or COMException)
         {
-            if (!_closed)
+            if (actions.IsActive())
             {
                 await Notice($"Could not {action}", error is WebFileInProgressException
                     ? "The item contains an incomplete transfer."
@@ -318,7 +310,8 @@ internal sealed partial class Launcher
         }
         finally
         {
-            _webFileOperationPending = false;
+            actions.OperationPending = false;
+            actions.OperationChanged?.Invoke();
         }
     }
 

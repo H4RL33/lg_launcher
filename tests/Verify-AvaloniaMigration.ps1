@@ -1,5 +1,5 @@
 param(
-    [string]$Launcher = (Join-Path $PSScriptRoot '..\build\LG Launcher.exe'),
+    [string]$Launcher = (Join-Path $PSScriptRoot '..\build\Loosey Launcher.exe'),
     [string]$ExistingLibrary,
     [string]$PortraitSample,
     [switch]$ModsOnly,
@@ -29,6 +29,7 @@ foreach ($appId in @(620, 1623730, 3489700)) {
     Copy-Item -LiteralPath $sample -Destination (Join-Path $portraits "$appId.jpg")
 }
 New-Item -ItemType File -Path (Join-Path $fixture 'New Discovery.exe'), (Join-Path $fixture 'Ignored.exe') | Out-Null
+$lastPlayed = [DateTimeOffset]::UtcNow.AddDays(-7).ToUnixTimeMilliseconds()
 $legacy = @{
     UsageNoticeAccepted = $true
     Preferences = @{ InterfaceFont = 'Segoe UI'; StartMinimised = $true; CloseToTray = $true; CloseWhenGameLaunched = $true; UpdateFeedUrl = 'https://example.net/releases/latest.json' }
@@ -36,7 +37,7 @@ $legacy = @{
     Collections = @(@{ Id = 'retro'; Name = 'Retro' }, @{ Id = 'racing'; Name = 'Driving'; GenreFilters = @('Racing') })
     IgnoredPaths = @((Join-Path $fixture 'Ignored.exe'))
     Games = @(
-        @{ Id = 'manual'; Title = 'Legacy Game'; Path = (Join-Path $fixture 'Legacy.exe'); Arguments = '--windowed'; SteamId = 2380050; PlaySeconds = 4199; LastPlayedUtc = '/Date(1763589600000)/'; CollectionIds = @('retro'); CustomArtworkId = $artworkId; ArtworkPosition = @{ X = 0.71; Y = 0.39; Zoom = 2.4 }; Genres = @('Racing', 'Simulation'); ManualGenres = $true },
+        @{ Id = 'manual'; Title = 'Legacy Game'; Path = (Join-Path $fixture 'Legacy.exe'); Arguments = '--windowed'; SteamId = 2380050; PlaySeconds = 4199; LastPlayedUtc = "/Date($lastPlayed)/"; CollectionIds = @('retro'); CustomArtworkId = $artworkId; ArtworkPosition = @{ X = 0.71; Y = 0.39; Zoom = 2.4 }; Genres = @('Racing', 'Simulation'); ManualGenres = $true },
         @{ Id = 'prezoom'; Title = 'Before Zoom'; Path = (Join-Path $fixture 'Before.exe'); ArtworkPosition = @{ X = 0.67; Y = 0.29 } }
     )
 }

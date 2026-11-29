@@ -150,7 +150,7 @@ internal sealed partial class Launcher
     private IEnumerable<GameCollection> SortedCollections() => _collectionsSort switch
     {
         1 => _library.Collections.OrderByDescending(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase),
-        2 when TrackPlaytime => _library.Collections.OrderByDescending(collection => _library.Games.Where(collection.Includes).Sum(game => game.PlaySeconds))
+        2 when TrackPlaytime => _library.Collections.OrderByDescending(collection => _library.Games.Where(collection.Includes).Sum(game => (decimal)game.PlaySeconds))
             .ThenBy(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase),
         3 => _library.Collections.OrderByDescending(collection => collection.CreatedUtc).ThenBy(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase),
         4 => _library.Collections.OrderByDescending(collection => _library.Games.Count(collection.Includes))
