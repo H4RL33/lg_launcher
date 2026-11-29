@@ -13,6 +13,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
+using SkiaSharp;
 
 namespace LGLauncher;
 
@@ -21,7 +22,7 @@ internal sealed partial class Launcher
     internal async Task VerifyMigration(string preview, bool legacyFixture)
     {
         UpdateLayout();
-        Require(WindowTitle.Text == $"LG Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}" && WindowTitle.Text == Title,
+        Require(WindowTitle.Text == $"Loosey Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}" && WindowTitle.Text == Title,
             "The title bar did not show the running launcher version.");
         if (OperatingSystem.IsWindows())
             Require(WindowsDesktop.HasNativeCaption(this) &&
@@ -61,11 +62,17 @@ internal sealed partial class Launcher
                     .Single(toggle => AutomationProperties.GetName(toggle) == "Hardware rendering").IsChecked == false,
                     "App Behaviour did not restore the saved rendering preference.");
             }
-            if (Program.VerificationMode == "--verify-setup") await VerifySetupUpdates(preview);
+            if (Program.VerificationMode == "--verify-setup")
+            {
+                await VerifySetupUpdates(preview);
+                if (Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1")
+                    await VerifyNotificationHistory(preview);
+            }
             Capture(preview);
             return;
         }
 
+        await VerifyStorage(preview);
         var game = _library.Games.Single(entry => entry.Id == "manual");
         var older = _library.Games.Single(entry => entry.Id == "prezoom");
         var dynamicCollection = _library.Collections.Single(collection => collection.Id == "racing");
@@ -81,7 +88,8 @@ internal sealed partial class Launcher
             _library.Preferences.StartMinimised && _library.Preferences.CloseToTray &&
             _library.Preferences.CloseWhenGameLaunched, "Saved genre or app behaviour options did not load.");
         Require(game.Arguments == "--windowed" && game.SteamId == 2380050 && game.PlaySeconds == 4199 &&
-            game.LastPlayedUtc == DateTimeOffset.FromUnixTimeMilliseconds(1763589600000).UtcDateTime, "Game details did not load.");
+            game.LastPlayedUtc is { } launched && Math.Abs((DateTime.UtcNow.AddDays(-7) - launched).TotalMinutes) < 10,
+            "Game details did not load.");
         Require(older.ArtworkPosition.X == .67 && older.ArtworkPosition.Y == .29 && older.ArtworkPosition.Zoom == 1,
             "Framing saved before zoom support changed.");
         Require(game.ArtworkPosition.X == .71 && game.ArtworkPosition.Y == .39 && game.ArtworkPosition.Zoom == 2.4,
@@ -95,13 +103,13 @@ internal sealed partial class Launcher
         var recentRow = homeViews.OfType<ScrollViewer>().Single(view => view.Name == "RecentlyPlayedRow");
         var collectionRow = homeViews.OfType<ScrollViewer>().Single(view => view.Name == "HomeCollectionsRow");
         var homeLibrary = homeViews.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
-        Require(recentRow.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto &&
+        Require(recentRow.HorizontalScrollBarVisibility == ScrollBarVisibility.Hidden &&
             collectionRow.HorizontalScrollBarVisibility == ScrollBarVisibility.Hidden &&
             collectionRow.GetVisualDescendants().OfType<CollectionCard>().Count() == _library.Collections.Count &&
             homeLibrary.Items.Cast<Game[]>().SelectMany(row => row).SequenceEqual(new[] { older, game }),
             "Home did not show scrollable shelves and a title-sorted full library.");
-        var recentCard = recentRow.GetVisualDescendants().OfType<GameCard>().Single();
-        await WaitFor(() => recentCard.Artwork != null, "The recent game's cached portrait did not load.");
+        var recentCard = recentRow.GetVisualDescendants().OfType<LandscapeGameCard>().Single();
+        await WaitFor(() => recentCard.Artwork != null, "The recent game's custom landscape artwork did not load.");
         ToolTip.SetPlacement(recentCard, PlacementMode.Bottom);
         ToolTip.SetIsOpen(recentCard, true);
         var gameTip = OpenedPopups.Where(popup => popup.PlacementTarget == recentCard)
@@ -114,23 +122,24 @@ internal sealed partial class Launcher
         CaptureControl(gameTip, Path.Combine(Path.GetDirectoryName(preview)!, "game-tooltip.png"));
         ToolTip.SetIsOpen(recentCard, false);
         ToolTip.SetPlacement(recentCard, PlacementMode.Pointer);
-        var tileControls = recentCard.GetVisualDescendants().OfType<Control>().ToArray();
-        var portrait = tileControls.OfType<Grid>().SingleOrDefault(frame => frame.Name == "PortraitFrame");
-        var tileActions = tileControls.OfType<Button>().ToArray();
-        Require(portrait != null && Math.Abs(recentCard.Bounds.Height - portrait.Bounds.Height) < 1 &&
-            tileControls.OfType<Border>().Any(border => border.Name == "PlaytimePill" && !border.IsVisible) &&
-            portrait.Children[0].Classes.Contains("lg-artwork-clip") && portrait.Children[1].Classes.Contains("lg-artwork-outline"),
-            "The recently played tile kept its playtime pill or lost its inset artwork outline.");
-        Require(tileActions.Length == 1 && tileActions[0].Command != null &&
-            Avalonia.Automation.AutomationProperties.GetName(tileActions[0]) == game.Title &&
-            Math.Abs(recentCard.ArtworkHeight / (recentCard.Bounds.Width - 2) - 1.5) < .01,
-            "The recently played tile did not preserve its detail action and portrait proportions.");
-        tileActions[0].RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = ContextRequestedEvent });
-        Require(recentCard.ContextMenu is { IsOpen: true }, "The portrait did not open its game context menu.");
+        var landscape = recentCard.GetVisualDescendants().OfType<Grid>().Single(frame => frame.Name == "LandscapeFrame");
+        var fallbackTitle = recentCard.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle");
+        Require(Math.Abs(recentCard.Bounds.Height / recentCard.Bounds.Width - 9d / 16) < .01 &&
+            landscape.Children[0].Classes.Contains("lg-artwork-clip") && landscape.Children[1].Classes.Contains("lg-artwork-outline") &&
+            recentCard.Artwork is Bitmap artwork && artwork.PixelSize.Width <= RecentlyPlayedArtworkWidth &&
+            artwork.PixelSize.Height <= RecentlyPlayedArtworkHeight && fallbackTitle.IsVisible &&
+            Math.Abs(fallbackTitle.Bounds.Center.Y - ((Visual)fallbackTitle.Parent!).Bounds.Height / 2) <= 1,
+            "Recently played did not show bounded landscape artwork and a centre-left title.");
+        Require(recentCard.Command != null && AutomationProperties.GetName(recentCard) == game.Title &&
+            PageBody.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "RecentlyPlayedRowNext" && !button.IsEffectivelyVisible),
+            "The single recent card lost its accessible action or showed overflow arrows.");
+        Capture(Path.Combine(Path.GetDirectoryName(preview)!, "recently-played-single.png"));
+        recentCard.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = ContextRequestedEvent });
+        Require(recentCard.ContextMenu is { IsOpen: true }, "The landscape card did not open its game context menu.");
         var collectionAction = recentCard.ContextMenu!.Items.OfType<MenuItem>()
             .Single(item => Equals(item.Header, "Add to collection"));
         recentCard.ContextMenu.Close();
-        await WaitFor(() => !recentCard.ContextMenu.IsOpen, "The portrait menu did not close before opening its dialog.");
+        await WaitFor(() => !recentCard.ContextMenu.IsOpen, "The game menu did not close before opening its dialog.");
         collectionAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await WaitFor(() => DialogHost.HasModal, "The game menu did not open its collection picker.");
         UpdateLayout();
@@ -162,7 +171,7 @@ internal sealed partial class Launcher
             Require(_store.Load().Games.Single(item => item.Id == game.Id).CollectionIds.Contains("retro") == shouldBeMember,
                 "The collection picker did not save the new membership.");
         }
-        await VerifyHomeOverflow(preview);
+        await VerifyHomeOverflow(game, preview);
         Require(styledGameTip, $"The game tooltip did not use the launcher theme and selected font. Actual: {tipDescription}.");
         Require(SearchBox.VerticalContentAlignment == VerticalAlignment.Center, "The search field did not center its content.");
         SearchBox.Focus();
@@ -260,8 +269,8 @@ internal sealed partial class Launcher
         Require(FolderStatus.Tone == StatusTone.Active, "The existing watched folder did not start.");
         Require(_discoveries.Single().Path == Path.Combine(Program.DataDirectory, "New Discovery.exe"),
             "The scan lost the saved ignored path.");
-        var desktop = (Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
-        Require(_startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
+        Require(Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop &&
+            _startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
             AutomationProperties.GetName(OpenReviews) == "1 item for review" &&
             Grid.GetColumn(ManageFolder) < Grid.GetColumn(OpenReviews) && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
             "Startup did not complete or the status line is out of order.");
@@ -423,11 +432,12 @@ internal sealed partial class Launcher
         Require(!_chromeArtwork.IsVisible && Equals(LibrarySurface.Background, this.FindResource("LG.Sidebar")),
             "Settings retained the game's frosted artwork.");
         Require(PageBody.Children.OfType<Button>().Select(Avalonia.Automation.AutomationProperties.GetName).SequenceEqual(
-            ["Appearance", "App Behaviour", "Library", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
+            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
             "Settings did not show the expected sections.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "settings.png"));
         await VerifyMods(game, preview);
         await VerifyRss(preview);
+        await VerifyNotificationHistory(preview);
         Navigate(Page.Appearance);
         UpdateLayout();
         Require(_viewMotion.Count == 0 && ContentScroll.Opacity == 1, "Navigation moved with animations disabled.");
@@ -481,18 +491,28 @@ internal sealed partial class Launcher
                 "The Windows startup command did not quote the executable path.");
             var closeToTray = _library.Preferences.CloseToTray;
             var hideWhilePlaying = _library.Preferences.CloseWhenGameLaunched;
-            var testGame = new Game { Title = "Process test", Path = tool, Arguments = "/d /c exit 0" };
+            var testGame = new Game { Title = "Process test", Path = tool, Arguments = "/d /c ping -n 3 127.0.0.1 >nul" };
             var reminders = switches.Single(toggle => AutomationProperties.GetName(toggle) == "Contribution reminders");
             _library.Games.Add(testGame);
             try
             {
                 Require(_store.Load().GameReturns == 0 && !DialogHost.HasModal, "Opening the launcher counted as a return from play.");
+                var editing = ShowGameEditor(testGame, false, (_, _) => Task.FromResult<List<string>?>(null));
+                UpdateLayout();
+                var editor = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+                editor.GetVisualDescendants().OfType<TextBox>().Single(field => AutomationProperties.GetName(field) == "Total playtime hours").Text = "2";
+                editor.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await editing;
+                Require(testGame.PlaySeconds == 7200, "The editor did not save the changed playtime before launch.");
                 _library.Preferences.CloseToTray = false;
                 Launch(testGame);
                 Require(!IsVisible && _tray?.IsVisible == true, "Launching with Close when Game Launched did not hide the window to the tray.");
                 await WaitFor(() => !_playing.Contains(testGame.Id) && IsVisible && _tray?.IsVisible == false,
                     "The launcher did not restore itself from the tray after the process exited.");
-                Require(_store.Load().GameReturns == 1, "The first return from a game was not saved.");
+                var firstReturn = _store.Load();
+                Require(firstReturn.GameReturns == 1 && firstReturn.Games.Single(entry => entry.Id == testGame.Id).PlaySeconds >= 7201,
+                    "A tracked session did not add to the edited total or record the return from play.");
+                testGame.Arguments = "/d /c exit 0";
                 var firstReminder = ContributionReminder();
                 await VerifyContributionReminderLayout(firstReminder, reminders, preview);
                 CloseReminder(firstReminder);
@@ -543,7 +563,7 @@ internal sealed partial class Launcher
         }
 
         ModalDialog ContributionReminder() => DialogHost.Children.OfType<ModalDialog>()
-            .Single(dialog => AutomationProperties.GetName(dialog) == "Thanks for using LG Launcher");
+            .Single(dialog => AutomationProperties.GetName(dialog) == "Thanks for using Loosey Launcher");
 
         static void CloseReminder(ModalDialog dialog) =>
             dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Close"))
@@ -650,28 +670,65 @@ internal sealed partial class Launcher
         CaptureControl(menu, preview);
     }
 
-    private async Task VerifyHomeOverflow(string preview)
+    private async Task VerifyHomeOverflow(Game game, string preview)
     {
-        var originalWidth = Width;
+        var originalSize = (Width, Height);
         var originalSort = _librarySort;
         var originalColumns = _library.Preferences.TileColumns;
+        var originalWindow = _library.Preferences.RecentlyPlayedMonths;
+        var originalDate = game.LastPlayedUtc;
+        var logoId = Guid.NewGuid().ToString("N");
+        var logoPath = _store.CustomArtworkPath(logoId);
+        var brightId = Guid.NewGuid().ToString("N");
+        var brightPath = _store.CustomArtworkPath(brightId);
+        var now = DateTime.UtcNow;
+        var reports = Path.GetDirectoryName(preview)!;
         var extraGames = Enumerable.Range(1, 32).Select(index => new Game
         {
-            Title = $"Sample game {index:00}", LastPlayedUtc = index <= 2 ? DateTime.UnixEpoch.AddDays(index) : null,
+            Title = $"Sample game {index:00}",
+            LastPlayedUtc = index <= 8 ? now.AddDays(-2).AddHours(-index) : index == 9 ? now.AddMonths(-4) : null,
+            CustomArtworkId = index == 2 ? brightId : index <= 8 ? game.CustomArtworkId : null,
+            CustomLogoId = index == 1 ? logoId : null,
             PlaySeconds = index == 32 ? 60 : index == 31 ? 59 : 0
         }).ToArray();
         var extraCollections = Enumerable.Range(1, 5).Select(index => new GameCollection { Name = $"Sample collection {index}" }).ToArray();
-        _library.Games.AddRange(extraGames);
-        _library.Collections.AddRange(extraCollections);
         try
         {
+            game.LastPlayedUtc = now.AddMonths(-6);
+            Render();
+            UpdateLayout();
+            Require(PageBody.Children.OfType<TextBlock>().Any(label => label.Text == "No games played in this period.") &&
+                !PageBody.Children.OfType<ScrollViewer>().Any(view => view.Name == "RecentlyPlayedRow"),
+                "An out-of-window game kept the recent shelf populated.");
+            Capture(Path.Combine(reports, "recently-played-empty.png"));
+            game.LastPlayedUtc = originalDate;
+            _library.Games.AddRange(extraGames);
+            _library.Collections.AddRange(extraCollections);
+            using (var bitmap = new SKBitmap(440, 110))
+            using (var canvas = new SKCanvas(bitmap))
+            using (var font = new SKFont(SKTypeface.Default, 56))
+            using (var paint = new SKPaint { Color = SKColors.White, IsAntialias = true })
+            {
+                canvas.Clear(SKColors.Transparent);
+                canvas.DrawText("Sample game 01", 0, 72, SKTextAlign.Left, font, paint);
+                using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+                using var logo = File.Create(logoPath!);
+                png.SaveTo(logo);
+            }
+            using (var bright = new SKBitmap(640, 360))
+            {
+                bright.Erase(SKColors.White);
+                using var png = bright.Encode(SKEncodedImageFormat.Png, 100);
+                using var backdrop = File.Create(brightPath!);
+                png.SaveTo(backdrop);
+            }
+
             Width = MinWidth;
             _library.Preferences.TileColumns = 2;
             Render();
             var overflowShelves = PageBody.Children.OfType<ScrollViewer>().ToArray();
             await WaitFor(() => overflowShelves.All(view => view.Extent.Width > view.Viewport.Width),
-                "The two-column recent shelf or the collection shelf did not overflow.");
-            var reports = Path.GetDirectoryName(preview)!;
+                "The recent shelf or the collection shelf did not overflow.");
             await VerifySmoothHomeScrolling(overflowShelves, preview);
 
             _library.Preferences.TileColumns = originalColumns;
@@ -681,24 +738,49 @@ internal sealed partial class Launcher
             await WaitFor(() => library.Items.Cast<Game[]>().SelectMany(row => row).Count() == _library.Games.Count &&
                 library.GetVisualDescendants().OfType<GameCard>().Any(card => card.Bounds.Width > 0),
                 "The narrow Home layout clipped rows or omitted library games.");
-            var recentShelf = shelves[0];
-            var recentCard = recentShelf.GetVisualDescendants().OfType<GameCard>().First();
-            await WaitFor(() => TilesFitViewport(library, recentShelf, recentCard),
-                "Home did not fit its game tiles to the narrow viewport.");
-            Capture(Path.Combine(reports, "home-sections.png"));
-            foreach (var width in new[] { 1230, 1600 })
+            var recentShelf = shelves.Single(shelf => shelf.Name == "RecentlyPlayedRow");
+            var recentCards = ((Panel)recentShelf.Content!).Children.OfType<LandscapeGameCard>().ToArray();
+            Require(recentCards.Select(card => card.Title).SequenceEqual(extraGames.Take(8).Append(game).Select(entry => entry.Title)),
+                "Recently played was capped, out of order, or included a game outside the window.");
+            await WaitFor(() => recentCards[0].Logo is Bitmap && recentCards[0].Artwork is Bitmap, "Recent card media did not load.");
+            var artworkView = recentCards[0].GetVisualDescendants().OfType<Image>()
+                .Single(image => image.Source == recentCards[0].Artwork);
+            Require(artworkView.GetVisualParent() is Panel artworkLayers &&
+                !artworkLayers.Children.OfType<Border>().Any(border => border.Background is LinearGradientBrush),
+                "The Recently played artwork still had a horizontal gradient over it.");
+            var logoView = recentCards[0].GetVisualDescendants().OfType<Image>().Single(image => image.Name == "LandscapeLogo");
+            Point? LogoCenter() => logoView.TranslatePoint(new Point(logoView.Bounds.Width / 2, logoView.Bounds.Height / 2), recentCards[0]);
+            Require(recentCards[0].Logo is Bitmap logoBitmap && logoBitmap.PixelSize.Width <= RecentlyPlayedLogoWidth &&
+                logoBitmap.PixelSize.Height <= RecentlyPlayedLogoHeight && LogoCenter() is { } center &&
+                center.X < recentCards[0].Bounds.Width / 2 && Math.Abs(center.Y - recentCards[0].Bounds.Height / 2) <= 1 &&
+                !recentCards[0].GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle").IsEffectivelyVisible,
+                $"The bounded game logo did not sit at the centre-left or hide the title. Logo centre {LogoCenter()}, card {recentCards[0].Bounds.Size}.");
+            recentCards[0].LogoVerticalPosition = 25;
+            UpdateLayout();
+            Require(LogoCenter() is { } raised && raised.Y - logoView.Bounds.Height / 2 >= 0 &&
+                raised.Y < recentCards[0].Bounds.Height / 2 - 4,
+                "Adjusting a Recently played logo did not raise it within the artwork.");
+            await WaitFor(() => recentCards[1].Artwork is Bitmap, "The bright Recently played fixture artwork did not load.");
+            var fallback = recentCards[1].GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "LandscapeTitle");
+            Require(fallback.GetVisualParent() is Border { Background: ISolidColorBrush brush } &&
+                brush.Color is { A: >= 185, R: <= 32, G: <= 32, B: <= 48 } && fallback.IsEffectivelyVisible,
+                "The fallback title had no local contrast on bright Recently played artwork.");
+            foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
-                Width = width;
+                (Width, Height) = size;
                 await Task.Delay(85);
                 UpdateLayout();
-                await WaitFor(() => TilesFitViewport(library, recentShelf, recentCard),
-                    $"Home did not fit its game tiles to the viewport at the requested {width}px window width.");
-                Capture(Path.Combine(reports, $"home-sections-{width}.png"));
+                await WaitFor(() => TilesFitViewport(library),
+                    $"Home did not fit its library tiles to the viewport at {size.Item1}px.");
+                Require(recentCards.All(card => Math.Abs(card.Bounds.Width - RecentlyPlayedCardWidth) <= 1) &&
+                    recentShelf.Viewport.Width > recentCards[0].Bounds.Width &&
+                    recentShelf.Extent.Width > recentShelf.Viewport.Width &&
+                    PageBody.GetVisualDescendants().OfType<Button>()
+                        .Any(button => button.Name == "RecentlyPlayedRowNext" && button is { IsEffectivelyVisible: true, IsEnabled: true }),
+                    "Recently played cards changed with the portrait layout or lost navigation.");
+                Capture(Path.Combine(reports, size.Item1 == 730 ? "home-sections.png" : $"home-sections-{size.Item1}.png"));
             }
-            Width = originalWidth;
-            Require(!PageBody.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "RecentlyPlayedRowNext").IsEffectivelyVisible,
-                "The recent shelf showed arrows when all cards fit.");
+            Width = originalSize.Width;
             ContentScroll.Offset = new Vector(0, ContentScroll.Extent.Height);
             await WaitFor(() => library.GetVisualDescendants().OfType<GameCard>().Any(card => card.Title == extraGames[^1].Title),
                 "The last games could not be reached by scrolling down the Library.");
@@ -758,15 +840,26 @@ internal sealed partial class Launcher
             Require(Math.Abs(ContentScroll.Offset.Y - sidebarScroll) < 1,
                 $"Sorting from the sidebar moved Home from {sidebarScroll} to {ContentScroll.Offset.Y}.");
             Capture(Path.Combine(reports, "home-library-sorted-scroll.png"));
+
+            _library.Preferences.RecentlyPlayedMonths = 12;
+            Render();
+            var expandedShelf = PageBody.Children.OfType<ScrollViewer>().Single(shelf => shelf.Name == "RecentlyPlayedRow");
+            var expanded = ((Panel)expandedShelf.Content!).Children.OfType<LandscapeGameCard>().ToArray();
+            Require(expanded.Length == recentCards.Length + 1 && expanded[^1].Title == extraGames[8].Title,
+                "Home did not include the older game in the expanded Recently played window.");
         }
         finally
         {
-            Width = originalWidth;
+            (Width, Height) = originalSize;
             _librarySort = originalSort;
             _library.Preferences.TileColumns = originalColumns;
+            _library.Preferences.RecentlyPlayedMonths = originalWindow;
+            game.LastPlayedUtc = originalDate;
             _library.Games.RemoveAll(extraGames.Contains);
             _library.Collections.RemoveAll(extraCollections.Contains);
             Render();
+            File.Delete(logoPath!);
+            File.Delete(brightPath!);
             PreferencesChanged?.Invoke();
             ContentScroll.Offset = default;
         }
@@ -774,13 +867,10 @@ internal sealed partial class Launcher
         Button HomeSortPicker() => PageBody.GetVisualDescendants().OfType<Button>()
             .Single(button => AutomationProperties.GetName(button) == "Sort library");
 
-        bool TilesFitViewport(ItemsControl library, ScrollViewer recentShelf, GameCard recentCard)
+        bool TilesFitViewport(ItemsControl library)
         {
-            if (library.Bounds.Width <= 0 || recentShelf.Bounds.Width <= 0 || library.Items[0] is not Game[] firstRow) return false;
-            var recentColumns = ExpectedColumns(recentShelf.Bounds.Width);
-            var tileWidth = (recentShelf.Bounds.Width - (recentColumns - 1) * GameTileColumnSpacing) / recentColumns;
-            return firstRow.Length == ExpectedColumns(library.Bounds.Width) &&
-                Math.Abs(recentCard.Bounds.Width - tileWidth) <= 1;
+            if (library.Bounds.Width <= 0 || library.Items[0] is not Game[] firstRow) return false;
+            return firstRow.Length == ExpectedColumns(library.Bounds.Width);
 
             int ExpectedColumns(double availableWidth) => Enumerable.Range(1, GameTileColumns).Last(columns =>
                 columns == 1 || columns * GameTileMinimumWidth + (columns - 1) * GameTileColumnSpacing <= availableWidth);
@@ -806,6 +896,20 @@ internal sealed partial class Launcher
                 await WaitFor(() => previous!.IsEnabled, "The previous arrow did not enable after scrolling.");
                 previous!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitFor(() => shelf.Offset.X == 0 && !previous.IsEnabled, "The shelf did not scroll back to the start.");
+
+                if (shelf.Name != "RecentlyPlayedRow") continue;
+                var recentCards = ((Panel)shelf.Content!).Children.OfType<LandscapeGameCard>().ToArray();
+                await WaitFor(() => recentCards[0].Artwork != null, "The first Recently played card had no artwork before scrolling.");
+                for (var index = 0; index < recentCards.Length && next.IsEnabled; index++)
+                {
+                    var offset = shelf.Offset.X;
+                    next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await WaitFor(() => shelf.Offset.X > offset, "The Recently played arrow did not advance the shelf.");
+                }
+                await WaitFor(() => !next.IsEnabled && Math.Abs(shelf.Offset.X - maximum) <= 1 && recentCards[0].Artwork == null,
+                    "The last recently played game could not be reached, or off-screen artwork was retained.");
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, "recently-played-end.png"));
+                shelf.Offset = default;
             }
 
             ContentScroll.Offset = default;
@@ -818,7 +922,7 @@ internal sealed partial class Launcher
                 if (args.Property == ScrollViewer.OffsetProperty) offsets.Add(ContentScroll.Offset.Y);
             }
             ContentScroll.PropertyChanged += ObserveOffset;
-            var source = shelves[0].GetVisualDescendants().OfType<GameCard>().First();
+            var source = shelves[0].GetVisualDescendants().OfType<LandscapeGameCard>().First();
             using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
             void Wheel(Control element, Vector? delta = null) => element.RaiseEvent(new PointerWheelEventArgs(
                 element, pointer, this, default, 0, new PointerPointProperties(), KeyModifiers.None, delta ?? new Vector(0, -1)));
@@ -1382,7 +1486,7 @@ internal sealed partial class Launcher
         {
             UpdateLayout();
             var prompt = DialogHost.GetVisualDescendants().OfType<ModalDialog>()
-                .Single(dialog => AutomationProperties.GetName(dialog) == "Restart LG Launcher?");
+                .Single(dialog => AutomationProperties.GetName(dialog) == "Restart Loosey Launcher?");
             Require(RestartButton(prompt, "Restart now").IsEnabled, "The restart action was missing.");
             return prompt;
         }

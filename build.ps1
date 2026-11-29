@@ -42,13 +42,13 @@ if ($PreviewRevision) {
     -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -o $stage @restore @previewProperties
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$candidate = Join-Path $stage 'LG Launcher.exe'
+$candidate = Join-Path $stage 'Loosey Launcher.exe'
 if ($Smoke) {
     & (Join-Path $PSScriptRoot 'tests\Verify-AvaloniaMigration.ps1') -Launcher $candidate
     & (Join-Path $PSScriptRoot 'tests\Verify-AvaloniaUpdate.ps1') -Launcher $candidate
 }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-$exe = Join-Path $output 'LG Launcher.exe'
+$exe = Join-Path $output 'Loosey Launcher.exe'
 if (Test-Path -LiteralPath $exe) {
     [IO.File]::Replace($candidate, $exe, (Join-Path $stage 'previous.exe'))
 } else {

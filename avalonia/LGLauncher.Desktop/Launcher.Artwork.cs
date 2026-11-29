@@ -417,7 +417,7 @@ internal sealed partial class Launcher
     {
         var game = _game;
         if (game == null || _editingArtwork || _replacingArtwork) return;
-        var source = await PickFile(this, "Choose artwork for " + game.Title, Images, null);
+        var source = await PickLocalPath("Choose artwork for " + game.Title, null, Images);
         if (source != null) await ReplaceArtwork(game, source);
     }
 
@@ -717,7 +717,7 @@ internal sealed partial class Launcher
         return limitByWidth ? Bitmap.DecodeToWidth(stream, maximumWidth) : Bitmap.DecodeToHeight(stream, heightLimit);
     }
 
-    private static SKImageInfo ReadArtworkDimensions(SKCodec? codec)
+    internal static SKImageInfo ReadArtworkDimensions(SKCodec? codec)
     {
         if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
             throw new InvalidDataException("The artwork could not be decoded.");
@@ -767,7 +767,11 @@ internal sealed partial class Launcher
 
     private LibraryEntry GetEntry(Game game)
     {
-        if (!_entries.TryGetValue(game, out var entry)) _entries[game] = entry = new LibraryEntry(game, LoadIcon);
+        if (!_entries.TryGetValue(game, out var entry))
+        {
+            _entries[game] = entry = new LibraryEntry(game, LoadIcon);
+            if (game.SetupTransferId != null) entry.SetTransferStatus(LinkedTransferStatus(game));
+        }
         return entry;
     }
 
@@ -840,6 +844,14 @@ internal sealed partial class Launcher
         internal bool LoadedOnline { get; set; }
         internal bool Requested { get; private set; }
         public string Title => Game.Title;
+        public bool HasTransfer => Game.SetupTransferId != null;
+        public string? TransferStatus { get; private set; }
+        internal void SetTransferStatus(string status)
+        {
+            if (TransferStatus == status) return;
+            TransferStatus = status;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TransferStatus)));
+        }
         public IImage? SidebarIcon
         {
             get

@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -32,8 +33,16 @@ internal sealed partial class Launcher
         var portrait = FieldFor("Portrait artwork", imagesDefault, initial.Portrait, Images, "600 × 900 px recommended (2:3)");
         var logo = FieldFor("Game logo", game.SteamId > 0 ? "Automatic Steam logo" : "Use the game title", initial.Logo, Images,
             "Wide transparent PNG recommended (e.g. 720 × 192 px)");
+        const string positionLabel = "Recently played logo position";
+        var logoPosition = new NumericUpDown
+        {
+            Value = game.EffectiveRecentLogoPosition, Minimum = 0, Maximum = 100, Increment = 1, FormatString = "0",
+            Width = 118, HorizontalAlignment = HorizontalAlignment.Right, Classes = { "lg-number" }
+        };
+        AutomationProperties.SetName(logoPosition, positionLabel);
+        var alignment = PreferenceRow(positionLabel, logoPosition, "0 at the top, 50 in the centre, 100 at the bottom.");
         var music = FieldFor("Theme music", game.SteamId > 0 ? "Use an installed Steam soundtrack when matched" : "No theme music", initial.Music, AudioFiles);
-        var fields = new StackPanel { Spacing = 13, Children = { backdrop, portrait, logo, music } };
+        var fields = new StackPanel { Spacing = 13, Children = { backdrop, portrait, logo, alignment, music } };
         dialog.Body.Children.Add(fields);
         var message = Label("", muted: true);
         message.IsVisible = false;
@@ -43,8 +52,15 @@ internal sealed partial class Launcher
         submit = DialogActions(dialog, "Save changes", async () =>
         {
             if (submit == null || !submit.IsEnabled) return;
+            if (logoPosition.Value is not { } position || position is < 0 or > 100 || Decimal.Truncate(position) != position)
+            {
+                message.IsVisible = true;
+                message.Text = "Enter a whole logo position from 0 to 100.";
+                return;
+            }
+            int? savedPosition = position == Game.CenteredLogoPosition ? null : (int)position;
             var choices = new MediaChoices(Choice(backdrop), Choice(portrait), Choice(logo), Choice(music));
-            if (!choices.HasChanges)
+            if (!choices.HasChanges && savedPosition == game.RecentLogoPosition)
             {
                 dialog.Close(true);
                 return;
@@ -52,10 +68,10 @@ internal sealed partial class Launcher
 
             submit.IsEnabled = fields.IsEnabled = false;
             message.IsVisible = true;
-            message.Text = "Importing files…";
+            message.Text = choices.HasChanges ? "Importing files…" : "Saving logo position…";
             try
             {
-                if (await SaveGameMedia(game, choices, token))
+                if (await SaveGameMedia(game, choices, savedPosition, token))
                 {
                     dialog.Close(true);
                     Render();
@@ -80,7 +96,7 @@ internal sealed partial class Launcher
             {
                 try
                 {
-                    var path = await PickFile(this, "Choose " + label.ToLowerInvariant(), format, null);
+                    var path = await PickLocalPath("Choose " + label.ToLowerInvariant(), null, format);
                     return token.IsCancellationRequested ? null : path;
                 }
                 catch (Exception error) when (IsArtworkError(error))
@@ -93,12 +109,13 @@ internal sealed partial class Launcher
         static MediaChoice Choice(MediaFileField field) => new(field.SelectedPath, field.ResetRequested);
     }
 
-    private async Task<bool> SaveGameMedia(Game game, MediaChoices choices, CancellationToken token)
+    private async Task<bool> SaveGameMedia(Game game, MediaChoices choices, int? logoPosition, CancellationToken token)
     {
         if (_replacingArtwork) return false;
         _replacingArtwork = true;
         var original = GameMedia.From(game);
         var originalPosition = game.ArtworkPosition;
+        var originalLogoPosition = game.RecentLogoPosition;
         var stagedFiles = new List<string>();
         var committed = false;
         try
@@ -110,6 +127,7 @@ internal sealed partial class Launcher
                 Import(choices.Music, original.Music, "Theme music", null)), token);
             if (token.IsCancellationRequested || _closed || !_library.Games.Contains(game)) return false;
             updated.Apply(game);
+            game.RecentLogoPosition = logoPosition;
             if (updated.Backdrop.Id != original.Backdrop.Id) game.ArtworkPosition = null;
             var previouslyUnsaved = _saveFailed;
             committed = Save();
@@ -117,6 +135,7 @@ internal sealed partial class Launcher
             {
                 original.Apply(game);
                 game.ArtworkPosition = originalPosition;
+                game.RecentLogoPosition = originalLogoPosition;
                 _saveFailed = previouslyUnsaved;
             }
             return committed;

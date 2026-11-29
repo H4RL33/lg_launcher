@@ -21,16 +21,31 @@ internal static class CoreTests
     private sealed class SteamImageResponse : HttpMessageHandler
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
+        public List<Uri> Requests { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            Requests.Add(request.RequestUri);
             if (request.RequestUri.Host == "api.steampowered.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
 
             var content = new ByteArrayContent(Image);
             content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
+
+    private sealed class SteamSearchResponse : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var hasMatch = request.RequestUri.Query.EndsWith("&term=Elden", StringComparison.Ordinal);
+            var json = hasMatch
+                ? """{"items":[{"id":100,"name":"Elden Gunfire"},{"id":1245620,"name":"ELDEN RING"}]}"""
+                : """{"items":[]}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
         }
     }
 
@@ -52,6 +67,8 @@ internal static class CoreTests
             return bytes.SequenceEqual(replacement);
         }, client);
 
+        var published = new List<string>();
+        steam.ArtworkPublished += published.Add;
         var rejected = steam.GetPortrait(620, CancellationToken.None, refresh: true).GetAwaiter().GetResult();
         Check(rejected == null && File.ReadAllBytes(portrait).SequenceEqual(original),
             "An undecodable Steam image does not replace an existing portrait");
@@ -71,9 +88,67 @@ internal static class CoreTests
 
         cancelValidation = false;
         var refreshed = steam.GetPortrait(620, CancellationToken.None, refresh: true).GetAwaiter().GetResult();
-        Check(refreshed == portrait && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
+        Check(refreshed == portrait && published.SequenceEqual(new[] { portrait }) && File.ReadAllBytes(portrait).SequenceEqual(replacement) &&
             !Directory.EnumerateFiles(artwork, "*.tmp", SearchOption.AllDirectories).Any(),
             "A readable Steam image replaces the existing portrait and removes staged files");
+
+        response.Requests.Clear();
+        var shelf = steam.GetShelfBackdrop(620, CancellationToken.None).GetAwaiter().GetResult();
+        Check(shelf == steam.CachedShelfBackdrop(620) && File.Exists(shelf) &&
+            response.Requests.Single().AbsolutePath.EndsWith("/library_hero.jpg", StringComparison.Ordinal) &&
+            !Directory.Exists(Path.Combine(artwork, "backdrops")),
+            "The shelf requests standard landscape artwork into a separate cache");
+    }
+
+    private static void VerifyGamePlaytime()
+    {
+        Check(Game.TryParsePlaytime(" 1 ", "30", out var seconds) && seconds == 5400 &&
+            Game.TryParsePlaytime("0", "0", out var zero) && zero == 0, "Playtime combines whole hours and minutes");
+        Check(!Game.TryParsePlaytime("-1", "30", out _) && !Game.TryParsePlaytime("1", "60", out _) &&
+            !Game.TryParsePlaytime("1.5", "0", out _) && !Game.TryParsePlaytime("", "1", out _) &&
+            !Game.TryParsePlaytime("2562047788015215", "31", out _), "Invalid and overflowing playtime inputs are rejected");
+        Check(Game.TryParsePlaytime("2562047788015215", "30", out var upper) && upper == Int64.MaxValue / 60 * 60,
+            "The largest whole-minute playtime is supported");
+        var launched = new DateTime(2026, 2, 28, 12, 0, 0, DateTimeKind.Utc);
+        var game = new Game { PlaySeconds = seconds, LastPlayedUtc = launched };
+        game.RecordPlaytime(17);
+        Check(game.PlaySeconds == 5417 && game.LastPlayedUtc == launched, "A tracked session adds to the corrected total");
+        game.PlaySeconds = upper;
+        game.RecordPlaytime(60);
+        Check(game.PlaySeconds == Int64.MaxValue, "A long-running total does not overflow");
+    }
+
+    private static void VerifyRecentlyPlayed(string root)
+    {
+        var store = new LibraryStore(Path.Combine(root, "recent-games"));
+        var now = new DateTime(2026, 5, 31, 12, 0, 0, DateTimeKind.Utc);
+        var cutoff = new DateTime(2026, 2, 28, 12, 0, 0, DateTimeKind.Utc);
+        var library = new Library
+        {
+            Games =
+            [
+                new Game { Title = "Boundary", LastPlayedUtc = cutoff },
+                new Game { Title = "Earlier", LastPlayedUtc = cutoff.AddTicks(-1) },
+                new Game { Title = "B", LastPlayedUtc = now.AddDays(-5) },
+                new Game { Title = "Unplayed" },
+                new Game { Title = "Newest", LastPlayedUtc = now },
+                new Game { Title = "A", LastPlayedUtc = now.AddDays(-5) }
+            ]
+        };
+        store.Save(library);
+        library = store.Load();
+        Check(library.Preferences.RecentlyPlayedMonths == null && library.Preferences.RecentlyPlayedWindow == 3 &&
+            library.RecentlyPlayed(now).Select(game => game.Title).SequenceEqual(["Newest", "A", "B", "Boundary"]),
+            "Legacy profiles use a three-calendar-month window without a count cap");
+        library.Preferences.RecentlyPlayedMonths = 12;
+        store.Save(library);
+        library = store.Load();
+        Check(library.Preferences.RecentlyPlayedWindow == 12 && library.RecentlyPlayed(now).Count() == 5,
+            "The saved Recently played window expands the results");
+        library.Preferences.RecentlyPlayedMonths = 1;
+        Check(library.RecentlyPlayed(now).Count() == 3, "A one-month window removes older matches");
+        library.Preferences.RecentlyPlayedMonths = 0;
+        Check(library.Preferences.RecentlyPlayedWindow == 3, "Invalid saved Recently played windows use the default");
     }
 
     public static void Main(string[] args)
@@ -91,6 +166,9 @@ internal static class CoreTests
         Directory.CreateDirectory(root);
         try
         {
+            VerifyNotifications(root);
+            VerifyGamePlaytime();
+            VerifyRecentlyPlayed(root);
             var folder = Directory.CreateDirectory(Path.Combine(root, "Star Voyage"));
             var nested = Directory.CreateDirectory(Path.Combine(folder.FullName, "Binaries", "Win64"));
             var executable = Path.Combine(nested.FullName, "Voyage-Win64-Shipping.exe");
@@ -107,6 +185,11 @@ internal static class CoreTests
             Check(SteamCatalog.ExactMatch("Star Voyage", new[] { matches[1], new SteamMatch(31, "Star Voyage", null) }) == null, "Ambiguous exact titles require manual confirmation");
             var json = "{\"items\":[{\"id\":620,\"name\":\"Portal 2\",\"type\":\"app\",\"tiny_image\":\"https://shared.fastly.steamstatic.com/portal.jpg\"},{\"id\":1,\"name\":\"Bundle\",\"type\":\"bundle\"}]}";
             Check(SteamCatalog.ParseSearch(json).Single().Id == 620, "Store search reads app IDs and skips bundles");
+            using var searchClient = new HttpClient(new SteamSearchResponse());
+            var steamSearch = new SteamCatalog(root, _ => false, searchClient);
+            var similarTitles = steamSearch.Search("Elden Rign", CancellationToken.None).GetAwaiter().GetResult();
+            Check(similarTitles.FirstOrDefault()?.Id == 1245620 && SteamCatalog.ExactMatch("Elden Rign", similarTitles) == null,
+                "A mistyped manual Steam search suggests the closest app and does not auto-match it");
             const string steamIcon = "https://shared.fastly.steamstatic.com/community_assets/images/apps/2380050/7631e6879c528a753c764fb9af22ba7326736655.jpg";
             var iconPage = "<div class='apphub_AppIcon'><img src='" + steamIcon + "'></div>";
             Check(SteamCatalog.FindCommunityIcon(2380050, iconPage) == steamIcon, "Steam Community exposes the square icon for its app");
@@ -153,6 +236,18 @@ internal static class CoreTests
             Check(SteamCatalog.ScreenshotUrls(2380050, screenshots).Single() == cdn + "ss_example.jpg",
                 "The screenshot fallback uses full-size game artwork from Steam");
             VerifySteamArtworkRefresh(root);
+            var profileRoot = Directory.CreateDirectory(Path.Combine(root, "storage")).FullName;
+            var imported = Directory.CreateDirectory(Path.Combine(profileRoot, "artwork", "custom")).FullName;
+            File.WriteAllBytes(Path.Combine(imported, "sample.img"), new byte[41]);
+            Directory.CreateDirectory(Path.Combine(profileRoot, "music"));
+            File.WriteAllBytes(Path.Combine(profileRoot, "music", "sample.wav"), new byte[9]);
+            File.WriteAllBytes(Path.Combine(profileRoot, "library.json"), new byte[20]);
+            var actualVolume = ProfileStorage.Measure(profileRoot);
+            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
+                "Storage reads the volume containing the fixture profile");
+            var usage = ProfileStorage.Measure(profileRoot, 1000, 300);
+            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Other == 630 && usage.Free == 300,
+                "Volume categories count nested game media once and include other used and free space");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
@@ -333,5 +428,38 @@ internal static class CoreTests
             }
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void VerifyNotifications(string root)
+    {
+        var path = Path.Combine(root, "notification-fixture.json");
+        var history = new LauncherNotifications(path);
+        var item = new LauncherNotification(LauncherNotificationKind.Transfer, "transfer-1", "Download complete", "Test archive");
+        Check(history.Add([item, item]).Count == 1 && history.Items.Count == 1, "Notification history deduplicates an event");
+        history = new LauncherNotifications(path);
+        Check(history.Add([item]).Count == 0 && history.Items.Count == 1 && !history.Items[0].Read,
+            "Notification deduplication and unread state persist across restart");
+        history.MarkRead("transfer-1");
+        Check(new LauncherNotifications(path).Items.Single().Read, "Reading a notification persists its read state");
+        var feed = Guid.NewGuid();
+        history.Add([], feed, ["baseline"]);
+        Check(new LauncherNotifications(path).ObservedRss(feed)?.SequenceEqual(["baseline"]) == true,
+            "The RSS notification cursor persists independently of the cached feed");
+        var titles = LauncherNotifications.MatchGameTitles(
+            "We can control the ship. STAR—VOYAGE and Portal 2 were updated. Portal 20 and HADES also shipped.",
+            ["Control", "Star Voyage", "Portal 2", "Portal 20", "Portal 3", "Hades"]);
+        Check(titles.SequenceEqual(["Star Voyage", "Portal 2", "Portal 20", "Hades"]),
+            "RSS title matching handles punctuation, case, word boundaries, and multiple games");
+        Check(LauncherNotifications.MatchGameTitles("Portal 2 and \uD83D", ["Portal 2"]).SequenceEqual(["Portal 2"]),
+            "An incomplete surrogate in cached body text does not prevent game matching");
+
+        var largeFeed = Guid.NewGuid();
+        var articles = Enumerable.Range(0, 120_000).Select(index => "Rss:" + index.ToString("X64")).ToArray();
+        history = new LauncherNotifications(path);
+        history.Add([], largeFeed, articles);
+        history = new LauncherNotifications(path);
+        Check(history.Items.Single().Read && history.ObservedRss(feed)?.Single() == "baseline" &&
+            history.ObservedRss(largeFeed)?.FirstOrDefault() == articles[0],
+            "An oversized RSS baseline preserves history, read state and other feed cursors across restart");
     }
 }

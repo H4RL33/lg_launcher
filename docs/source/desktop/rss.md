@@ -10,6 +10,10 @@ The refresh interval saves automatically when stepped or committed, accepts whol
 
 The Home shelf header links to RSS feed settings and refreshes all enabled feeds through the shared scheduler. Its empty state distinguishes a library with no subscriptions from one with no articles. Refresh is disabled during a check and when all feeds are disabled or absent. Feed settings use compact switches beside the subscription actions.
 
+Local imports use the internal picker filtered to RSS, Atom, XML, RDF, and OPML files.
+
+Article cards on Home and rows in the RSS list show a **Mentions** line when a library game is found in the body supplied by the feed. The same matching applies to cached articles. After a refresh, the launcher compares article identities with those previously observed by the notification history. New notifications use the same body-text matching and wording as the cards. [Notifications](notifications.md)
+
 - **Depends on** the profile's `RssSubscription` and refresh preferences, `RssReader`, `RssMarkup` block types, `RssArticleImage`, the launcher background work gates, the Downloads queue and folder picker, and the common field, menu, and Home shelf helpers.
 - **Used by** the main window renderer and startup or game session handlers, `Launcher.Home.cs`, navigation history, and `Launcher.Rss.Verification.cs`.
 
@@ -17,7 +21,9 @@ The Home shelf header links to RSS feed settings and refreshes all enabled feeds
 
 ## `avalonia/LGLauncher.Desktop/RssReader.cs`
 
-Imports local feeds or OPML outlines, reads RSS and Atom from files or HTTP, and exposes feed, snapshot, and article records. It bounds feed size, prohibits DTDs, resolves HTTP(S) article links and images, and caches snapshots by subscription ID. It validates magnet and .torrent destinations and resolves relative enclosures against the feed base. After deduplication, each article keeps up to 16 enclosure destinations, and the reader applies the same action limit to older snapshots. Old snapshots remain readable offline. The first successful refresh of a snapshot from before transfer links were supported rebuilds its article markup. Conditional requests then reuse the updated content. Both reads and writes limit the offline snapshot to 24 MiB. If a new snapshot exceeds that limit, the current articles remain available in the session and the previous offline copy stays on disk.
+Imports local feeds or OPML outlines, reads RSS and Atom from files or HTTP, and exposes feed, snapshot, and article records. It bounds feed size, prohibits DTDs, resolves HTTP(S) article links and images, and caches snapshots by subscription ID. It validates magnet and .torrent destinations and resolves relative enclosures against the feed base. After deduplication, each article keeps up to 16 enclosure destinations, and the reader applies the same action limit to older snapshots.
+
+Snapshots store optional RSS GUIDs and Atom IDs up to 4,096 characters for notification deduplication. The IDs identify entries and their links provide the navigation destination. Older snapshots remain readable offline. The first successful refresh of an older snapshot rebuilds its article markup and captures publisher IDs. Conditional requests then reuse the updated content. Both reads and writes limit the offline snapshot to 24 MiB. If a new snapshot exceeds that limit, the current articles remain available in the session and the previous offline copy stays on disk.
 
 - **Depends on** the profile's `RssSubscription`, .NET HTTP, XML, and JSON APIs, the profile cache directory, `RssMarkup` for article body conversion, and the address validators in `WebTransfers`.
 - **Used by** the RSS settings and refresh controllers, the article view's web address checks, `RssMarkup` and `RssArticleImage` for URL validation, and RSS smoke fixtures.
@@ -26,7 +32,7 @@ Imports local feeds or OPML outlines, reads RSS and Atom from files or HTTP, and
 
 ## `avalonia/LGLauncher.Desktop/RssMarkup.cs`
 
-Converts feed body markup into bounded native paragraphs, styled runs, headings, lists, quotes, code, and image records. It skips non-content sections, resolves eligible image URLs, and produces plain text for fallback display and cached snapshots. It preserves validated transfer destinations on HTML and XHTML anchor text and linked images. The reader renders these as focusable links while keeping the surrounding article text selectable. `ReadMarkdown` converts GitHub release bodies with Markdig and passes the result through the same bounded block parser. About displays the text blocks and links to the release page for supplementary content.
+Converts feed body markup into bounded native paragraphs, styled runs, headings, lists, quotes, code, and image records. It skips non-content sections, resolves eligible image URLs, and produces plain text for fallback display and cached snapshots. The text limit keeps supplementary Unicode characters intact. The parser preserves validated transfer destinations on HTML and XHTML anchor text and linked images. The reader renders these as focusable links while keeping the surrounding article text selectable. `ReadMarkdown` converts GitHub release bodies with Markdig and passes the result through the same bounded block parser. About displays the text blocks and links to the release page for supplementary content.
 
 - **Depends on** XML nodes, .NET text processing and HTML entity decoding, Markdig for Markdown conversion, and `RssReader.ResolveWebAddress` for relative image addresses and `RssReader.ResolveTransferAddress` for transfer links.
 - **Used by** `RssReader` when parsing entries, `Launcher.Rss.cs` when creating article controls, `Launcher.ReleaseNotes.cs` for release notes, and verification of markup handling and size limits.

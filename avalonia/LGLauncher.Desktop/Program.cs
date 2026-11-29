@@ -18,6 +18,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--verify-torrent-pause", var torrent, var output])
+            return TorrentPauseVerification.RunAsync(torrent, output).GetAwaiter().GetResult();
         if (args is ["--verify-mods", var fixtureDirectory])
             return ModVerification.Run(fixtureDirectory);
         if (args is ["--verify-mods", var assetsFixture, var archives])
@@ -36,7 +38,8 @@ internal static class Program
             IsUpdateRestart = true;
             if (UpdateInstallVerification.IsRunning) return UpdateInstallVerification.Complete(restart, _updateWorkerPid, _setupUpdateRestart);
         }
-        if (args is ["--verify-migration" or "--verify-existing" or "--verify-mods-ui" or "--verify-web" or "--verify-setup", var data, var preview])
+        if (args is ["--verify-migration" or "--verify-existing" or "--verify-mods-ui" or "--verify-web" or
+            "--verify-transfers" or "--verify-transfer-reopen" or "--verify-setup", var data, var preview])
         {
             VerificationMode = args[0];
             DataDirectory = Path.GetFullPath(data);
@@ -53,7 +56,7 @@ internal static class Program
         catch (AbandonedMutexException) { acquired = true; }
         if (!acquired)
         {
-            if (activation == null) return Run("LG Launcher is already open.");
+            if (activation == null) return Run("Loosey Launcher is already open.");
             activation.Set();
             return _restartId == null ? 0 : 2;
         }

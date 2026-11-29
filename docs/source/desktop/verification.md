@@ -4,9 +4,19 @@
 
 The launcher executable includes isolated verification entry points so checks can exercise real Avalonia controls and the Windows update handoff against disposable data. The PowerShell scripts create or copy the fixtures, run the executable, and inspect the results. Keep added checks independent of live Steam or RSS servers and of the user's real profile.
 
+## `avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs`
+
+The desktop migration fixture opens Storage on an older profile, enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, shrinks a fetched shelf backdrop to the renderer's dimensions and captures the page at 730, 1230 and 1600 DIPs. On Windows it also checks that the active worker retries a published logo after a transient file lock clears.
+
+[Storage fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.cs`
 
-Implements the main desktop smoke check. It covers saved library data, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
+Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
+
+The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
+
+The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
 
 Update fixtures check the Stable and Next endpoints, exact package identity, preview revision ordering, same-base stable promotion, and rejection of older, draft, or unrelated releases.
 
@@ -16,7 +26,7 @@ The collection sidebar check opens a collection from its row, compares the game 
 
 The Library fixture opens Home, collapses and reopens the Library sidebar list, checks the plus signs and collection type chooser, and verifies that reverse sorting updates the list and Home grid together. The collection grid fixture checks the modded portrait indicator.
 
-The Home fixture checks that Collections hides its scrollbar and retains animated shelf arrows and horizontal wheel input. It captures the overflowing shelves across narrow, typical, and wide windows.
+The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, artwork without a gradient, adjustable logo placement, title fallback, and the context menu. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels.
 
 The App Behaviour fixture checks the rendering restart prompt in both directions, deferred restart, restart blocked during gameplay, the saved preference after reopening, and the software compositor. It checks that the Set process priority switch starts off and saves immediately in both directions, and captures Performance at three widths. It also verifies that the reset row dims while both prompts are pending and exercises the same prompt sequence used at startup.
 
@@ -57,7 +67,7 @@ Checks that preferences apply and persist, that older scale values map to the dr
 
 The About fixture switches from Stable to Next preview and back. It checks that both choices save and captures the shared picker and its open menu at 730, 1230, and 1600 pixels wide.
 
-The Library settings fixture checks that Theme music starts off and saves both switch states. It checks both Game Tiles switches and exercises Numeric and Friendly Last Launched dates, including the earlier-year format. It compares the playtime switch tracks with the trash button and captures the Library settings and open Date format menu at 730, 1230, and 1600 pixels wide.
+The Library settings fixture checks that Theme music starts off and saves both switch states. It checks both Game Tiles switches, exercises Numeric and Friendly Last Launched dates, and verifies that the Recently played window offers 1–12 months and saves to the profile. It compares the playtime switch tracks with the trash button and captures the Library settings and open Date format and Recently played menus at requested widths of 730, 1230, and 1600 pixels.
 
 The game tile layout fixture captures both layout settings at those widths, checks setting and restoring both values, and exercises the width boundary for each column. It checks that collection members and Home use the selected settings.
 
@@ -80,7 +90,9 @@ The accent picker fixture checks equal treatment of the default purple swatch an
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.Modals.cs`
 
-Exercises Edit game against an injected Steam genre lookup. It checks that the modal blocks the shell, fields are centred, invalid ID input leaves the genre value alone, and a successful lookup updates form fields before confirmation. It verifies nested focus and cancellation behaviour. The automatic-update prompt fixture verifies both choices, safe dismissal, and persistence, and captures the dialog at narrow, typical, and wider sizes.
+Exercises Edit game against an injected Steam genre lookup. It checks that the modal blocks the shell, fields are centred, invalid ID input leaves the genre value alone, and a successful lookup updates form fields before confirmation. It verifies nested focus and cancellation behaviour, including opening the internal executable picker from Browse, preserving the parent draft on cancel, and inserting the confirmed path. The automatic-update prompt fixture verifies both choices, safe dismissal, and persistence, and captures the dialog at narrow, typical, and wider sizes.
+
+Playtime coverage checks that untouched fields retain the exact saved seconds. It also checks invalid minute input, rollback while the profile file is locked, and a successful retry with the original launch timestamp. The Windows return-from-play fixture tracks a process after changing its total in the editor and verifies that the session adds to the saved duration.
 
 The fixture opens Manage metadata from Edit game and captures its four file controls at 730, 1230, and 1600 pixels wide. At each width it checks the game title’s alignment with the modal heading and the vertical centring of the recommendations beside their field labels. It checks that pending Edit game fields survive dismissal.
 
@@ -131,6 +143,8 @@ The theme playback fixture uses a silent WAV to check the selection delay, inter
 ## `avalonia/LGLauncher.Desktop/Launcher.Rss.Verification.cs`
 
 Tests RSS settings, file and OPML import, enablement, automatic refresh-interval saves, persisted browser and transfer routing, offline reuse, the Home shelf, article history, rendering, and image viewport loading. Local data and injected HTTP responses exercise Atom and RSS parsing, conditional requests, restricted web links, and bounded markup.
+
+The RSS identity fixture migrates a previous cache and cursor to publisher IDs. It covers a changed permalink, a new entry at a previously observed URL, an edited body, distinct notifications for articles sharing a URL, and navigation from older history. The body limit fixture places an emoji across the text cutoff and verifies matching on the retained text. Core fixtures verify matching with old malformed text and retention of history after an oversized RSS baseline.
 
 The transfer fixture covers HTML and Atom XHTML anchors, primary links, deduplicated enclosures, offline cache compatibility, and cancellation of the existing destination picker. It validates safe redirects, the descriptor size limit, and the temporary .torrent file provided to an injected association handler. No torrent app is launched.
 

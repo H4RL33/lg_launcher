@@ -52,6 +52,8 @@ namespace LGLauncher
         private readonly SemaphoreSlim backdropRequests = new SemaphoreSlim(1);
         private readonly SemaphoreSlim portraitRequests = new SemaphoreSlim(2);
         private readonly SemaphoreSlim logoRequests = new SemaphoreSlim(1);
+        internal object ArtworkPublishLock { get; } = new object();
+        internal event Action<string> ArtworkPublished;
         private readonly SemaphoreSlim artworkValidation = new SemaphoreSlim(1);
         private readonly ConcurrentDictionary<int, string> pictures = new ConcurrentDictionary<int, string>();
         private readonly string directory;
@@ -74,7 +76,45 @@ namespace LGLauncher
             return client;
         }
 
-        public async Task<List<SteamMatch>> Search(string title, CancellationToken token)
+        public async Task<List<SteamMatch>> Search(string title, CancellationToken token, bool allowFallback = true)
+        {
+            var matches = await SearchTerm(title, token).ConfigureAwait(false);
+            if (!allowFallback || matches.Count > 0) return matches;
+
+            var words = Regex.Matches(title, @"[\p{L}\p{Nd}]+").Select(word => word.Value)
+                .Where(word => word.Length >= 4).ToArray();
+            var alternatives = words.Concat(words.Select(word => word[..Math.Max(3, word.Length - 2)]))
+                .Where(term => !term.Equals(title, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(3);
+            foreach (var term in alternatives)
+            {
+                matches = await SearchTerm(term, token).ConfigureAwait(false);
+                if (matches.Count == 0) continue;
+
+                var normalized = Normalize(title);
+                return matches.OrderBy(match => TitleDistance(normalized, Normalize(match.Title))).ToList();
+            }
+            return matches;
+        }
+
+        private static int TitleDistance(string query, string candidate)
+        {
+            var previous = Enumerable.Range(0, query.Length + 1).ToArray();
+            var current = new int[previous.Length];
+            for (var row = 0; row < candidate.Length; row++)
+            {
+                current[0] = row + 1;
+                for (var column = 0; column < query.Length; column++)
+                {
+                    var substitution = previous[column] + (query[column] == candidate[row] ? 0 : 1);
+                    current[column + 1] = Math.Min(substitution, Math.Min(previous[column + 1], current[column]) + 1);
+                }
+                (previous, current) = (current, previous);
+            }
+            return previous[^1];
+        }
+
+        private async Task<List<SteamMatch>> SearchTerm(string title, CancellationToken token)
         {
             await requests.WaitAsync(token).ConfigureAwait(false);
             try
@@ -343,6 +383,36 @@ namespace LGLauncher
             return names.Count > 0 ? names : null;
         }
 
+        public string CachedShelfBackdrop(int id)
+        {
+            if (id <= 0) return null;
+            var path = ShelfBackdropPath(id);
+            return File.Exists(path) ? path : null;
+        }
+
+        private string ShelfBackdropPath(int id) =>
+            Path.Combine(directory, "shelf-backdrops", id.ToString(CultureInfo.InvariantCulture) + ".jpg");
+
+        public async Task<string> GetShelfBackdrop(int id, CancellationToken token, bool refresh = false)
+        {
+            if (id <= 0) return null;
+            var path = ShelfBackdropPath(id);
+            if (!refresh && File.Exists(path)) return path;
+            await backdropRequests.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (!refresh && File.Exists(path)) return path;
+                var tried = new HashSet<string>(StringComparer.Ordinal);
+                var direct = AssetHost + "store_item_assets/steam/apps/" + id.ToString(CultureInfo.InvariantCulture) + "/library_hero.jpg";
+                if (await TrySaveArtwork(path, new[] { direct }, tried, backdropClient, token, replace: refresh).ConfigureAwait(false))
+                    return path;
+                var metadata = await ReadLibraryAssetMetadata(id, token).ConfigureAwait(false);
+                var candidates = LibraryAssetUrls(id, metadata, "library_hero");
+                return await TrySaveArtwork(path, candidates, tried, backdropClient, token, replace: refresh).ConfigureAwait(false) ? path : null;
+            }
+            finally { backdropRequests.Release(); }
+        }
+
         public async Task<string> GetBackdrop(int id, CancellationToken token, bool refresh = false)
         {
             if (id <= 0) return null;
@@ -587,8 +657,13 @@ namespace LGLauncher
                 }
                 finally { artworkValidation.Release(); }
                 token.ThrowIfCancellationRequested();
-                try { File.Move(temporary, path, overwrite: replace); }
-                catch (IOException) when (!replace && File.Exists(path)) { }
+                lock (ArtworkPublishLock)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try { File.Move(temporary, path, overwrite: replace); }
+                    catch (IOException) when (!replace && File.Exists(path)) { return true; }
+                }
+                ArtworkPublished?.Invoke(path);
                 return true;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }

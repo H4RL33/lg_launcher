@@ -27,7 +27,26 @@ internal enum WebDownloadState
 }
 
 internal readonly record struct WebDownloadProgress(long Received, long? Total, WebDownloadState State, string? Detail = null,
-    long? DownloadRate = null, long? UploadRate = null, double? Ratio = null);
+    long? DownloadRate = null, long? UploadRate = null, double? Ratio = null, TorrentPeerCounts? Peers = null);
+
+internal readonly record struct TorrentPeerCounts(int ConnectedSeeds, int ConnectedPeers, int? TotalSeeds, int? TotalPeers)
+{
+    internal static TorrentPeerCounts Sample(TorrentManager manager)
+    {
+        int? seeds = null;
+        int? peers = null;
+        // Tiers can describe the same swarm. Adding their counts would count the same peers more than once.
+        foreach (var tier in manager.TrackerManager.Tiers)
+        {
+            foreach (var scrape in tier.ScrapeInfo.Values)
+            {
+                seeds = Math.Max(seeds ?? 0, scrape.Complete);
+                peers = Math.Max(peers ?? 0, scrape.Incomplete);
+            }
+        }
+        return new(manager.Peers.Seeds, manager.Peers.Leechs, seeds, peers);
+    }
+}
 
 internal sealed record WebTransferSnapshot(string Name, WebDownloadProgress Progress, string? OutputPath = null);
 
@@ -44,22 +63,51 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
     }
 
     internal InfoHashes? TorrentHash { get; } = torrentHash;
+    internal string Id { get; } = Guid.NewGuid().ToString("N");
     internal string TargetDirectory { get; } = targetDirectory;
     internal Func<Task>? Start { get; set; }
     internal Func<Task>? Stop { get; set; }
+    internal Func<bool, Task>? HoldTorrent { get; set; }
+    internal bool HeldForGameplay { get; private set; }
+    internal bool GameplayActive { get; private set; }
+    internal bool ShutdownCancellationRequested { get; private set; }
+    internal void QueueForGameplay()
+    {
+        GameplayActive = HeldForGameplay = true;
+        Snapshot = Snapshot with { Progress = Snapshot.Progress with { State = WebDownloadState.Stopped } };
+    }
     internal string? Stage { get; set; }
     internal string? RetainedStage { get; set; }
     internal Action? DeleteOutput { get; set; }
-    internal bool CanStart => Start != null && Snapshot.Progress.State == WebDownloadState.Stopped;
-    internal bool CanStop => Stop != null && Snapshot.Progress.State == WebDownloadState.Active;
+    internal bool CanStart => !GameplayActive && Start != null && Snapshot.Progress.State == WebDownloadState.Stopped;
+    internal bool CanStop => Stop != null && (HeldForGameplay || Snapshot.Progress.State == WebDownloadState.Active);
     internal bool CanCancel => Volatile.Read(ref _cancel) != null &&
         Snapshot.Progress.State is WebDownloadState.Active or WebDownloadState.Stopped;
 
     internal Task RequestStartAsync() => RunCommandAsync(() =>
         CanStart && Start is { } start ? start() : Task.CompletedTask);
 
-    internal Task RequestStopAsync() => RunCommandAsync(() =>
-        CanStop && Stop is { } stop ? stop() : Task.CompletedTask);
+    internal Task RequestStopAsync() => RunCommandAsync(async () =>
+    {
+        if (!CanStop || Stop is not { } stop) return;
+        if (Snapshot.Progress.State == WebDownloadState.Active || HoldTorrent != null) await stop();
+        HeldForGameplay = false;
+    });
+
+    internal Task ApplyGameplayAsync(bool active) => RunCommandAsync(async () =>
+    {
+        var start = Start;
+        var stop = Stop;
+        var hold = HoldTorrent;
+        if (Volatile.Read(ref _cancel) == null || start == null || stop == null) return;
+        GameplayActive = active;
+        if (active == HeldForGameplay) return;
+        if (active && Snapshot.Progress.State != WebDownloadState.Active) return;
+        if (hold != null) await hold(active);
+        else if (active) await stop();
+        else if (Snapshot.Progress.State == WebDownloadState.Stopped) await start();
+        HeldForGameplay = active && Volatile.Read(ref _cancel) != null;
+    });
 
     internal async Task RunCommandAsync(Func<Task> command)
     {
@@ -74,17 +122,19 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
         }
     }
 
-    internal void RequestCancel()
+    internal void RequestCancel(bool forShutdown = false)
     {
         if (!CanCancel) return;
         var cancel = Interlocked.Exchange(ref _cancel, null);
         if (cancel == null) return;
+        ShutdownCancellationRequested = forShutdown;
         try
         {
             cancel();
         }
         catch
         {
+            ShutdownCancellationRequested = false;
             Interlocked.CompareExchange(ref _cancel, cancel, null);
             throw;
         }
@@ -95,6 +145,8 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
         Interlocked.Exchange(ref _cancel, null);
         Start = null;
         Stop = null;
+        HoldTorrent = null;
+        GameplayActive = HeldForGameplay = false;
     }
 }
 
@@ -142,6 +194,30 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     private bool _stopping;
     private Task? _shutdown;
     private double _stopRatio = DefaultStopRatio;
+    private bool _gameplayActive;
+
+    internal Task SetGameplayAsync(bool active)
+    {
+        _gameplayActive = active;
+        PollBrowserDownloads();
+        return Task.WhenAll(_items.Select(transfer => transfer.ApplyGameplayAsync(active)).ToArray());
+    }
+    internal const int MaximumRateKiB = int.MaxValue / 1024;
+    private int _downloadRate;
+    private int _uploadRate;
+
+    internal Task SetBandwidthAsync(int downloadKiB, int uploadKiB)
+    {
+        _downloadRate = Math.Clamp(downloadKiB, 0, MaximumRateKiB) * 1024;
+        _uploadRate = Math.Clamp(uploadKiB, 0, MaximumRateKiB) * 1024;
+        if (_engine == null) return Task.CompletedTask;
+        var settings = new EngineSettingsBuilder(_engine.Settings)
+        {
+            MaximumDownloadRate = _downloadRate,
+            MaximumUploadRate = _uploadRate,
+        };
+        return _engine.UpdateSettingsAsync(settings.ToSettings());
+    }
 
     internal IReadOnlyList<WebTransfer> Items => _items;
     internal event Action? Added;
@@ -391,9 +467,21 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
         };
         transfer.Start = () => StartMagnetAsync(magnet, transfer);
         transfer.Stop = () => StopMagnetAsync(magnet);
+        transfer.HoldTorrent = async active =>
+        {
+            // Metadata lookup uses a cancellable timeout. Restart the lookup after gameplay.
+            if (active && magnet.Torrent == null) await StopMagnetAsync(magnet);
+            else if (!active && magnet.Run.IsCompleted && transfer.Snapshot.Progress.State == WebDownloadState.Stopped)
+                await StartMagnetAsync(magnet, transfer);
+            else magnet.HoldForGameplay = active;
+        };
         _magnetDownloads.Add(transfer, magnet);
         _items.Add(transfer);
-        return StartMagnetAsync(magnet, transfer);
+        if (!_gameplayActive) return StartMagnetAsync(magnet, transfer);
+        // Reserve and display the transfer immediately, including a magnet that has no metadata yet.
+        transfer.QueueForGameplay();
+        Added?.Invoke();
+        return Task.CompletedTask;
     }
 
     private string ResolveTargetDirectory(string? directory)
@@ -414,6 +502,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     private Task StartMagnetAsync(MagnetDownload download, WebTransfer transfer)
     {
         ObjectDisposedException.ThrowIf(_stopping, this);
+        download.HoldForGameplay = false;
         download.Cancellation?.Dispose();
         var cancellation = new CancellationTokenSource();
         download.Cancellation = cancellation;
@@ -432,6 +521,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     {
         CancelMagnet(download, WebDownloadState.Stopped);
         await download.Run;
+        download.HoldForGameplay = false;
         if (!_stopping) Added?.Invoke();
     }
 
@@ -459,6 +549,8 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
             var settings = new EngineSettingsBuilder
             {
                 CacheDirectory = cache,
+                MaximumDownloadRate = _downloadRate,
+                MaximumUploadRate = _uploadRate,
                 DhtEndPoint = dhtEndPoint,
                 ListenEndPoints = listeners,
                 AllowPortForwarding = false,
@@ -596,6 +688,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
             while (true)
             {
                 token.ThrowIfCancellationRequested();
+                await HoldTorrentDuringGameplayAsync(download, transfer, manager, token).ConfigureAwait(false);
                 if (manager.State == TorrentState.Error)
                     throw new IOException("The torrent failed while downloading.", manager.Error?.Exception);
                 if (manager.State == TorrentState.Seeding && manager.Complete) break;
@@ -606,7 +699,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
                 current = current with
                 {
                     Progress = new(received, torrent.Size, WebDownloadState.Active, detail,
-                        monitor.DownloadRate, monitor.UploadRate, download.RatioWith(monitor))
+                        monitor.DownloadRate, monitor.UploadRate, download.RatioWith(monitor), TorrentPeerCounts.Sample(manager))
                 };
                 transfer.Snapshot = current;
                 await Task.Delay(350, token).ConfigureAwait(false);
@@ -658,14 +751,14 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
                 transfer.DeleteOutput = () => DeletePublishedDirectory(output, transfer.TargetDirectory, publishedFiles, publishedFolders);
             }
 
+            current = new(Path.GetFileName(output), current.Progress, output);
+            transfer.Snapshot = current;
             stageGuard?.Dispose();
             stageGuard = null;
             DeleteStage(stage);
             transfer.Stage = null;
-            current = new(Path.GetFileName(output), current.Progress, output);
             if (torrent.Size > 0 && ShouldSeed(download.Ratio))
             {
-                transfer.Snapshot = current;
                 var publishedRoot = isSingleFile ? transfer.TargetDirectory : output;
                 await SeedPublishedTorrentAsync(download, transfer, manager, publishedRoot, publishedFiles, publishedFolders, seedGuards, token)
                     .ConfigureAwait(false);
@@ -748,6 +841,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
         while (true)
         {
             token.ThrowIfCancellationRequested();
+            await HoldTorrentDuringGameplayAsync(download, transfer, manager, token).ConfigureAwait(false);
             if (manager.State is TorrentState.Error or TorrentState.Downloading)
                 throw new IOException("The published torrent could not continue seeding.", manager.Error?.Exception);
 
@@ -758,7 +852,14 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
             {
                 transfer.Snapshot = published with
                 {
-                    Progress = published.Progress with { Detail = "Seeding", DownloadRate = 0, UploadRate = monitor.UploadRate, Ratio = ratio },
+                    Progress = published.Progress with
+                    {
+                        Detail = "Seeding",
+                        DownloadRate = 0,
+                        UploadRate = monitor.UploadRate,
+                        Ratio = ratio,
+                        Peers = TorrentPeerCounts.Sample(manager),
+                    },
                 };
             }
             await Task.Delay(350, token).ConfigureAwait(false);
@@ -774,6 +875,31 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
 
         guard.Dispose();
         throw new IOException("The published torrent files changed before seeding could start.");
+    }
+
+    private static async Task HoldTorrentDuringGameplayAsync(MagnetDownload download, WebTransfer transfer,
+        TorrentManager manager, CancellationToken token)
+    {
+        if (!download.HoldForGameplay || manager.State is not (TorrentState.Downloading or TorrentState.Seeding)) return;
+        // Clear outstanding download requests while keeping the same manager and validated paths.
+        // A published seed has no incoming pieces and keeps its read guards throughout native pause.
+        bool downloading = transfer.Snapshot.OutputPath == null;
+        if (downloading)
+        {
+            download.RecordPayload(manager.Monitor);
+            await manager.StopAsync(StopTimeout).ConfigureAwait(false);
+        }
+        else
+        {
+            await manager.PauseAsync().ConfigureAwait(false);
+        }
+        var previous = transfer.Snapshot;
+        transfer.Snapshot = previous with { Progress = previous.Progress with { State = WebDownloadState.Stopped } };
+        while (download.HoldForGameplay) await Task.Delay(100, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (downloading) download.BeginPayload();
+        await manager.StartAsync().ConfigureAwait(false);
+        transfer.Snapshot = previous;
     }
 
     // The pinned MonoTorrent public move methods also move files and can pick a partial-file path.
@@ -1668,11 +1794,13 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
             // Continue shutdown after any interrupted user removal.
         }
 
+        // Publish completed browser downloads and retain already-reported failures before cancelling live operations.
+        PollBrowserDownloads();
         foreach (var item in _items.ToArray())
         {
             try
             {
-                item.RequestCancel();
+                item.RequestCancel(forShutdown: true);
             }
             catch (Exception error) when (IsTransferFailure(error))
             {
@@ -1788,6 +1916,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
 
     private sealed class MagnetDownload(ClientEngine engine, MagnetLink? link)
     {
+        internal volatile bool HoldForGameplay;
         private long _received;
         private long _sent;
         private ConnectionMonitor? _recorded;

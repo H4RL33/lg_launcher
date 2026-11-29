@@ -13,15 +13,15 @@ The project embeds its MIT license as `LGLauncher.LICENSE.txt`, so the portable 
 
 [Project file](../../../avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj)
 
-Desktop directly references SkiaSharp for image decoding. Its managed package and explicit Linux and Windows native references share `SkiaSharpVersion` so Dependabot can propose the update together. The managed package also resolves its matching macOS native dependency. [Dependency maintenance](../build-and-tests.md#githubdependabotyml)
+Desktop uses Avalonia `12.2.0`, SkiaSharp `4.157.1` for image decoding, and SharpCompress `0.50.12` for 7z archives. The managed SkiaSharp package and explicit Linux and Windows native references share `SkiaSharpVersion` so Dependabot can propose the update together. The managed package also resolves its matching macOS native dependency. [Dependency maintenance](../build-and-tests.md#githubdependabotyml)
 
 ### Windows x64 Expat assessment
 
-The November 2026 Windows x64 build resolves SkiaSharp and its Windows native assets at `3.119.4` through Avalonia `12.1.6`. The extracted single-file `libSkiaSharp.dll` matches the NuGet asset by SHA-256. Its matching debug symbols record Expat `2.7.5` tokenizer code, with no executable section contributions from Expat's `xmlparse.c` or Skia's `SkXMLParser.cpp`. [SkiaSharp 3.119.4 component manifest](https://github.com/mono/SkiaSharp/blob/v3.119.4/cgmanifest.json)
+The v0.1.19 Windows x64 build resolved SkiaSharp and its Windows native assets at `3.119.4` with Avalonia `12.1.6`. The extracted single-file `libSkiaSharp.dll` matched the NuGet asset by SHA-256. Its matching debug symbols recorded Expat `2.7.5` tokenizer code, with no executable section contributions from Expat's `xmlparse.c` or Skia's `SkXMLParser.cpp`. [SkiaSharp 3.119.4 component manifest](https://github.com/mono/SkiaSharp/blob/v3.119.4/cgmanifest.json)
 
 The affected Expat parsing path is unreachable in this build. RSS and OPML use .NET's `XmlReader`, with DTD processing prohibited and the resolver disabled. Imported artwork, Steam artwork and RSS article images use Skia's bitmap codecs. The Windows DLL's JPEG gain-map hook returns false without parsing XMP, and the pinned DNG SDK build disables XMP. Ordinary JPEG and DNG fixtures successfully exercised native pixel decoding in the matching DLL. [Steam and artwork](steam.md) · [RSS](rss.md) · [Pinned JPEG codec](https://github.com/mono/skia/blob/7dbfc07dd33181f84e0958afb7ee805c6c769f0b/src/codec/SkJpegCodec.cpp) · [Pinned DNG build](https://github.com/mono/skia/blob/7dbfc07dd33181f84e0958afb7ee805c6c769f0b/third_party/dng_sdk/BUILD.gn)
 
-The latest Windows stable package checked, `4.157.0`, and the newest release candidate checked, `4.159.0-rc.1.26567.13`, both pin Expat `2.8.1`. That version fixes CVE-2026-45186. The related CVE-2026-66046 and CVE-2026-76641 were fixed in `2.8.4`. The November review closed the Windows x64 exposure finding and left the upstream dependency upgrade pending. Recheck the native asset when changing SkiaSharp or adding a Skia-backed XML or image input path. Use the upstream component manifest and Skia source pin alongside the NuGet advisory audit, which covers package identities. [Stable manifest](https://github.com/mono/SkiaSharp/blob/v4.157.0/cgmanifest.json) · [Release candidate manifest](https://github.com/mono/SkiaSharp/blob/v4.159.0-rc.1.26567.13/cgmanifest.json) · [Expat change history](https://github.com/libexpat/libexpat/blob/master/expat/Changes)
+SkiaSharp `4.157.1` pins Expat `2.8.1`, which fixes CVE-2026-45186. The related CVE-2026-66046 and CVE-2026-76641 were fixed in `2.8.4`. The updated Windows x64 bundle's extracted `libSkiaSharp.dll` matches the NuGet asset by SHA-256. The packaged symbols again show executable contributions from the Expat tokenizer and zero from `xmlparse.c` and `SkXMLParser.cpp`. Recheck the native asset when changing SkiaSharp or adding a Skia-backed XML or image input path. Use the upstream component manifest and Skia source pin alongside the NuGet advisory audit, which covers package identities. [SkiaSharp 4.157.1 component manifest](https://github.com/mono/SkiaSharp/blob/v4.157.1/cgmanifest.json) · [Expat change history](https://github.com/libexpat/libexpat/blob/master/expat/Changes)
 
 ## `avalonia/LGLauncher.Desktop/Markdig.LICENSE.txt`
 
@@ -37,7 +37,7 @@ Bundles the upstream license notices for NVorbis, Concentus.Oggfile, and Concent
 
 ## `avalonia/LGLauncher.Desktop/Program.cs`
 
-Provides the desktop process entry point. It separates a normal single-instance launch from early update worker, restart, and verification arguments, including the mod fixture runner. The worker and restart modes retain whether the package is Windows Setup or a portable executable so they can find the correct staging directory. Both Setup and portable launches resolve the running account's Local Application Data known folder and append `LG Launcher`. An existing Windows instance receives an activation signal. Smoke modes, including `--verify-setup` and `--verify-web`, take an explicit fixture directory and preview path.
+Provides the desktop process entry point. It separates a normal single-instance launch from early update worker, restart, and verification arguments, including the mod fixture runner. The worker and restart modes retain whether the package is Windows Setup or a portable executable so they can find the correct staging directory. Both Setup and portable launches resolve the running account's Local Application Data known folder and keep the existing `%LOCALAPPDATA%\LG Launcher` profile directory. An existing Windows instance receives an activation signal. Smoke modes, including `--verify-setup` and `--verify-web`, take an explicit fixture directory and preview path.
 
 The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode)
 
@@ -50,7 +50,7 @@ The renderer restart launches a replacement process that waits for the single-in
 
 ## `avalonia/LGLauncher.Desktop/App.axaml`
 
-Assembles the application's dark Fluent theme and shared LG Launcher styles. It also makes the window decoration template available to the compositor-frame bridge.
+Assembles the application's dark Fluent theme and shared Loosey Launcher styles. It also makes the window decoration template available to the compositor-frame bridge.
 
 - **Depends on** the Avalonia Fluent theme, the `WindowDrawnDecorations` template contract, and the shared component stylesheet.
 - **Used by** `App.axaml.cs` when loading the application and by the launcher and splash at runtime. `WindowsDesktop.UseCompositorFrame` uses the decoration resource by key.
@@ -81,13 +81,15 @@ The collection list wires realized rows to the shared context menu so users can 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.axaml.cs`
 
-Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
+Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
 
 Home hosts the complete library in a virtualised grid. Home and collection member grids fit the available width up to the saved tile column limit and use the minimum tile width and gaps. The sidebar exposes Home, Collections, Web, and RSS. The status bar leads to Discoveries. The window stops transfers and releases browser controllers when it closes. Game details display playtime according to the saved setting and show Modded status from managed installations.
 
 When the last tracked game exits, `EndSession` saves the game-return count with playtime and uses the normal tray restore path to show and activate the launcher. It then checks whether a contribution reminder is due.
 
 When the window opens minimised after an update, it acknowledges the restart before awaiting library discovery. It shows the update result once the launcher is ready to display status.
+
+The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
 `Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable.
 
@@ -109,7 +111,7 @@ Coordinates the initial library scan, update check, and splash progress. The spl
 
 ## `avalonia/LGLauncher.Desktop/StartupWindow.axaml`
 
-Defines the splash window's artwork, contrast gradients, operation text, and progress bar. The splash owns a small independent visual surface so startup can report progress before the main window opens.
+Defines the splash window's Loosey Launcher title, artwork, contrast gradients, operation text, and progress bar. The splash owns a small independent visual surface so startup can report progress before the main window opens.
 
 - **Depends on** Avalonia window and panel controls, theme brush and font tokens, the shared `lg-progress` style, and the paired `StartupWindow` code-behind.
 - **Used by** `StartupWindow.axaml.cs` to display the embedded artwork and update progress, and by `Launcher.Verification.cs` for splash layout checks.
@@ -127,7 +129,7 @@ Loads the splash artwork and updates the operation label and progress bar. It ap
 
 ## `avalonia/LGLauncher.Desktop/WindowsDesktop.cs`
 
-Keeps Windows platform work outside the page code. It manages the startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup.
+Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup.
 
 - **Depends on** Avalonia's window, compositor, and imaging APIs, `LG.CustomWindowDecorations` from `App.axaml`, the current-user registry, and the Win32/DWM/GDI/Shell interop APIs.
 - **Used by** the main and splash windows for chrome, `Launcher.Behaviour.cs` for the startup registration, `Launcher.Settings.cs` for motion preferences, `Launcher.Artwork.cs` for pointer tracking and icon fallback, and the smoke tests for native captions.

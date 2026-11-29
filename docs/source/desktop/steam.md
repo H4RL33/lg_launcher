@@ -8,6 +8,8 @@ Owns the artwork lifecycle in the main window. It selects custom or Steam backdr
 
 The desktop decoder checks source dimensions before rasterising artwork. It accepts up to 16,384 pixels per side and 40 megapixels in total. Each view also limits both decoded dimensions. Card portraits keep their 2:3 resolution within 420 × 630 pixels. The same source limits apply during import, backdrop sampling, and validation of downloaded Steam artwork. Steam downloads require a successful Skia decode before they replace a cache entry. The renderer can retry unreadable cached artwork when fetching is available.
 
+Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 320 × 152 pixels. Cards try custom backdrops, cached Steam detail backdrops, standard Steam Library Heroes cached under `artwork/shelf-backdrops/`, and Steam store headers. On a cold cache, Home requests the standard Hero asset. Game details manage the high-resolution cache separately.
+
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
@@ -21,6 +23,14 @@ When motion is enabled, an artwork-to-artwork palette change uses the artwork fa
 
 [Artwork source](../../../avalonia/LGLauncher.Desktop/Launcher.Artwork.cs) · [Application shell](app.md)
 
+## `avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs`
+
+Processes numeric Steam cache entries with the desktop decoder's pixel limits. Opaque headers, backdrops, portraits and icons use JPEG quality 84 within 920 × 430, 1920 × 1080, 600 × 900 and 256 × 256 respectively. Fetched Recently played shelf backdrops use the shelf renderer's 640 × 360 limit. Logos keep their dimensions and alpha in lossless PNG. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.
+
+The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. A fresh scan resumes interrupted work and skips finished files. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
+
+[Optimizer source](../../../avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
+
 ## `avalonia/LGLauncher.Desktop/ArtworkAccent.cs`
 
 Scores neighbouring hues in the existing downsampled artwork, weighting visible coloured pixels and ignoring mostly transparent and low-chroma pixels. The window uses the same contrast helpers for artwork and custom accent fills. It chooses the higher-contrast black or white for text and icons on the fill and uses a brighter accent for text drawn directly on dark surfaces. [Contrast ratio](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
@@ -32,15 +42,17 @@ Scores neighbouring hues in the existing downsampled artwork, weighting visible 
 Shows the custom or Steam logo in place of the game title when enabled and available. It tries the custom file first, then the launcher cache and local Windows Steam cache before fetching. An unreadable launcher-cached logo can be replaced if the fetch succeeds. It uses a bounded cache for recently used Steam logos and retains an accessible title fallback. It discards decoded images for games that are no longer selected.
 
 - **Depends on** the game's Steam ID and logo preference, `SteamCatalog`, the artwork bitmap decoder, the Windows Steam install location lookup, and `GameLogo` and `GameTitle` in the main window.
-- **Used by** game detail rendering and window cleanup, `Launcher.SteamRefresh.cs` for refreshed logos, and `Launcher.Verification.GameMetadata.cs`.
+- **Used by** game detail rendering and window cleanup, Recently played logo loading, `Launcher.SteamRefresh.cs` for refreshed logos, and `Launcher.Verification.GameMetadata.cs`.
 
 [Game logo source](../../../avalonia/LGLauncher.Desktop/Launcher.GameLogos.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs`
 
-Builds the Manage metadata dialog. It accepts local images for the backdrop, portrait, and logo and MP3, Ogg Vorbis, Opus, or WAV audio for theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, and a wide transparent PNG for logos, with 720 × 192 px as an example. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
+Builds the Manage metadata dialog. It uses the internal file picker for local backdrop, portrait, and logo images and for MP3, Ogg Vorbis, Opus, or WAV theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, and a wide transparent PNG for logos, with 720 × 192 px as an example. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
+
+**Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
 
 The game title sits at the right of the dialog heading and shows the full name on hover. Image recommendations are centred vertically beside their field labels when there is room on the same line.
 

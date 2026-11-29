@@ -89,6 +89,50 @@ public sealed class GameCard : TemplatedControl
     public ICommand? OpenCommand { get => GetValue(OpenCommandProperty); set => SetValue(OpenCommandProperty, value); }
 }
 
+public sealed class LandscapeGameCard : Button
+{
+    public static readonly StyledProperty<string> TitleProperty =
+        AvaloniaProperty.Register<LandscapeGameCard, string>(nameof(Title), "");
+    public static readonly StyledProperty<IImage?> ArtworkProperty =
+        AvaloniaProperty.Register<LandscapeGameCard, IImage?>(nameof(Artwork));
+    public static readonly StyledProperty<IImage?> LogoProperty =
+        AvaloniaProperty.Register<LandscapeGameCard, IImage?>(nameof(Logo));
+    public static readonly StyledProperty<int> LogoVerticalPositionProperty =
+        AvaloniaProperty.Register<LandscapeGameCard, int>(nameof(LogoVerticalPosition), 50);
+
+    private Grid? _logoLayout;
+
+    protected override Type StyleKeyOverride => typeof(LandscapeGameCard);
+
+    public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
+    public IImage? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
+    public IImage? Logo { get => GetValue(LogoProperty); set => SetValue(LogoProperty, value); }
+    public int LogoVerticalPosition { get => GetValue(LogoVerticalPositionProperty); set => SetValue(LogoVerticalPositionProperty, value); }
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        _logoLayout = e.NameScope.Find<Grid>("LandscapeLogoLayout");
+        UpdateLogoPosition();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == LogoProperty) PseudoClasses.Set(":has-logo", Logo != null);
+        if (change.Property == LogoVerticalPositionProperty) UpdateLogoPosition();
+        if (change.Property == WidthProperty && double.IsFinite(Width)) Height = Width * 9 / 16;
+    }
+
+    private void UpdateLogoPosition()
+    {
+        if (_logoLayout == null) return;
+        var position = Math.Clamp(LogoVerticalPosition, 0, 100);
+        _logoLayout.RowDefinitions[0].Height = new GridLength(position, GridUnitType.Star);
+        _logoLayout.RowDefinitions[2].Height = new GridLength(100 - position, GridUnitType.Star);
+    }
+}
+
 public sealed class CollectionCard : Button
 {
     public static readonly StyledProperty<string> TitleProperty =

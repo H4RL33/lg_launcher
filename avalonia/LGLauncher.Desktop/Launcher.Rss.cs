@@ -37,7 +37,7 @@ internal sealed partial class Launcher
     private StackPanel? _homeRssHost;
     private Button? _homeRssRefresh;
     private TextBlock? _homeRssEmpty;
-    private ArticleView[] _homeRssArticles = [];
+    private (ArticleView Entry, string? Mention)[] _homeRssArticles = [];
     private ArticleView? _rssOpenArticle;
 
     private List<RssSubscription> RssSubscriptions => _library.Preferences.RssFeeds ??= [];
@@ -68,7 +68,7 @@ internal sealed partial class Launcher
         RefreshRssView();
         try
         {
-            var results = new (RssSnapshot? Snapshot, string? Error)[sources.Length];
+            var results = new (RssSnapshot? Snapshot, string? Error, RssSnapshot? Previous)[sources.Length];
             await Parallel.ForEachAsync(Enumerable.Range(0, sources.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token },
                 async (index, cancel) => results[index] = await _rssReader.Refresh(sources[index], cancel));
@@ -77,8 +77,14 @@ internal sealed partial class Launcher
             {
                 var source = sources[index];
                 if (!source.Enabled || !RssSubscriptions.Contains(source)) continue;
-                var (snapshot, error) = results[index];
-                if (snapshot != null) _rssSnapshots[source.Id] = snapshot;
+                var (snapshot, error, cached) = results[index];
+                if (snapshot != null)
+                {
+                    var previous = _rssSnapshots.GetValueOrDefault(source.Id) ?? cached;
+                    _rssSnapshots[source.Id] = snapshot;
+                    if (error == null || !ReferenceEquals(snapshot, cached))
+                        await RecordNewRssArticles(source, previous, snapshot, token);
+                }
                 if (error == null) _rssErrors.Remove(source.Id);
                 else _rssErrors[source.Id] = error;
             }
@@ -130,7 +136,7 @@ internal sealed partial class Launcher
         {
             try
             {
-                var path = await PickFile(this, "Import a feed or an OPML subscription list", RssFiles, null);
+                var path = await PickLocalPath("Import a feed or an OPML subscription list", null, RssFiles);
                 if (path == null) return;
                 message.Text = "Reading file…";
                 var sources = await Task.Run(() => RssReader.Import(path));
@@ -320,6 +326,11 @@ internal sealed partial class Launcher
         if (!SaveRss(() => RssSubscriptions.Insert(index, feed))) return;
         _rssSnapshots.Remove(feed.Id);
         _rssErrors.Remove(feed.Id);
+        try { _notifications.ForgetRss(feed.Id); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Status("Could not save notification history.");
+        }
         if (_rssRefreshing) _rssCacheToRemove.Add(feed.Id);
         else _rssReader.RemoveCache(feed.Id);
         RestartRssTimer();
@@ -363,16 +374,19 @@ internal sealed partial class Launcher
 
         const int pageSize = 20;
         _offset = Math.Min(_offset, (articles.Length - 1) / pageSize * pageSize);
+        var gameTitles = _library.Games.Select(game => game.Title).ToArray();
         foreach (var item in articles.Skip(_offset).Take(pageSize))
         {
             var row = ActionButton(item.Article.Title, () => Navigate(new ViewLocation(Page.RssArticle, Article: item)));
             row.Classes.Add("settings-row");
-            row.Content = new StackPanel
+            var details = new StackPanel
             {
                 Spacing = 3,
                 Children = { Label(item.Article.Title), Label(RssArticleCaption(item.FeedTitle, item.Article), muted: true) }
             };
+            row.Content = details;
             AutomationProperties.SetName(row, item.Article.Title);
+            AddRssGameMention(row, details, RssGameMention(item.Article, gameTitles));
             PageBody.Children.Add(row);
         }
         AddPagination(articles.Length, pageSize);
@@ -641,9 +655,11 @@ internal sealed partial class Launcher
         var canRefresh = !_rssRefreshing && RssSubscriptions.Any(feed => feed.Enabled);
         if (_homeRssRefresh != null) _homeRssRefresh.IsEnabled = canRefresh;
         if (_homeRssEmpty != null) _homeRssEmpty.Text = emptyText;
-        var latest = RecentRssArticles().Take(6).ToArray();
-        static (Guid, string, string, DateTimeOffset?) CardText(ArticleView entry) =>
-            (entry.FeedId, entry.FeedTitle, entry.Article.Title, entry.Article.Published);
+        var gameTitles = _library.Games.Select(game => game.Title).ToArray();
+        var latest = RecentRssArticles().Take(6)
+            .Select(entry => (Entry: entry, Mention: RssGameMention(entry.Article, gameTitles))).ToArray();
+        static (Guid, string, string, DateTimeOffset?, string?) CardText((ArticleView Entry, string? Mention) card) =>
+            (card.Entry.FeedId, card.Entry.FeedTitle, card.Entry.Article.Title, card.Entry.Article.Published, card.Mention);
         var sameCards = _homeRssHost.Children.Count > 0 &&
             _homeRssArticles.Select(CardText).SequenceEqual(latest.Select(CardText));
         _homeRssArticles = latest;
@@ -665,7 +681,7 @@ internal sealed partial class Launcher
             _homeRssHost.Children.Add(_homeRssEmpty);
             return;
         }
-        AddHomeShelf(title, "HomeRssRow", latest.Select((entry, index) => BuildRssCard(entry, index)),
+        AddHomeShelf(title, "HomeRssRow", latest.Select((card, index) => BuildRssCard(card.Entry, card.Mention, index)),
             cardWidth: 240, host: _homeRssHost, scrollbar: ScrollBarVisibility.Hidden, headerContent: heading);
 
         Button HeaderButton(string name, string icon, Action action)
@@ -681,7 +697,7 @@ internal sealed partial class Launcher
         }
     }
 
-    private Button BuildRssCard(ArticleView entry, int index)
+    private Button BuildRssCard(ArticleView entry, string? mention, int index)
     {
         var title = Label(entry.Article.Title);
         title.FontWeight = FontWeight.SemiBold;
@@ -691,14 +707,37 @@ internal sealed partial class Launcher
         caption.TextWrapping = TextWrapping.NoWrap;
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
         var card = ActionButton(entry.Article.Title,
-            () => Navigate(new ViewLocation(Page.RssArticle, Article: _homeRssArticles[index])));
-        card.Height = 85;
+            () => Navigate(new ViewLocation(Page.RssArticle, Article: _homeRssArticles[index].Entry)));
+        card.MinHeight = 85;
         card.Padding = new Thickness(14, 10);
         card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        card.Content = new StackPanel { Spacing = 4, Children = { title, caption } };
+        var details = new StackPanel { Spacing = 4, Children = { title, caption } };
+        card.Content = details;
         AutomationProperties.SetName(card, entry.Article.Title);
         ToolTip.SetTip(card, entry.Article.Title);
+        AddRssGameMention(card, details, mention);
         return card;
+    }
+
+    private void AddRssGameMention(Button card, Panel details, string? mention)
+    {
+        if (mention == null) return;
+        var label = Label(mention);
+        label.TextWrapping = TextWrapping.NoWrap;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Accent"));
+        details.Children.Add(label);
+        AutomationProperties.SetHelpText(card, mention);
+        ToolTip.SetTip(card, AutomationProperties.GetName(card) + Environment.NewLine + mention);
+    }
+
+    private static string? RssGameMention(RssArticle article, string[] gameTitles)
+    {
+        if (gameTitles.Length == 0 || String.IsNullOrWhiteSpace(article.Text)) return null;
+        var titles = LauncherNotifications.MatchGameTitles(article.Text, gameTitles);
+        if (titles.Length == 0) return null;
+        var remainder = titles.Length > 4 ? $" and {titles.Length - 4} more" : "";
+        return "Mentions " + String.Join(", ", titles.Take(4)) + remainder;
     }
 
     private static string RssArticleCaption(string feed, RssArticle article) => article.Published is { } date

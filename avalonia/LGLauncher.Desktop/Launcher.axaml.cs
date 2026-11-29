@@ -20,7 +20,7 @@ internal sealed partial class Launcher : Window
     private enum Page
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
-        LibrarySettings, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game
+        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game, Notifications
     }
 
     private readonly LibraryStore _store;
@@ -61,11 +61,14 @@ internal sealed partial class Launcher : Window
     {
         InitializeComponent();
         DialogHost.Underlay = ShellSurface;
-        WindowTitle.Text = Title = $"LG Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}";
+        WindowTitle.Text = Title = $"Loosey Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}";
         _store = store;
         _library = library;
         _steam = new SteamCatalog(store.ArtworkDirectory, CanDecodeSteamArtwork);
+        _artworkOptimizer = new ArtworkOptimizer(store.ArtworkDirectory, _steam.ArtworkPublishLock);
+        _steam.ArtworkPublished += OnFetchedArtwork;
         _rssReader = new RssReader(Program.DataDirectory);
+        _notifications = new LauncherNotifications(Path.Combine(Program.DataDirectory, "notifications.json"));
         _rssTimer.Tick += (_, _) =>
         {
             if (!_rssRefreshing) RequestRssRefresh();
@@ -117,6 +120,7 @@ internal sealed partial class Launcher : Window
         };
         Click(RssNav, () => Navigate(Page.Rss));
         Click(OpenReviews, () => Navigate(Page.Discoveries));
+        InitializeNotifications();
         Click(SettingsNav, () => Navigate(Page.Settings));
         Click(GameModsButton, () => { if (_game is { } game) _ = ShowGameMods(game); });
         Click(RequestModButton, () => OpenModNotes(ModRequestPage));
@@ -129,7 +133,11 @@ internal sealed partial class Launcher : Window
             if (_updateInstall != null) _updateInstall.Cancel();
             else _ = InstallUpdate(false);
         });
-        Click(PlayGame, () => Launch(_game));
+        Click(PlayGame, () =>
+        {
+            if (_game?.SetupTransferId != null) EditGame(_game, false);
+            else Launch(_game);
+        });
         Click(EditGameButton, () => { if (_game != null) EditGame(_game, false); });
         Click(GameOptions, () => { if (_game != null) GameMenu(GameOptions, _game); });
         Click(RefreshSteamButton, () => { if (_game != null) _ = RefreshGameFromSteam(_game); });
@@ -181,6 +189,7 @@ internal sealed partial class Launcher : Window
             TryAutomaticUpdate();
             AnimateView(MainShell, fadeOnly: true);
             QueueSteamMetadata();
+            UpdateArtworkOptimization();
             RestartRssTimer();
             RequestRssRefresh();
         };
@@ -197,6 +206,7 @@ internal sealed partial class Launcher : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            UpdateArtworkOptimization();
             if (!_saveFailed) FlushPendingSteamGenres();
             DisposeWebTransfers();
             DisposeWebBrowser();
@@ -212,6 +222,7 @@ internal sealed partial class Launcher : Window
             _watcher?.Dispose();
             CancelMotion();
             _tray?.Dispose();
+            _windowsNotifications?.Dispose();
             _sessions.Dispose();
             StopThemeMusic();
             DisposeGameLogos();
@@ -263,7 +274,7 @@ internal sealed partial class Launcher : Window
         WebWorkspaceHost.IsVisible = webPage;
         UpdateWebBrowserVisibility();
         var settingsPage = _page is Page.Settings or Page.Appearance or Page.Widgets or Page.Behaviour or Page.RssSettings or
-            Page.LibrarySettings or Page.BrowserSettings or Page.TransferSettings or Page.FileViewerSettings or Page.Mods or Page.About;
+            Page.Storage or Page.LibrarySettings or Page.BrowserSettings or Page.TransferSettings or Page.FileViewerSettings or Page.Mods or Page.About;
         RssNav.Classes.Set("selected", _page is Page.Rss or Page.RssArticle);
         SettingsNav.Classes.Set("selected", settingsPage);
         SearchSurface.IsVisible = !webPage && !settingsPage && !_editingArtwork && _page != Page.RssArticle;
@@ -299,6 +310,7 @@ internal sealed partial class Launcher : Window
             Page.BrowserSettings => "Browser",
             Page.TransferSettings => "Transfer Manager",
             Page.FileViewerSettings => "File Viewer",
+            Page.Storage => "Storage",
             Page.LibrarySettings => "Library settings",
             Page.Mods => "Mods",
             Page.About => "About",
@@ -309,7 +321,7 @@ internal sealed partial class Launcher : Window
             if (returningToMods) RefreshModsSettings();
             return;
         }
-        PageTitle.Classes.Set("full-width", settingsPage || _page == Page.RssArticle);
+        PageTitle.Classes.Set("full-width", settingsPage || _page is Page.RssArticle or Page.Notifications);
         _cardGrid = null;
         SmoothScroll.Cancel(ContentScroll);
         PageBody.Children.Clear();
@@ -320,11 +332,13 @@ internal sealed partial class Launcher : Window
             case Page.Discoveries: RenderDiscoveries(); break;
             case Page.Rss: RenderRss(); break;
             case Page.RssArticle: RenderRssArticle(); break;
+            case Page.Notifications: RenderNotifications(); break;
             case Page.Settings:
                 PageTitle.Text = "Settings";
                 PageBody.Children.Add(SettingsRow("Appearance", "LG.Icon.Palette", Page.Appearance));
                 PageBody.Children.Add(SettingsRow("App Behaviour", "LG.Icon.Controls", Page.Behaviour));
                 PageBody.Children.Add(SettingsRow("Library", "LG.Icon.Library", Page.LibrarySettings));
+                PageBody.Children.Add(SettingsRow("Storage", "LG.Icon.FolderOpen", Page.Storage));
                 PageBody.Children.Add(SettingsRow("RSS", "LG.Icon.Rss", Page.RssSettings));
                 var browserIcon = Symbol("LG.Icon.ExternalLink", 19);
                 browserIcon.Data = LucideIconCatalog.Find("globe")?.Geometry ?? browserIcon.Data;
@@ -353,6 +367,11 @@ internal sealed partial class Launcher : Window
                 PageTitle.Text = "RSS settings";
                 PageBody.Children.Add(SettingsBack());
                 PageBody.Children.Add(BuildRssSettings());
+                break;
+            case Page.Storage:
+                PageTitle.Text = "Storage";
+                PageBody.Children.Add(SettingsBack());
+                PageBody.Children.Add(BuildStorage());
                 break;
             case Page.LibrarySettings:
                 PageTitle.Text = "Library settings";
@@ -478,21 +497,26 @@ internal sealed partial class Launcher : Window
         AddPagination(games.Length, pageSize);
     }
 
-    private GameCard BuildGameCard(Game game, bool showPlaytime = true)
+    private GameCard BuildGameCard(Game game)
     {
         var card = new GameCard
         {
             Title = game.Title,
             IsModded = game.IsModded && !_library.Preferences.HideTileModIndicator,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
-            ShowPlaytime = TrackPlaytime && !_library.Preferences.HideTilePlaytime && showPlaytime && game.PlaySeconds >= 60,
+            ShowPlaytime = TrackPlaytime && !_library.Preferences.HideTilePlaytime && game.PlaySeconds >= 60,
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
             ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
         };
-        var lastLaunched = game.LastPlayedUtc.HasValue ? "Last launched " + FormatDate(game.LastPlayedUtc) : "Never launched";
-        ToolTip.SetTip(card, game.Title + Environment.NewLine + lastLaunched + (game.IsModded ? Environment.NewLine + "Modded" : ""));
+        ToolTip.SetTip(card, GameCardTooltip(game));
         LoadCardArtwork(card, game);
         return card;
+    }
+
+    private string GameCardTooltip(Game game)
+    {
+        var lastLaunched = game.LastPlayedUtc.HasValue ? "Last launched " + FormatDate(game.LastPlayedUtc) : "Never launched";
+        return game.Title + Environment.NewLine + lastLaunched + (game.IsModded ? Environment.NewLine + "Modded" : "");
     }
 
     private void ShowCardGrid(UniformGrid grid)
@@ -570,10 +594,21 @@ internal sealed partial class Launcher : Window
         RenderGenres(game);
         RenderStoreTags(game);
         var playing = _playing.Contains(game.Id);
-        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
-        PlayActionLabel.Text = playing ? "Running" : "Play";
+        UpdateGamePlayAction(game, playing);
         RenderGameModAction(game);
         if (!_editingArtwork) LoadDetailsArtwork(game);
+    }
+
+    private void UpdateGamePlayAction(Game game, bool playing)
+    {
+        if (game.SetupTransferId != null)
+        {
+            PlayGame.IsEnabled = CanSetUpTransferGame(game);
+            PlayActionLabel.Text = PlayGame.IsEnabled ? "Set up executable" : LinkedTransferStatus(game);
+            return;
+        }
+        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
+        PlayActionLabel.Text = playing ? "Running" : "Play";
     }
 
     private static string FormatDate(DateTime? utc) => utc?.ToLocalTime().ToString("d", CultureInfo.CurrentCulture) ?? "Never";
@@ -633,17 +668,17 @@ internal sealed partial class Launcher : Window
         _confirmingClose = true;
         try
         {
-            var closingMessage = TrackPlaytime ? "Close LG Launcher and save playtime so far? Your games will keep running."
-                : "Close LG Launcher? Your games will keep running.";
+            var closingMessage = TrackPlaytime ? "Close Loosey Launcher and save playtime so far? Your games will keep running."
+                : "Close Loosey Launcher? Your games will keep running.";
             if (_playing.Count > 0 && !await Confirm("Games are running", closingMessage)) return;
             var snapshots = _sessions.CurrentTime();
-            foreach (var game in _library.Games)
-                if (snapshots.TryGetValue(game.Id, out var seconds)) game.PlaySeconds += seconds;
+            var previousTotals = _library.Games.Where(game => snapshots.ContainsKey(game.Id))
+                .Select(game => (Game: game, game.PlaySeconds)).ToArray();
+            foreach (var entry in previousTotals) entry.Game.RecordPlaytime(snapshots[entry.Game.Id]);
             if (!Save())
             {
-                foreach (var game in _library.Games)
-                    if (snapshots.TryGetValue(game.Id, out var seconds)) game.PlaySeconds -= seconds;
-                if (!await Confirm("Library could not be saved", "Close LG Launcher and discard unsaved changes?")) return;
+                foreach (var entry in previousTotals) entry.Game.PlaySeconds = entry.PlaySeconds;
+                if (!await Confirm("Library could not be saved", "Close Loosey Launcher and discard unsaved changes?")) return;
             }
             _allowClose = true;
             Dispatcher.UIThread.Post(Close);
@@ -702,10 +737,12 @@ internal sealed partial class Launcher : Window
         Status("Scanning library folder…");
         try
         {
-            var found = await Task.Run(() => Discovery.Scan(folder, work.Token), work.Token);
+            var found = await Task.Run(() => Discovery.Scan(folder, work.Token, IsWebDownloadIncomplete), work.Token);
             if (_scan != work || _closed) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
+            var previous = _discoveries;
             _discoveries = found.Where(item => !excluded.Contains(item.Path)).ToList();
+            RecordNewDiscoveries(previous);
             RefreshDiscoveriesAfterScan();
             if (StatusText.Text == "Scanning library folder…") Status("");
         }
@@ -743,12 +780,19 @@ internal sealed partial class Launcher : Window
     private void Launch(Game? game)
     {
         if (_updateHandoff) return;
-        if (game == null || _playing.Contains(game.Id)) return;
+        if (game == null || game.SetupTransferId != null || _playing.Contains(game.Id)) return;
+        if (!string.IsNullOrEmpty(game.Path) && IsWebDownloadIncomplete(game.Path))
+        {
+            Status("Wait for the game executable to finish downloading.");
+            return;
+        }
         if (!CanPlayWithMods(game)) { Status("Finish or recover the mod file operation before launching this game."); return; }
         try
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            ApplyGameplayTransferPreference();
+            UpdateArtworkOptimization();
             game.LastPlayedUtc = DateTime.UtcNow;
             if (Save()) Status("Launched " + game.Title + ".");
             if (_scan != null) { _rescan = true; _scan.Cancel(); _scan = null; }
@@ -768,11 +812,12 @@ internal sealed partial class Launcher : Window
     private void EndSession(string id, long seconds)
     {
         if (_closed || _allowClose || !_playing.Remove(id)) return;
+        ApplyGameplayTransferPreference();
         seconds = _sessions.Acknowledge(id);
         var returnedFromPlay = _playing.Count == 0;
         if (returnedFromPlay) RecordGameReturn();
         var game = _library.Games.Find(entry => entry.Id == id);
-        if (game != null) game.PlaySeconds += seconds;
+        game?.RecordPlaytime(seconds);
         var saved = (game != null || returnedFromPlay) && Save();
         if (saved && game != null && TrackPlaytime) Status("Saved playtime for " + game.Title + ".");
         if (returnedFromPlay)
@@ -781,6 +826,7 @@ internal sealed partial class Launcher : Window
             if (_rescan) { _rescan = false; Scan(); }
             foreach (var pending in _pendingMatches.ToArray()) TryMatch(pending);
             QueueSteamMetadata();
+            UpdateArtworkOptimization();
             if (_rssRefreshPending) RequestRssRefresh();
         }
         Render();
@@ -800,7 +846,7 @@ internal sealed partial class Launcher : Window
         var token = _background.Token;
         try
         {
-            var match = SteamCatalog.ExactMatch(title, await _steam.Search(title, token));
+            var match = SteamCatalog.ExactMatch(title, await _steam.Search(title, token, allowFallback: false));
             if (token.IsCancellationRequested || !_library.Games.Contains(game) || title != game.Title || game.SteamId > 0) return;
             if (match == null) { Status("No exact Steam match. Use Edit game to select one."); return; }
             game.SteamId = match.Id;
