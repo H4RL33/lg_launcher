@@ -471,7 +471,7 @@ internal sealed partial class Launcher
 
     private Button BuildChoicePicker<T>(string title, IEnumerable<T> choices, T current, Func<T, string> format, Func<T, bool> select,
         bool textSearch = false, bool wrapLabel = false, Action<T, Action<T>>? editCustom = null, bool textOnly = false,
-        Func<T, string>? currentLabel = null, Func<T, SymbolIcon>? choiceIcon = null)
+        Func<T, string>? currentLabel = null, Func<T, Control>? choiceIcon = null)
     {
         var value = Label("");
         value.VerticalAlignment = VerticalAlignment.Center;

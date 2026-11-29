@@ -130,7 +130,7 @@ internal sealed partial class Launcher
         {
             try
             {
-                var path = await PickFile(this, "Import a feed or an OPML subscription list", RssFiles, null);
+                var path = await PickLocalPath("Import a feed or an OPML subscription list", null, RssFiles);
                 if (path == null) return;
                 message.Text = "Reading file…";
                 var sources = await Task.Run(() => RssReader.Import(path));

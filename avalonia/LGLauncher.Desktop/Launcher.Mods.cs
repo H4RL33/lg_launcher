@@ -894,7 +894,7 @@ internal sealed partial class Launcher
 
             async Task ChooseExecutable()
             {
-                if (await PickFile(this, "Choose the rendering executable", Executables, root) is { } selected && CanChoose())
+                if (await PickLocalPath("Choose the rendering executable", root, Executables) is { } selected && CanChoose())
                     executable = executableText.Text = selected;
             }
         }
@@ -938,7 +938,7 @@ internal sealed partial class Launcher
                 {
                     setup.Body.Children.Add(Label("Download the .addon64 file for this game from its RenoDX mod page, then browse for it here.", muted: true));
                     importedAddon = new MediaFileField("RenoDX add-on", "No file selected", false, null, null,
-                        () => PickFile(this, "Choose a RenoDX add-on", RenoDxAddonFile, null));
+                        () => PickLocalPath("Choose a RenoDX add-on", null, RenoDxAddonFile));
                     setup.Body.Children.Add(importedAddon);
                 }
                 if (existing?.HasDependency(ModRenoDxOption.ReShadeRequirement) != true)
@@ -997,7 +997,7 @@ internal sealed partial class Launcher
 
             async Task ChooseExecutable()
             {
-                if (await PickFile(this, "Choose the rendering executable", Executables, root) is { } selected && CanChoose())
+                if (await PickLocalPath("Choose the rendering executable", root, Executables) is { } selected && CanChoose())
                     executable = executableText.Text = selected;
             }
         }
@@ -1162,7 +1162,7 @@ internal sealed partial class Launcher
 
         async Task ChooseExecutable()
         {
-            if (await PickFile(this, "Choose the rendering executable", Executables, root) is { } selected && CanChoose())
+            if (await PickLocalPath("Choose the rendering executable", root, Executables) is { } selected && CanChoose())
                 executable = executableText.Text = selected;
         }
     }
@@ -1558,7 +1558,7 @@ internal sealed partial class Launcher
                 replace.IsEnabled = false;
                 try
                 {
-                    var path = await PickFile(this, "Choose the updated RenoDX add-on", RenoDxAddonFile, null);
+                    var path = await PickLocalPath("Choose the updated RenoDX add-on", null, RenoDxAddonFile);
                     if (path == null || !Open()) return;
                     replacementPath = path;
                     SelectAction("replace");
@@ -1875,12 +1875,8 @@ internal sealed partial class Launcher
     private bool StillSelected(Game game, Game snapshot) => !_closed && _modListGame == game && game.Path == snapshot.Path &&
         game.SteamId == snapshot.SteamId && game.Title == snapshot.Title;
 
-    private async Task<string?> PickModRoot(string? directory)
-    {
-        var start = Directory.Exists(directory) ? await StorageProvider.TryGetFolderFromPathAsync(directory!) : null;
-        var folders = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose the game folder", SuggestedStartLocation = start });
-        return folders.FirstOrDefault()?.TryGetLocalPath();
-    }
+    private Task<string?> PickModRoot(string? directory) =>
+        PickLocalPath("Choose the game folder", directory);
 
     private static bool ExternalOptiScaler(string? directory) => directory != null &&
         (File.Exists(Path.Combine(directory, "OptiScaler.ini")) || File.Exists(Path.Combine(directory, "OptiScaler.dll")) ||

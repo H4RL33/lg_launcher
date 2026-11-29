@@ -52,7 +52,12 @@ internal sealed partial class Launcher
 
     private void NavigateHistoryButton(int direction)
     {
-        if (_closed || _updateHandoff || DialogHost.HasModal) return;
+        if (_closed || _updateHandoff) return;
+        if (DialogHost.HasModal)
+        {
+            if (_localPickerHistory.Count > 0) _localPickerHistory[^1](direction);
+            return;
+        }
         if (_page == Page.Web)
         {
             switch (_webView)
