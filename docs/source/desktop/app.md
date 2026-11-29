@@ -37,7 +37,7 @@ Bundles the upstream license notices for NVorbis, Concentus.Oggfile, and Concent
 
 ## `avalonia/LGLauncher.Desktop/Program.cs`
 
-Provides the desktop process entry point. It separates a normal single-instance launch from early update worker, restart, and verification arguments, including the mod fixture runner. The worker and restart modes retain whether the package is Windows Setup or a portable executable so they can find the correct staging directory. Both Setup and portable launches resolve the running account's Local Application Data known folder and append `LG Launcher`. An existing Windows instance receives an activation signal. Smoke modes, including `--verify-setup` and `--verify-web`, take an explicit fixture directory and preview path.
+Provides the desktop process entry point. It separates a normal single-instance launch from early update worker, restart, and verification arguments, including the mod fixture runner. The worker and restart modes retain whether the package is Windows Setup or a portable executable so they can find the correct staging directory. Both Setup and portable launches resolve the running account's Local Application Data known folder and keep the existing `%LOCALAPPDATA%\LG Launcher` profile directory. An existing Windows instance receives an activation signal. Smoke modes, including `--verify-setup` and `--verify-web`, take an explicit fixture directory and preview path.
 
 The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode)
 
@@ -50,7 +50,7 @@ The renderer restart launches a replacement process that waits for the single-in
 
 ## `avalonia/LGLauncher.Desktop/App.axaml`
 
-Assembles the application's dark Fluent theme and shared LG Launcher styles. It also makes the window decoration template available to the compositor-frame bridge.
+Assembles the application's dark Fluent theme and shared Loosey Launcher styles. It also makes the window decoration template available to the compositor-frame bridge.
 
 - **Depends on** the Avalonia Fluent theme, the `WindowDrawnDecorations` template contract, and the shared component stylesheet.
 - **Used by** `App.axaml.cs` when loading the application and by the launcher and splash at runtime. `WindowsDesktop.UseCompositorFrame` uses the decoration resource by key.
@@ -81,7 +81,7 @@ The collection list wires realized rows to the shared context menu so users can 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.axaml.cs`
 
-Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
+Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
 
 Home hosts the complete library in a virtualised grid. Home and collection member grids fit the available width up to the saved tile column limit and use the minimum tile width and gaps. The sidebar exposes Home, Collections, Web, and RSS. The status bar leads to Discoveries. The window stops transfers and releases browser controllers when it closes. Game details display playtime according to the saved setting and show Modded status from managed installations.
 
@@ -111,7 +111,7 @@ Coordinates the initial library scan, update check, and splash progress. The spl
 
 ## `avalonia/LGLauncher.Desktop/StartupWindow.axaml`
 
-Defines the splash window's artwork, contrast gradients, operation text, and progress bar. The splash owns a small independent visual surface so startup can report progress before the main window opens.
+Defines the splash window's Loosey Launcher title, artwork, contrast gradients, operation text, and progress bar. The splash owns a small independent visual surface so startup can report progress before the main window opens.
 
 - **Depends on** Avalonia window and panel controls, theme brush and font tokens, the shared `lg-progress` style, and the paired `StartupWindow` code-behind.
 - **Used by** `StartupWindow.axaml.cs` to display the embedded artwork and update progress, and by `Launcher.Verification.cs` for splash layout checks.
@@ -129,7 +129,7 @@ Loads the splash artwork and updates the operation label and progress bar. It ap
 
 ## `avalonia/LGLauncher.Desktop/WindowsDesktop.cs`
 
-Keeps Windows platform work outside the page code. It manages the startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup.
+Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup.
 
 - **Depends on** Avalonia's window, compositor, and imaging APIs, `LG.CustomWindowDecorations` from `App.axaml`, the current-user registry, and the Win32/DWM/GDI/Shell interop APIs.
 - **Used by** the main and splash windows for chrome, `Launcher.Behaviour.cs` for the startup registration, `Launcher.Settings.cs` for motion preferences, `Launcher.Artwork.cs` for pointer tracking and icon fallback, and the smoke tests for native captions.

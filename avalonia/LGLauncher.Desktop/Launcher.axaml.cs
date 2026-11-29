@@ -61,7 +61,7 @@ internal sealed partial class Launcher : Window
     {
         InitializeComponent();
         DialogHost.Underlay = ShellSurface;
-        WindowTitle.Text = Title = $"LG Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}";
+        WindowTitle.Text = Title = $"Loosey Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}";
         _store = store;
         _library = library;
         _steam = new SteamCatalog(store.ArtworkDirectory, CanDecodeSteamArtwork);
@@ -637,8 +637,8 @@ internal sealed partial class Launcher : Window
         _confirmingClose = true;
         try
         {
-            var closingMessage = TrackPlaytime ? "Close LG Launcher and save playtime so far? Your games will keep running."
-                : "Close LG Launcher? Your games will keep running.";
+            var closingMessage = TrackPlaytime ? "Close Loosey Launcher and save playtime so far? Your games will keep running."
+                : "Close Loosey Launcher? Your games will keep running.";
             if (_playing.Count > 0 && !await Confirm("Games are running", closingMessage)) return;
             var snapshots = _sessions.CurrentTime();
             foreach (var game in _library.Games)
@@ -647,7 +647,7 @@ internal sealed partial class Launcher : Window
             {
                 foreach (var game in _library.Games)
                     if (snapshots.TryGetValue(game.Id, out var seconds)) game.PlaySeconds -= seconds;
-                if (!await Confirm("Library could not be saved", "Close LG Launcher and discard unsaved changes?")) return;
+                if (!await Confirm("Library could not be saved", "Close Loosey Launcher and discard unsaved changes?")) return;
             }
             _allowClose = true;
             Dispatcher.UIThread.Post(Close);

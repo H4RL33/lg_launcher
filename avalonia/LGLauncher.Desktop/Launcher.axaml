@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:lg="using:LGLauncher.Components"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
-        x:Class="LGLauncher.Launcher" Title="LG Launcher" Width="1230" Height="805" MinWidth="730" MinHeight="510"
+        x:Class="LGLauncher.Launcher" Title="Loosey Launcher" Width="1230" Height="805" MinWidth="730" MinHeight="510"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource LG.Canvas}" Foreground="{DynamicResource LG.Text}">
     <Window.Resources>
         <x:Double x:Key="LG.SidebarRowHeight">32</x:Double>
@@ -189,7 +189,7 @@
                                         Content="Request a mod" IsVisible="False"/>
                             </Grid>
                             <TextBlock x:Name="ModRequestScope" Classes="lg-muted" TextWrapping="Wrap" IsVisible="False"
-                                       Text="LG Launcher accepts requests only for game-agnostic mods that work across multiple games. For granular, per-game mod management, use a dedicated tool like Vortex."/>
+                                       Text="Loosey Launcher accepts requests only for game-agnostic mods that work across multiple games. For granular, per-game mod management, use a dedicated tool like Vortex."/>
                         </StackPanel>
                         <StackPanel x:Name="PageBody" Spacing="12"/>
                     </StackPanel>
@@ -255,7 +255,7 @@
                     </StackPanel>
                 </Button>
                 <Button Grid.Column="5" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
-                        VerticalAlignment="Center" AutomationProperties.Name="Support LG Launcher on Ko-fi" ToolTip.Tip="Support LG Launcher on Ko-fi">
+                        VerticalAlignment="Center" AutomationProperties.Name="Support Loosey Launcher on Ko-fi" ToolTip.Tip="Support Loosey Launcher on Ko-fi">
                     <lg:SymbolIcon Data="{DynamicResource LG.Icon.KoFi}" Width="17" Height="17"/>
                 </Button>
             </Grid>

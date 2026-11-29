@@ -66,7 +66,7 @@
       "kind": "component",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/StartupWindow.axaml",
-      "summary": "Fixed-size startup window with frosted-glass controller artwork on the right, gradient overlays, status text, and a compact progress bar.",
+      "summary": "Fixed-size startup window with the Loosey Launcher title, frosted-glass controller artwork on the right, gradient overlays, status text, and a compact progress bar.",
       "symbols": [
         "StartupWindow",
         "SplashArtwork",
@@ -1064,11 +1064,11 @@
         "EditGame",
         "ShowGameEditor",
         "AddFromFile",
-        "PickFile",
         "TrySteamAppId"
       ],
       "related": [
         "pattern.desktop.dialogs",
+        "pattern.desktop.local-picker",
         "style.list-box",
         "style.muted-text"
       ]
@@ -1430,11 +1430,12 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Browser.cs",
-      "summary": "Places the square address field and New tab icon above a full-height, evenly divided tab strip. Each tab contains its own close icon. The bookmark icon opens the saved list and current-page action. Opens the native WebView2 page on first navigation. Reload retries the last address when a tab’s controller fails. Mouse Back and Forward follow the active tab’s history. The Magnet confirmation offers an Always open checkbox. Browser preferences control single-tab visibility, the homepage, address bar searches, ad blocking, and pop-ups.",
+      "summary": "Places the square address field and New tab icon above a full-height, evenly divided tab strip. Each tab contains its own close icon. The bookmark icon animates the saved list into view with the current-page action. The tab strip slides up and down when hidden or shown. Opens the native WebView2 page on first navigation. Reload retries the last address when a tab’s controller fails. Mouse Back and Forward follow the active tab’s history. The Magnet confirmation offers an Always open checkbox. Browser preferences control single-tab visibility, the homepage, address bar searches, ad blocking, and pop-ups.",
       "symbols": [
         "BuildWebBrowser",
         "WebAddress",
         "WebTabStrip",
+        "WebTabBar",
         "WebAddressBar",
         "WebNewTab",
         "WebBookmarkList",
@@ -1496,6 +1497,15 @@
       "related": ["pattern.desktop.web-files", "pattern.desktop.web-downloads"]
     },
     {
+      "id": "pattern.desktop.local-picker",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Files.Picker.cs",
+      "summary": "Uses the shared Files listing, directory slide, Quick Access, and context menus in a titleless, fixed-height file or folder picker with a flush top path bar. The footer shows the selected path beside Cancel and confirmation. File mode filters the selectable files to the caller’s accepted types.",
+      "symbols": ["PickLocalPath", "PickWebDownloadFolder", "WebDownloadFolderFooter", "LocalPickerPath"],
+      "related": ["pattern.desktop.web-files", "pattern.desktop.web-file-actions", "component.modal-dialog"]
+    },
+    {
       "id": "pattern.desktop.web-file-actions",
       "kind": "pattern",
       "scope": "desktop",
@@ -1509,7 +1519,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs",
-      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, provider icons, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
+      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, bundled provider favicons, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
       "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "BuildFileViewerSettings"],
       "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files"]
     },
@@ -1616,7 +1626,7 @@
       "kind": "pattern",
       "scope": "gallery",
       "source": "avalonia/LGLauncher.Gallery/MainWindow.axaml",
-      "summary": "Demonstrates the shared library, status, input, and artwork components with sample data and actions. The gallery has no production library or release behaviour.",
+      "summary": "Demonstrates the shared library, status, input, and artwork components under the Loosey Launcher heading with sample data and actions. The gallery has no production library or release behaviour.",
       "symbols": [
         "MainWindow",
         "LibraryPage",
