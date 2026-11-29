@@ -1199,6 +1199,15 @@
       ]
     },
     {
+      "id": "pattern.desktop.storage",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
+      "summary": "Displays the profile volume with a four-segment usage bar and labelled values, the fetched artwork optimization switch and measured savings.",
+      "symbols": ["BuildStorage", "AddVolumeUsage", "StorageVolumeBar", "UpdateArtworkOptimization"],
+      "related": ["pattern.desktop.preference-controls", "style.section", "style.toggle-switch", "token.neutral", "token.line"]
+    },
+    {
       "id": "pattern.desktop.library-settings",
       "kind": "pattern",
       "scope": "desktop",

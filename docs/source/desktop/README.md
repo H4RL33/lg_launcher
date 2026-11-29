@@ -9,7 +9,7 @@ The Windows production build enters through `Program.Main`, then Avalonia's clas
 | [Application shell and startup](app.md) | Project references, entry point, splash, window chrome, profile startup, game launch, discovery scanning, and the main view. |
 | [Library views and navigation](library.md) | Home shelves, browsing or editing collections, history, and search. |
 | [Game artwork and Steam metadata](steam.md) | Artwork framing, shared glass, icons, logo cache, genres, tags, or Steam refresh. |
-| [Preferences and dialogs](settings.md) | Appearance, settings dependencies, app behaviour, edit game, and modal workflows. |
+| [Preferences and dialogs](settings.md) | Storage, artwork optimization, Appearance, settings dependencies, app behaviour, edit game, and modal workflows. |
 | [Managed mods](mods.md) | Package cache, OptiScaler compatibility, ReShade setup and upgrades, game-folder transactions, and verification. |
 | [Web workspace](web.md) | Windows browser tabs, bookmarks, downloads, Magnet links, local files, and the shared file and folder picker. |
 | [RSS and Atom](rss.md) | Subscriptions, imports, parsing, article views, caching, and images. |
