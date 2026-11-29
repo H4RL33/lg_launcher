@@ -45,6 +45,7 @@ internal sealed partial class Launcher
         await VerifyRssTorrentDescriptors();
         await VerifyRssEnclosureLimit();
         await VerifyRssCacheWriteLimit();
+        await VerifyRssNotificationIdentity();
         RssNav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(_page == Page.Rss && RssNav.Classes.Contains("selected"), "The sidebar RSS button did not open the reader.");
         Navigate(Page.Home);
@@ -291,14 +292,15 @@ internal sealed partial class Launcher
         var reader = new RssReader(Program.DataDirectory, client);
         var remoteCache = Path.Combine(Program.DataDirectory, "rss", remote.Id.ToString("N") + ".json");
         File.WriteAllText(remoteCache, """
-            {"Title":"Old Atom feed","Articles":[{"Title":"Cached article","Text":"Old rich text","Blocks":[]}],"ETag":"\"article-feed\""}
+            {"Title":"Old Atom feed","Articles":[{"Title":"Cached article","Text":"Old rich text","Blocks":[]}],"ETag":"\"article-feed\"","MarkupVersion":1}
             """);
         var first = await reader.Refresh(remote, CancellationToken.None);
         var second = await reader.Refresh(remote, CancellationToken.None);
         var atomArticle = first.Snapshot?.Articles.Single();
         Require(atomArticle?.Link == "https://example.org/news/story" &&
+            atomArticle.PublisherId == "tag:example.org,2026:story" &&
             atomArticle.Blocks?.Single(block => block.Image != null).Image == "https://example.org/news/media/photo.png" &&
-            second.Snapshot?.Articles.Single().Title == "Atom story" && second.Error == null,
+            second.Snapshot?.Articles.Single().PublisherId == atomArticle.PublisherId && second.Error == null,
             "Atom parsing or conditional refresh failed.");
         var hostile = Path.Combine(Program.DataDirectory, "forbidden.xml");
         File.WriteAllText(hostile, """<!DOCTYPE rss [<!ENTITY test "malformed">]><rss><channel><title>&test;</title></channel></rss>""");
@@ -468,6 +470,61 @@ internal sealed partial class Launcher
         markup.Value = "<ul><li><p>One</p></li><li><p>Two</p></li></ul>";
         Require(RssMarkup.PlainText(RssMarkup.Read(markup, html: true, origin: null)) == "• One\n• Two",
             "Paragraphs inside list items separated list markers from their text.");
+        var prefix = "Portal 2 " + new string('x', 159_990);
+        markup.Value = prefix + Char.ConvertFromUtf32(0x1F3AE);
+        var limited = RssMarkup.PlainText(RssMarkup.Read(markup, html: true, origin: null));
+        Require(limited == prefix && LauncherNotifications.MatchGameTitles(limited, ["Portal 2"]).SequenceEqual(["Portal 2"]),
+            "The RSS text limit split a supplementary character or prevented matching the retained text.");
+    }
+
+    private async Task VerifyRssNotificationIdentity()
+    {
+        var path = Path.Combine(Program.DataDirectory, "rss-identities.xml");
+        var feed = new RssSubscription { Id = Guid.NewGuid(), IsFile = true, Location = path, Enabled = true };
+        var cache = Directory.CreateDirectory(Path.Combine(Program.DataDirectory, "rss"));
+        File.WriteAllText(Path.Combine(cache.FullName, feed.Id.ToString("N") + ".json"), """
+            {"Title":"Shared links","Articles":[{"Title":"First item","Link":"https://example.org/news","Text":""}],"MarkupVersion":1}
+            """);
+        File.WriteAllText(path, """
+            <rss version="2.0"><channel><title>Shared links</title>
+              <item><title>Second item</title><link>https://example.org/news</link><guid isPermaLink="false">second</guid></item>
+              <item><title>First item</title><link>https://example.org/news</link><guid isPermaLink="false">first</guid></item>
+              <item><title>Duplicate copy</title><link>https://example.org/new-url</link><guid isPermaLink="false">first</guid></item>
+            </channel></rss>
+            """);
+        var refresh = await _rssReader.Refresh(feed, CancellationToken.None);
+        var snapshot = refresh.Snapshot
+            ?? throw new InvalidOperationException("The RSS identity fixture did not load.");
+        var previous = refresh.Previous ?? throw new InvalidOperationException("The legacy RSS baseline did not load.");
+        var keys = snapshot.Articles.Select(article => RssNotificationKey(feed.Id, article)).ToArray();
+        Require(keys[0] != keys[1] && keys[1] == keys[2],
+            "RSS identities collapsed distinct entries sharing a link or duplicated an entry that changed its link.");
+        var legacyKey = LegacyRssNotificationKey(feed.Id, previous.Articles.Single());
+        foreach (var recorded in new[] { null, new[] { legacyKey } })
+        {
+            var (newEntries, observed) = BuildRssObservation(feed.Id, previous, snapshot, recorded);
+            Require(newEntries.Single().Article.Title == "Second item" && observed.SequenceEqual(keys.Take(2)),
+                "Migrating a legacy cursor repeated an existing article or skipped a distinct new item with the same link.");
+            var (repeated, _) = BuildRssObservation(feed.Id, snapshot, snapshot, observed);
+            Require(repeated.Length == 0, "Rechecking the migrated feed repeated a notification.");
+        }
+
+        RssSubscriptions.Add(feed);
+        _rssSnapshots.Add(feed.Id, snapshot);
+        try
+        {
+            var currentItem = new LauncherNotification(LauncherNotificationKind.Rss, keys[0], "Second item", "");
+            var legacyItem = new LauncherNotification(LauncherNotificationKind.Rss, legacyKey, "First item", "");
+            Require(FindRssNotificationArticle(currentItem)?.Article.Title == "Second item" &&
+                FindRssNotificationArticle(legacyItem)?.Article.Title == "First item",
+                "The notification history could not distinguish RSS articles sharing the same link.");
+        }
+        finally
+        {
+            _rssSnapshots.Remove(feed.Id);
+            RssSubscriptions.Remove(feed);
+        }
+        _rssReader.RemoveCache(feed.Id);
     }
 
     private async Task VerifyRssEnclosureLimit()
@@ -721,7 +778,7 @@ internal sealed partial class Launcher
             {
                 Content = new StringContent("""
                     <feed xmlns="http://www.w3.org/2005/Atom" xml:base="/news/"><title>Atom News</title>
-                    <entry><title>Atom story</title><link href="story"/><content type="xhtml">
+                    <entry><title>Atom story</title><id>tag:example.org,2026:story</id><link href="story"/><content type="xhtml">
                     <div xmlns="http://www.w3.org/1999/xhtml" xml:base="media/"><p>News summary</p>
                     <img src="photo.png" alt="A photo" /></div></content></entry></feed>
                     """),
