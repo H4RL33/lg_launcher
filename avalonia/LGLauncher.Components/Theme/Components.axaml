@@ -254,9 +254,13 @@
                                 <Panel>
                                     <Image Source="{TemplateBinding Artwork}" Stretch="UniformToFill" IsHitTestVisible="False"/>
                                     <Grid ColumnDefinitions="3*,2*" Margin="16,0" IsHitTestVisible="False">
-                                        <TextBlock Name="LandscapeTitle" Text="{TemplateBinding Title}" Foreground="White"
-                                                   FontSize="{DynamicResource LG.Font.17}" FontWeight="SemiBold" VerticalAlignment="Center"
-                                                   TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                        <Border Name="LandscapeTitleBacking" Grid.ColumnSpan="2" Background="#CC0E111C" Padding="6,3"
+                                                CornerRadius="{DynamicResource LG.ControlRadius}"
+                                                HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Name="LandscapeTitle" Text="{TemplateBinding Title}" Foreground="White"
+                                                       FontSize="{DynamicResource LG.Font.17}" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                        </Border>
                                         <Grid Name="LandscapeLogoLayout" RowDefinitions="*,Auto,*">
                                             <Image Name="LandscapeLogo" Grid.Row="1" Source="{TemplateBinding Logo}" Stretch="Uniform"
                                                    HorizontalAlignment="Left" MaxHeight="76"/>
@@ -268,7 +272,7 @@
                         </Grid>
                     </ControlTemplate>
                 </Setter>
-                <Style Selector="^:has-logo /template/ TextBlock#LandscapeTitle">
+                <Style Selector="^:has-logo /template/ Border#LandscapeTitleBacking">
                     <Setter Property="IsVisible" Value="False"/>
                 </Style>
                 <Style Selector="^:pointerover /template/ Border#LandscapeOutline, ^:focus-visible /template/ Border#LandscapeOutline">

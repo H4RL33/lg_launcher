@@ -450,5 +450,16 @@ internal static class CoreTests
             ["Control", "Star Voyage", "Portal 2", "Portal 20", "Portal 3", "Hades"]);
         Check(titles.SequenceEqual(["Star Voyage", "Portal 2", "Portal 20", "Hades"]),
             "RSS title matching handles punctuation, case, word boundaries, and multiple games");
+        Check(LauncherNotifications.MatchGameTitles("Portal 2 and \uD83D", ["Portal 2"]).SequenceEqual(["Portal 2"]),
+            "An incomplete surrogate in cached body text does not prevent game matching");
+
+        var largeFeed = Guid.NewGuid();
+        var articles = Enumerable.Range(0, 120_000).Select(index => "Rss:" + index.ToString("X64")).ToArray();
+        history = new LauncherNotifications(path);
+        history.Add([], largeFeed, articles);
+        history = new LauncherNotifications(path);
+        Check(history.Items.Single().Read && history.ObservedRss(feed)?.Single() == "baseline" &&
+            history.ObservedRss(largeFeed)?.FirstOrDefault() == articles[0],
+            "An oversized RSS baseline preserves history, read state and other feed cursors across restart");
     }
 }

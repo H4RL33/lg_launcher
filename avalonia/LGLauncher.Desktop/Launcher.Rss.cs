@@ -326,6 +326,11 @@ internal sealed partial class Launcher
         if (!SaveRss(() => RssSubscriptions.Insert(index, feed))) return;
         _rssSnapshots.Remove(feed.Id);
         _rssErrors.Remove(feed.Id);
+        try { _notifications.ForgetRss(feed.Id); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Status("Could not save notification history.");
+        }
         if (_rssRefreshing) _rssCacheToRemove.Add(feed.Id);
         else _rssReader.RemoveCache(feed.Id);
         RestartRssTimer();

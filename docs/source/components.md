@@ -16,7 +16,7 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 `GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width.
 
-`LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. `LogoVerticalPosition` distributes the free space above and below the left-aligned logo on a 0–100 scale. The title stays vertically centred when a logo is unavailable and supplies the accessible action label in both display states. The host owns the media and command.
+`LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. `LogoVerticalPosition` distributes the free space above and below the left-aligned logo on a 0–100 scale. When a logo is unavailable, the title stays vertically centred with a small dark backing for contrast on bright artwork. The title supplies the accessible action label in both display states. The host owns the media and command.
 
 [Source](../../avalonia/LGLauncher.Components/Widgets.cs)
 

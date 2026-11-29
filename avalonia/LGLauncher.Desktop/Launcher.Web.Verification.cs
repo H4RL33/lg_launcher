@@ -1239,6 +1239,35 @@ internal sealed partial class Launcher
         var completed = queue.Items.Single(item => item.Snapshot.Name == "awaiting-setup.zip");
         await LinkTransferToGame(FindWebTableRow(_webDownloads!, completed.Snapshot.Name), completed);
         Capture(preview);
+        await VerifyLinkedTransfersDuringClose(queue);
+    }
+
+    private async Task VerifyLinkedTransfersDuringClose(WebTransfers queue)
+    {
+        await LinkActiveDownload("shutdown-active.zip", completesOnClose: false);
+        await LinkActiveDownload("shutdown-complete.zip", completesOnClose: true);
+        await StopWebTransfersForCloseAsync();
+
+        async Task LinkActiveDownload(string name, bool completesOnClose)
+        {
+            Navigate(Page.Web);
+            SelectWebView(WebView.Downloads);
+            var path = queue.ReserveBrowserPath(name);
+            var partial = path + ".crdownload";
+            await File.WriteAllTextAsync(partial, "Fixture");
+            var state = WebDownloadState.Active;
+            queue.TrackBrowserDownload(path, () => new(7, 14, state), () =>
+            {
+                if (completesOnClose)
+                {
+                    File.Move(partial, path);
+                    state = WebDownloadState.Completed;
+                }
+                else state = WebDownloadState.Cancelled;
+            });
+            var transfer = queue.Items.Single(item => item.Snapshot.Name == name);
+            await LinkTransferToGame(FindWebTableRow(_webDownloads!, name), transfer);
+        }
     }
 
     private async Task VerifyTransferGuards()
@@ -1285,7 +1314,17 @@ internal sealed partial class Launcher
 
     internal void VerifyTransferReopen(string preview)
     {
-        var game = _library.Games.Single(game => game.SetupTransferOutcome == "Awaiting setup");
+        var interrupted = _library.Games.Single(game => game.Title == "shutdown-active");
+        Require(interrupted.Path == "" && GetEntry(interrupted).TransferStatus == "Transfer interrupted",
+            $"Quit recorded an unfinished transfer as {GetEntry(interrupted).TransferStatus}.");
+        var cancelled = _library.Games.Single(game => game.Title == "queued-game");
+        Require(cancelled.SetupTransferOutcome == "Cancelled", "Quit lost the transfer's explicit cancellation.");
+        var finishedDuringClose = _library.Games.Single(game => game.Title == "shutdown-complete");
+        Require(finishedDuringClose.SetupTransferOutcome == "Awaiting setup" && finishedDuringClose.Path == "" &&
+            File.ReadAllText(Path.Combine(WebDownloadDirectory, "shutdown-complete.zip")) == "Fixture",
+            "Quit lost the published output or setup status of a transfer that finished during shutdown.");
+
+        var game = _library.Games.Single(game => game.Title == "awaiting-setup");
         SelectGame(game);
         UpdateLayout();
         Require(_webTransfers == null && game.Path == "" && GetEntry(game).TransferStatus == "Awaiting setup" &&
