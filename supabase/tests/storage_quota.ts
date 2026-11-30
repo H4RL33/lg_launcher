@@ -7,11 +7,11 @@ const oldMigrations = [
     "20261130073501_loosey_social_friends.sql",
     "20261130075723_loosey_social_request_alerts.sql",
     "20261130091436_loosey_social_proof_admission.sql",
-    "20261130104604_loosey_numeric_friend_codes.sql",
-    "20261130104821_loosey_community_screenshots.sql",
-    "20261130104838_loosey_game_activity.sql",
+    "20261130183912_loosey_numeric_friend_codes.sql",
+    "20261130183915_loosey_community_screenshots.sql",
+    "20261130183918_loosey_game_activity.sql",
 ];
-const quotaMigration = "20261130111501_loosey_account_storage_quota.sql";
+const quotaMigration = "20261130183921_loosey_account_storage_quota.sql";
 const limit = 1_000_000_000;
 const owner = "10000000-0000-0000-0000-000000000001";
 const peer = "10000000-0000-0000-0000-000000000002";
