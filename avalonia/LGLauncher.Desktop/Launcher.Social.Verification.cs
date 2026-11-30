@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -42,6 +43,10 @@ internal sealed partial class Launcher
         UpdateLayout();
         Require(_page == Page.SocialSettings && ActiveModDialog == null && SocialToggle().IsChecked == true,
             "The Social settings row did not open its preference page.");
+        Require(PageBody.Children.OfType<HeaderedContentControl>().Any(panel =>
+                Equals(panel.Header, "Account") && panel.Classes.Contains("lg-section") &&
+                panel.GetVisualDescendants().Contains(SocialToggle())),
+            "The Social switch was outside the shared settings panel.");
         Require(SocialProfileButton.IsVisible && _socialWidgetUsername?.Text == "Sign in" &&
             _socialWidgetChevron?.IsVisible == false && fixture.RequestCount == 0,
             "The signed-out widget did not offer sign-in without contacting the service.");
@@ -209,7 +214,13 @@ internal sealed partial class Launcher
             "Disabling Social did not save the preference.");
         Press(SocialProfileButton);
         Require(ActiveModDialog == null, "The hidden account button could still open the sign-in modal.");
-        Capture(Path.Combine(captures, "social-settings-disabled.png"));
+        foreach (var (width, height) in sizes)
+        {
+            await ResizeWindow(width, height);
+            Require(toggle.IsEffectivelyVisible && toggle.IsChecked == false,
+                "The disabled Social switch was unavailable after resizing.");
+            Capture(Path.Combine(captures, $"social-settings-disabled-{width}.png"));
+        }
         toggle.IsChecked = true;
         Require(SocialEnabled && SocialProfileButton.IsVisible && _socialSession == null,
             "Re-enabling Social did not restore titlebar sign-in.");

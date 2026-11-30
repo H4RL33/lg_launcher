@@ -1285,9 +1285,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.cs",
-      "summary": "The titlebar opens the sign-in form or Profile. The sign-in form explains proof of work and shows progress for signing in or creating an account. Account creation displays the private sign-in number with a Copy action.",
+      "summary": "Social settings places Enable Social in the shared Account section panel. The titlebar opens the sign-in form or Profile. The form explains proof of work and shows progress for sign-in and enrollment. Enrollment displays the private sign-in number with a Copy action.",
       "symbols": ["ShowSocialTools", "BuildSocialSettings", "SocialEnrollmentNumber"],
-      "related": ["component.modal-dialog", "style.modal-field", "style.progress-bar", "style.button.quiet", "style.button.settings-row", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
+      "related": ["component.modal-dialog", "style.modal-field", "style.progress-bar", "style.button.quiet", "style.button.settings-row", "style.section", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
     },
     {
       "id": "component.social-avatar",

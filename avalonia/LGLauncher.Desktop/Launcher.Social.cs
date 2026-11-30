@@ -25,9 +25,10 @@ internal sealed partial class Launcher
     private bool SocialToolsAvailable => _socialAccounts != null || ConfiguredSocialService() != null;
     private bool SocialEnabled => !_library.Preferences.DisableSocialTools;
 
-    private Control BuildSocialSettings() => PreferenceToggle("Enable Social",
-        "Use your profile, Friends, and social notifications. Turning this off signs you out and hides the account button.",
-        SocialEnabled, enabled => _library.Preferences.DisableSocialTools = !enabled, ApplySocialPreference);
+    private Control BuildSocialSettings() => Section("Account",
+        PreferenceToggle("Enable Social",
+            "Use your profile, Friends, and social notifications. Turning this off signs you out and hides the account button.",
+            SocialEnabled, enabled => _library.Preferences.DisableSocialTools = !enabled, ApplySocialPreference));
 
     private void ApplySocialPreference()
     {
