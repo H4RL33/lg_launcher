@@ -1305,7 +1305,16 @@
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs",
       "summary": "Shows the signed-in account next to the window controls. The drop-down opens Profile or Friends and separates Sign out.",
       "symbols": ["InitializeSocialWidget", "OpenSocialMenu", "ShowSocialFriends"],
-      "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet"]
+      "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet", "pattern.desktop.social-friends"]
+    },
+    {
+      "id": "pattern.desktop.social-friends",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs",
+      "summary": "Uses the shared modal and avatar controls for friend-code requests, accepted friends, presence, and activity sharing.",
+      "symbols": ["ShowSocialFriends", "FriendRow", "FriendStatus"],
+      "related": ["component.modal-dialog", "component.social-avatar", "style.preference-row", "pattern.desktop.social-widget"]
     },
     {
       "id": "pattern.desktop.preference-controls",

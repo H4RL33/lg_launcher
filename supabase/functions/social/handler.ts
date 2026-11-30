@@ -1,4 +1,5 @@
-type Action = "reserve" | "activate" | "signin" | "get" | "patch" | "revoke";
+type FriendAction = "request" | "accept" | "remove" | "sync" | "avatar";
+type Action = "reserve" | "activate" | "signin" | "get" | "patch" | "revoke" | FriendAction;
 
 interface HandlerOptions {
     projectUrl?: string;
@@ -27,6 +28,10 @@ interface Command extends Partial<RequestError> {
     bio?: string;
     avatar?: string | null;
     includeAvatar?: boolean;
+    id?: string;
+    status?: string;
+    game?: string;
+    activityId?: string;
 }
 
 interface ParsedBody {
@@ -43,6 +48,10 @@ interface RpcResult {
     revision?: string;
     profile?: { username: string; bio: string; friendCode: string; hasAvatar: boolean };
     avatar?: string;
+    friends?: unknown[];
+    incoming?: unknown[];
+    outgoing?: unknown[];
+    events?: unknown[];
 }
 
 const routes = new Map<string, Action>([
@@ -53,18 +62,24 @@ const routes = new Map<string, Action>([
     ["GET /v1/me/avatar", "get"],
     ["PATCH /v1/me", "patch"],
     ["DELETE /v1/session", "revoke"],
+    ["POST /v1/friends/requests", "request"],
+    ["POST /v1/friends/accept", "accept"],
+    ["POST /v1/friends/remove", "remove"],
+    ["POST /v1/friends/sync", "sync"],
 ]);
 
 const tokenPattern = /^[a-f0-9]{64}$/i;
 const revisionPattern = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const matchRevision = new RegExp(`^"(${revisionPattern})"$`);
 const bareRevision = new RegExp(`^${revisionPattern}$`);
+const friendAvatarPath = new RegExp(`^/v1/friends/(${revisionPattern})/avatar$`, "i");
 const controlPattern = /\p{Cc}/u;
 const encoder = new TextEncoder();
 const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
 const emptyBody: ParsedBody = { fields: null, unique: false };
 const invalidUin = { error: "invalid_credentials", errorStatus: 401 };
 const invalidProfile = { error: "invalid_profile", errorStatus: 422 };
+const invalidFriend = { error: "invalid_friend_request", errorStatus: 422 };
 const bodyTooLarge = { error: "body_too_large", errorStatus: 413 };
 const maxInFlight = 32;
 const maxAllocationAttempts = 4;
@@ -243,8 +258,57 @@ async function readJson(request: Request, limit: number, signal: AbortSignal): P
 function hasAllowedFields(body: ParsedBody, ...allowed: string[]): boolean {
     return body.fields !== null && body.unique &&
         Object.entries(body.fields).every(([name, value]) =>
-            allowed.includes(name) && (typeof value === "string" || (name === "avatar" && value === null))
+            allowed.includes(name) && (typeof value === "string" ||
+                (value === null && (name === "avatar" || name === "game" || name === "activityId")))
         );
+}
+
+function isFriendAction(action: Action): action is FriendAction {
+    return action === "request" || action === "accept" || action === "remove" ||
+        action === "sync" || action === "avatar";
+}
+
+function friendFields(
+    action: FriendAction,
+    body: ParsedBody,
+): Partial<Command> {
+    if (body.tooLarge) return bodyTooLarge;
+    if (action === "request") {
+        if (!hasAllowedFields(body, "friendCode")) return invalidFriend;
+        const code = (body.fields?.friendCode as string | undefined)?.trim();
+        return code && /^L-[a-f0-9]{32}$/i.test(code)
+            ? { friendCode: `L-${code.slice(2).toLowerCase()}` }
+            : invalidFriend;
+    }
+    if (action === "accept" || action === "remove") {
+        if (!hasAllowedFields(body, "id")) return invalidFriend;
+        const id = (body.fields?.id as string | undefined)?.toLowerCase();
+        return id && bareRevision.test(id) ? { id } : invalidFriend;
+    }
+
+    if (!hasAllowedFields(body, "status", "game", "activityId")) {
+        return invalidFriend;
+    }
+    const { status, game, activityId } = body.fields as {
+        status?: string;
+        game?: string | null;
+        activityId?: string | null;
+    };
+    if (status === "online" || status === "away" || status === "offline") {
+        return game == null && activityId == null ? { status } : invalidFriend;
+    }
+    if (status !== "playing" || !game?.isWellFormed() || !activityId) {
+        return invalidFriend;
+    }
+    const title = game.trim().normalize("NFC");
+    const id = activityId.toLowerCase();
+    if (
+        !title || encoder.encode(title).length > 256 ||
+        /[\p{Cc}\u2028\u2029]/u.test(title) || !bareRevision.test(id)
+    ) {
+        return invalidFriend;
+    }
+    return { status, game: title, activityId: id };
 }
 
 function isAvatar(value: unknown): value is string {
@@ -330,6 +394,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
     }
 
     const rpcUrl = new URL("/rest/v1/rpc/loosey_social_v1", projectUrl).href;
+    const friendsRpcUrl = new URL("/rest/v1/rpc/loosey_friends_v1", projectUrl).href;
     const rpcHeaders = new Headers({ "Content-Type": "application/json", apikey: serviceKey });
     if (!modernKey) rpcHeaders.set("Authorization", `Bearer ${serviceKey}`);
     const keys = (async () => {
@@ -341,8 +406,8 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return { root, candidate, network };
     })();
 
-    const rpc = async (command: Command, signal: AbortSignal): Promise<RpcResult> => {
-        const response = await send(rpcUrl, {
+    const rpc = async (command: Command, signal: AbortSignal, endpoint = rpcUrl): Promise<RpcResult> => {
+        const response = await send(endpoint, {
             method: "POST",
             signal,
             redirect: "error",
@@ -455,17 +520,59 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return includeAvatar ? avatarReply(result) : profileReply(result);
     }
 
+    async function privateFriends(
+        action: FriendAction,
+        request: Request,
+        signal: AbortSignal,
+        relationshipId?: string,
+    ): Promise<Response> {
+        const token = /^Bearer +([0-9a-f]{64})$/i.exec(
+            request.headers.get("authorization") ?? "",
+        )?.[1];
+        if (token === undefined) return error(401, "invalid_session");
+        const scope = await admission(request);
+        if (!scope) return error(503, "unavailable");
+        const command: Command = {
+            action,
+            ...scope,
+            sessionDigest: await tokenDigest(token),
+        };
+        if (action === "avatar") command.id = relationshipId;
+        else {Object.assign(
+                command,
+                friendFields(action, await readJson(request, 2048, signal)),
+            );}
+
+        const result = await rpc(command, signal, friendsRpcUrl);
+        if (action === "avatar") return avatarReply(result);
+        if (result.status === 204 && action !== "sync") return reply(204);
+        if (result.status === 200 && action === "sync") {
+            const { friends, incoming, outgoing, events } = result;
+            if ([friends, incoming, outgoing, events].every(Array.isArray)) {
+                return reply(200, { friends, incoming, outgoing, events });
+            }
+        }
+        if (result.status === 404) return error(404, "friend_unavailable");
+        if (result.status === 409) return error(409, "friends_limit");
+        return rpcRejection(
+            result,
+            result.status === 401 ? "invalid_session" : "invalid_friend_request",
+        );
+    }
+
     let inFlight = 0;
     return async (request) => {
         const url = new URL(request.url);
         const path = url.pathname.replace(/^\/(?:functions\/v1\/)?social(?=\/)/, "");
-        const action = routes.get(`${request.method} ${path}`);
+        const relationshipId = request.method === "GET" ? friendAvatarPath.exec(path)?.[1]?.toLowerCase() : undefined;
+        const action = routes.get(`${request.method} ${path}`) ?? (relationshipId ? "avatar" : undefined);
         if (!action || path === url.pathname || url.search || url.hash) return error(404, "unknown_route");
         if (inFlight >= maxInFlight) return reply(429, { code: "rate_limited" }, { "Retry-After": "1" });
 
         inFlight++;
         try {
             const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]);
+            if (isFriendAction(action)) return await privateFriends(action, request, signal, relationshipId);
             return await (action === "reserve" || action === "activate" || action === "signin"
                 ? credentials(action, request, signal)
                 : privateAccount(action, request, signal, path === "/v1/me/avatar"));

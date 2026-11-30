@@ -34,7 +34,7 @@ internal sealed partial class Launcher
         UpdateLayout();
         Require(SocialToolsRow() == null, "An unconfigured profile showed the Social Tools action.");
 
-        var numbers = new Queue<string>(["0027418300495310", "0093154802115732"]);
+        var numbers = new Queue<string>(["0027418300495310", "0030123456789102", "0093154802115732"]);
         using var fixture = new SocialAccountsFixture(null, numbers.Dequeue);
         _socialAccounts = new SocialAccountsClient(new Uri("https://social.fixture/"), fixture);
         Navigate(Page.Home);
@@ -120,6 +120,12 @@ internal sealed partial class Launcher
         Require(_socialAvatar != null, "Signing in did not reload the saved avatar.");
         dialog.Close();
         await opened;
+        var client = _socialAccounts!;
+        var peerOffer = await client.BeginEnrollment(CancellationToken.None);
+        var peer = await client.Activate(peerOffer, CancellationToken.None);
+        var peerProfile = await client.GetProfile(peer, CancellationToken.None);
+        var peerPixels = await SocialAvatarImage.Import(sourceAvatar, CancellationToken.None);
+        await client.SaveProfile(peer, peerProfile.Revision, "Fixture Friend", "", CancellationToken.None, new(peerPixels));
         foreach (var (width, height) in sizes)
         {
             await ResizeWindow(width, height);
@@ -135,7 +141,9 @@ internal sealed partial class Launcher
         await WaitFor(() => ActiveModDialog is { } friends &&
             friends.GetVisualDescendants().OfType<TextBox>().Any(field => field.Text == code),
             "The Friends menu did not open the shareable code view.");
-        Capture(Path.Combine(captures, "social-friends.png"));
+        Require(ActiveModDialog!.GetVisualDescendants().OfType<TextBox>().Any(field =>
+            AutomationProperties.GetName(field) == "Friend code to add"), "Friends did not provide a request field.");
+        await VerifyFriends(ActiveModDialog!, client, peer, peerProfile.FriendCode, code);
         ActiveModDialog!.Close();
         SelectMenu(OpenMenu(), "View profile");
         await WaitFor(() => ActiveModDialog is { } shown &&
@@ -204,6 +212,74 @@ internal sealed partial class Launcher
             (Width, Height) = (width, height);
             await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The Social Tools window did not resize.");
             UpdateLayout();
+        }
+
+        async Task VerifyFriends(ModalDialog view, SocialAccountsClient accounts, SocialSession friend, string friendCode, string ownCode)
+        {
+            var field = view.GetVisualDescendants().OfType<TextBox>().Single(input =>
+                AutomationProperties.GetName(input) == "Friend code to add");
+            field.Text = friendCode;
+            Press(FindAction("Send request"));
+            await WaitFor(() => ContainsText("Sent requests"), "Sending a friend request did not update Friends.");
+            var pending = await accounts.SyncFriends(friend, new SocialPresence("online"), CancellationToken.None);
+            var id = pending.Incoming.Single().Id;
+            Require(pending.Friends.Length == 0, "A pending request appeared as an accepted friend.");
+            await accounts.RemoveFriend(friend, id, CancellationToken.None);
+            await accounts.SendFriendRequest(friend, ownCode, CancellationToken.None);
+            await RefreshSocialFriends(CancellationToken.None);
+            await WaitFor(() => ContainsText("Incoming requests") && ContainsText("Fixture Friend"),
+                "The incoming friend request was not shown.");
+            Capture(Path.Combine(captures, "social-friends-incoming.png"));
+            Press(FindAction("Accept"));
+            await WaitFor(() => ContainsText("Online"), "Accepting the request did not show the online friend.");
+            var shortGame = _library.Games[0];
+            SocialGameStarted(shortGame);
+            SocialGameEnded(shortGame.Id);
+            Require(PeekSocialGameStart()?.Game == shortGame.Title && CurrentSocialPresence().Status != "playing",
+                "A short game session lost its start before publication.");
+            await RefreshSocialFriends(CancellationToken.None);
+            var observed = await accounts.SyncFriends(friend, new SocialPresence("online"), CancellationToken.None);
+            Require(observed.Events.Any(activity => activity.Game == shortGame.Title), "A short launch did not reach its accepted friend.");
+            await RefreshSocialFriends(CancellationToken.None);
+            observed = await accounts.SyncFriends(friend, new SocialPresence("online"), CancellationToken.None);
+            Require(observed.Friends.Single().Status != "playing", "Presence stayed Playing after the game exited.");
+            await accounts.SyncFriends(friend, new SocialPresence("away"), CancellationToken.None);
+            await RefreshSocialFriends(CancellationToken.None);
+            await WaitFor(() => ContainsText("Away (Inactive)"), "The friend did not become away.");
+            var play = new SocialPresence("playing", "Fixture Game", Guid.NewGuid());
+            var beforeAlerts = _notifications.Items.Count(item => item.Kind == LauncherNotificationKind.FriendGameStarted);
+            await accounts.SyncFriends(friend, play, CancellationToken.None);
+            await RefreshSocialFriends(CancellationToken.None);
+            await WaitFor(() => ContainsText("Playing: Fixture Game"), "The friend's game was not displayed.");
+            Require(_notifications.Items.Count(item => item.Kind == LauncherNotificationKind.FriendGameStarted) == beforeAlerts + 1 &&
+                _notifications.Items.Any(item => item.Kind == LauncherNotificationKind.FriendGameStarted &&
+                    item.Title == "Fixture Friend started playing" && item.Detail == "Fixture Game"),
+                "A friend's game start did not reach notification history.");
+            await accounts.SyncFriends(friend, play, CancellationToken.None);
+            await RefreshSocialFriends(CancellationToken.None);
+            Require(_notifications.Items.Count(item => item.Kind == LauncherNotificationKind.FriendGameStarted) == beforeAlerts + 1,
+                "A repeated presence update created a duplicate notification.");
+            foreach (var (width, height) in sizes)
+            {
+                await ResizeWindow(width, height);
+                Require(view.Bounds.Width <= ClientSize.Width && view.Bounds.Height <= ClientSize.Height &&
+                    FindAction("Remove").IsEffectivelyVisible, "The Friends list overflowed the window.");
+                Capture(Path.Combine(captures, $"social-friends-{width}.png"));
+            }
+            await accounts.SyncFriends(friend, new SocialPresence("offline"), CancellationToken.None);
+            await RefreshSocialFriends(CancellationToken.None);
+            await WaitFor(() => ContainsText("Offline"), "The friend did not become offline.");
+            Press(FindAction("Remove"));
+            await WaitFor(() => ActiveModDialog != null && !ReferenceEquals(ActiveModDialog, view),
+                "Removing a friend did not open confirmation.");
+            Press(ActiveModDialog!.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove")));
+            await WaitFor(() => ContainsText("No friends yet."), "Removing a friend did not clear the roster.");
+            await accounts.SignOut(friend, CancellationToken.None);
+
+            bool ContainsText(string text) => view.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => label.IsEffectivelyVisible && label.Text == text);
+            Button FindAction(string text) => view.GetVisualDescendants().OfType<Button>()
+                .Single(button => Equals(button.Content, text));
         }
     }
 }

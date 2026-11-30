@@ -268,6 +268,8 @@ internal static class CoreTests
                 "Existing and new profiles leave game process priority unchanged by default");
             Check(!oldLibrary.Preferences.PlayThemeMusic && !library.Preferences.PlayThemeMusic,
                 "Existing and new profiles leave theme music off by default");
+            Check(!oldLibrary.Preferences.DisableSocialActivitySharing && !library.Preferences.DisableSocialActivitySharing,
+                "Existing and new profiles share activity with accepted friends by default");
             Check(!oldLibrary.Preferences.UsePreviewUpdates && !library.Preferences.UsePreviewUpdates,
                 "Existing and new profiles use Stable updates by default");
             Check(oldLibrary.Preferences.DefaultAccentColour == null && library.Preferences.DefaultAccentColour == null,
@@ -304,6 +306,7 @@ internal static class CoreTests
             library.Preferences.DisableArtworkAccent = true;
             library.Preferences.DefaultAccentColour = "#31415D";
             library.Preferences.UsePreviewUpdates = true;
+            library.Preferences.DisableSocialActivitySharing = true;
             library.Collections.Add(new GameCollection
             {
                 Name = "Space adventures", Rules = new List<CollectionRule>
@@ -337,6 +340,7 @@ internal static class CoreTests
                 "Modded rules use the current managed installation status");
             Check(saved.UsageNoticeAccepted, "The first-run acknowledgement is stored between launches");
             Check(saved.Preferences.UsePreviewUpdates, "Next preview opt-in survives reload");
+            Check(saved.Preferences.DisableSocialActivitySharing, "Turning off friend activity sharing survives reload");
             Check(saved.Folder == root && saved.Games[0].CollectionIds.Single() == saved.Collections[0].Id, "Watched folder and collection membership survive reload");
             Check(saved.Games[0].PlaySeconds == 271 && saved.Games[0].LastPlayedUtc == launched && saved.Games[0].SteamId == 19, "Play history and Steam ID survive reload");
             var simulation = new GameCollection { GenreFilters = new List<string> { "Simulation" } };
@@ -462,5 +466,16 @@ internal static class CoreTests
         Check(history.Items.Single().Read && history.ObservedRss(feed)?.Single() == "baseline" &&
             history.ObservedRss(largeFeed)?.FirstOrDefault() == articles[0],
             "An oversized RSS baseline preserves history, read state and other feed cursors across restart");
+        var first = new LauncherNotification(LauncherNotificationKind.FriendGameStarted, "first-player", "Friend started playing", "Fixture Game",
+            SocialRecipient: "first-account");
+        var second = first with { Key = "second-player", SocialRecipient = "second-account" };
+        history.Add([first, second]);
+        history = new LauncherNotifications(path);
+        Check(history.Items.Where(entry => entry.IsVisibleTo("first-account")).Select(entry => entry.Key)
+            .SequenceEqual(["first-player", "transfer-1"]) && history.Items.Where(entry => entry.IsVisibleTo(null)).Single().Key == "transfer-1",
+            "Friend activity history stays scoped to its signed-in recipient after reload");
+        history.MarkRead(socialRecipient: "first-account");
+        Check(history.Items.Single(entry => entry.Key == first.Key).Read && !history.Items.Single(entry => entry.Key == second.Key).Read,
+            "Marking notifications as read leaves another account's friend alerts unread");
     }
 }

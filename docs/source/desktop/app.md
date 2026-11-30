@@ -93,7 +93,7 @@ When the window opens minimised after an update, it acknowledges the restart bef
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
-`Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable.
+`Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable. Successful launches and exits update social presence. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 
@@ -131,7 +131,7 @@ Loads the splash artwork and updates the operation label and progress bar. It ap
 
 ## `avalonia/LGLauncher.Desktop/WindowsDesktop.cs`
 
-Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup.
+Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup. It reports the desktop session's input idle duration to Social Tools for the Away status. [GetLastInputInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)
 
 - **Depends on** Avalonia's window, compositor, and imaging APIs, `LG.CustomWindowDecorations` from `App.axaml`, the current-user registry, and the Win32/DWM/GDI/Shell interop APIs.
 - **Used by** the main and splash windows for chrome, `Launcher.Behaviour.cs` for the startup registration, `Launcher.Settings.cs` for motion preferences, `Launcher.Artwork.cs` for pointer tracking and icon fallback, and the smoke tests for native captions.

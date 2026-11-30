@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -62,6 +64,7 @@ internal static class SocialAccountsClientTests
         await Reject(() => client.SignIn("8827-4183-0049-5310", token), HttpStatusCode.TooManyRequests,
             "The fixture throttles both spellings of the same unknown number under a single limit");
         await CheckAvatars(check);
+        await CheckFriends(check);
 
         async Task Reject(Func<Task> run, HttpStatusCode status, string message)
         {
@@ -75,6 +78,105 @@ internal static class SocialAccountsClientTests
                 check(true, message);
             }
         }
+    }
+
+    private static async Task CheckFriends(Action<bool, string> check)
+    {
+        var clock = new FriendClock();
+        using var client = new SocialAccountsClient(new Uri("https://social.fixture/"), new SocialAccountsFixture(clock));
+        var token = CancellationToken.None;
+        var first = await client.Activate(await client.BeginEnrollment(token), token);
+        var second = await client.Activate(await client.BeginEnrollment(token), token);
+        var other = await client.Activate(await client.BeginEnrollment(token), token);
+        var secondProfile = await client.GetProfile(second, token);
+        var pixels = new byte[SocialAccountsClient.AvatarPixelBytes];
+        Array.Fill(pixels, (byte)27);
+        await client.SaveProfile(second, secondProfile.Revision, "Co-op player", "", token, new SocialAvatarUpdate(pixels));
+
+        var online = new SocialPresence("online");
+        await client.SendFriendRequest(first, secondProfile.FriendCode.ToLowerInvariant(), token);
+        await client.SendFriendRequest(first, secondProfile.FriendCode, token);
+        var outgoing = await client.SyncFriends(first, online, token);
+        var incoming = await client.SyncFriends(second, online, token);
+        check(outgoing.Friends.Length == 0 && outgoing.Outgoing.Length == 1 &&
+            incoming.Incoming.Length == 1 && outgoing.Outgoing[0].Id == incoming.Incoming[0].Id,
+            "Friend requests are private and retries preserve one relationship");
+
+        var relationship = incoming.Incoming[0].Id;
+        check(await client.GetFriendAvatar(first, relationship, token) is null &&
+            await client.GetFriendAvatar(other, relationship, token) is null,
+            "Pending requests and unrelated accounts cannot read a friendship avatar");
+        try
+        {
+            await client.AcceptFriendRequest(first, relationship, token);
+            check(false, "Only a request recipient can accept");
+        }
+        catch (SocialAccountException)
+        {
+            check(true, "Only a request recipient can accept");
+        }
+
+        var earlyActivity = new SocialPresence("playing", "Before acceptance", Guid.NewGuid());
+        await client.SyncFriends(second, earlyActivity, token);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await client.AcceptFriendRequest(second, relationship, token);
+        var accepted = await client.SyncFriends(first, online, token);
+        check(accepted.Friends.Length == 1 && accepted.Friends[0].Username == "Co-op player" &&
+            accepted.Friends[0].Status == "playing" && accepted.Events.Length == 0,
+            "An accepted friend can see current presence without an earlier launch event");
+        check((await client.GetFriendAvatar(first, relationship, token)).AsSpan().SequenceEqual(pixels),
+            "Only accepted friends can receive the friend's avatar");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var activity = new SocialPresence("playing", "Fixture Game", Guid.NewGuid());
+        await client.SyncFriends(second, activity, token);
+        var playing = await client.SyncFriends(first, online, token);
+        await client.SyncFriends(second, activity, token);
+        var repeated = await client.SyncFriends(first, online, token);
+        check(playing.Friends[0].Game == "Fixture Game" && playing.Events.Length == 1 &&
+            playing.Events[0].FriendId == relationship && repeated.Events.Length == 1 &&
+            repeated.Events[0].Id == playing.Events[0].Id, "A play session has one stable notification identity");
+
+        await client.SyncFriends(second, new SocialPresence("away"), token);
+        check((await client.SyncFriends(first, online, token)).Friends[0].Status == "away",
+            "Inactive friends appear away");
+        clock.Advance(TimeSpan.FromSeconds(91));
+        check((await client.SyncFriends(first, online, token)).Friends[0].Status == "offline",
+            "Presence expires when the friend's launcher stops syncing");
+        await client.SyncFriends(second, new SocialPresence("offline"), token);
+        var hidden = await client.SyncFriends(first, online, token);
+        check(hidden.Friends[0].Status == "offline" && hidden.Friends[0].Game is null && hidden.Events.Length == 0,
+            "Turning off activity sharing hides presence and previous launch events");
+
+        await client.RemoveFriend(first, relationship, token);
+        await client.RemoveFriend(first, relationship, token);
+        var removed = await client.SyncFriends(second, online, token);
+        check(removed.Friends.Length == 0 && removed.Events.Length == 0 &&
+            await client.GetFriendAvatar(first, relationship, token) is null,
+            "Removing a friend revokes reciprocal presence and avatar access");
+
+        var emojiName = string.Concat(Enumerable.Repeat("\U0001F680", 32));
+        var roster = Enumerable.Range(0, 64).Select(index => new SocialFriend(Guid.NewGuid(), emojiName,
+            $"L-{index:x32}", "offline", null, false, null)).ToArray();
+        var oversizedProfile = new SocialFriendsSnapshot(roster, [], [], []);
+        using var rosterClient = new SocialAccountsClient(new Uri("https://social.fixture/"), new FriendRosterFixture(oversizedProfile));
+        check((await rosterClient.SyncFriends(first, online, token)).Friends.Length == roster.Length,
+            "A full Unicode friends list fits the dedicated response buffer");
+    }
+
+    private sealed class FriendClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 11, 30, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        internal void Advance(TimeSpan duration) => _now += duration;
+    }
+
+    private sealed class FriendRosterFixture(SocialFriendsSnapshot snapshot) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(snapshot) });
     }
 
     private static async Task CheckAvatars(Action<bool, string> check)

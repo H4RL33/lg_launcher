@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 
 namespace LGLauncher;
 
-internal sealed class SocialAccountsFixture : HttpMessageHandler
+internal sealed partial class SocialAccountsFixture : HttpMessageHandler
 {
     private const int MaxConcurrentRequests = 8;
     private const int MaxCredentialBodyBytes = 512;
@@ -84,10 +84,12 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
             var route = (request.Method.Method, uri.AbsolutePath);
             var credentialRequest = route is ("POST", "/v1/registrations" or "/v1/registrations/activate" or "/v1/sessions");
             var profilePatch = route is ("PATCH", "/v1/me");
-            var maxBytes = profilePatch ? MaxProfileBodyBytes : MaxCredentialBodyBytes;
-            if ((credentialRequest || profilePatch) && request.Content?.Headers.ContentLength > maxBytes)
+            var friendPost = route is ("POST", "/v1/friends/requests" or "/v1/friends/accept" or "/v1/friends/remove" or "/v1/friends/sync");
+            var hasBody = credentialRequest || profilePatch || friendPost;
+            var maxBytes = profilePatch ? MaxProfileBodyBytes : friendPost ? 4096 : MaxCredentialBodyBytes;
+            if (hasBody && request.Content?.Headers.ContentLength > maxBytes)
                 return Error(HttpStatusCode.RequestEntityTooLarge, "body_too_large");
-            using var document = credentialRequest || profilePatch
+            using var document = hasBody
                 ? await ReadJsonAsync(request.Content, maxBytes, cancellationToken).ConfigureAwait(false)
                 : null;
 
@@ -106,6 +108,9 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
                     ("DELETE", "/v1/session") => Revoke(request),
                     ("GET", "/v1/me/avatar") => Profile(request, document, now, getAvatar: true),
                     ("GET" or "PATCH", "/v1/me") => Profile(request, document, now),
+                    _ when friendPost => HandleFriendPost(request, uri.AbsolutePath, document, now),
+                    ("GET", _) when ParseFriendAvatarPath(uri.AbsolutePath) is { } relationshipId =>
+                        FriendAvatar(request, relationshipId, now),
                     _ => Error(HttpStatusCode.NotFound, "unknown_route")
                 };
                 var droppedActivation = route is ("POST", "/v1/registrations/activate") &&
@@ -262,24 +267,12 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
 
     private HttpResponseMessage Profile(HttpRequestMessage request, JsonDocument? document, DateTimeOffset now, bool getAvatar = false)
     {
-        var digest = BearerDigest(request);
-        if (digest is null || !_sessions.TryGetValue(digest, out var session))
+        if (RefreshSession(request, now) is not { } session)
             return InvalidSession();
-        if (session.IsExpired(now))
-        {
-            _sessions.Remove(digest);
-            return InvalidSession();
-        }
 
-        session.IdleUntil = now + SessionIdleLifetime;
         var account = _accounts[session.AccountId];
         if (getAvatar)
-        {
-            if (account.Avatar is not { } pixels) return Error(HttpStatusCode.NotFound, "avatar_not_found");
-            var content = new ByteArrayContent(pixels);
-            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            return NoStore(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
-        }
+            return Avatar(account.Avatar);
 
         if (request.Method == HttpMethod.Patch)
         {
@@ -327,6 +320,30 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
             new { username = account.Username, bio = account.Bio, hasAvatar = account.Avatar != null, friendCode = account.FriendCode });
         response.Headers.ETag = account.Revision;
         return response;
+    }
+
+    private Session? RefreshSession(HttpRequestMessage request, DateTimeOffset now)
+    {
+        var digest = BearerDigest(request);
+        if (digest is null || !_sessions.TryGetValue(digest, out var session))
+            return null;
+        if (session.IsExpired(now))
+        {
+            _sessions.Remove(digest);
+            return null;
+        }
+
+        session.IdleUntil = now + SessionIdleLifetime;
+        return session;
+    }
+
+    private static HttpResponseMessage Avatar(byte[]? pixels)
+    {
+        if (pixels is null)
+            return Error(HttpStatusCode.NotFound, "avatar_not_found");
+        var content = new ByteArrayContent(pixels);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        return NoStore(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 
     private static async Task<JsonDocument?> ReadJsonAsync(HttpContent? content, int maxBytes, CancellationToken cancellationToken)
@@ -449,6 +466,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
     {
         internal Guid AccountId { get; } = accountId;
         internal DateTimeOffset IdleUntil { get; set; } = idleUntil;
+        internal PresencePublication? Presence { get; set; }
         internal bool IsExpired(DateTimeOffset now) => now >= IdleUntil || now >= expiresAt;
     }
 

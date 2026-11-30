@@ -15,11 +15,16 @@ internal enum LauncherNotificationKind
     Transfer,
     Discovery,
     Update,
-    Rss
+    Rss,
+    FriendGameStarted
 }
 
 internal sealed record LauncherNotification(LauncherNotificationKind Kind, string Key, string Title, string Detail,
-    string? Target = null, DateTimeOffset Created = default, bool Read = false);
+    string? Target = null, DateTimeOffset Created = default, bool Read = false, string? SocialRecipient = null)
+{
+    internal bool IsVisibleTo(string? socialRecipient) =>
+        Kind != LauncherNotificationKind.FriendGameStarted || (socialRecipient != null && SocialRecipient == socialRecipient);
+}
 
 internal sealed class LauncherNotifications
 {
@@ -73,13 +78,16 @@ internal sealed class LauncherNotifications
         return added;
     }
 
-    internal void MarkRead(string? key = null)
+    internal void MarkRead(string? key = null, string? socialRecipient = null)
     {
-        if (!_state.Items.Any(item => !item.Read && (key == null || item.Key == key))) return;
+        if (!_state.Items.Any(Matches)) return;
         Save(_state with
         {
-            Items = _state.Items.Select(item => key == null || item.Key == key ? item with { Read = true } : item).ToArray()
+            Items = _state.Items.Select(item => Matches(item) ? item with { Read = true } : item).ToArray()
         });
+
+        bool Matches(LauncherNotification item) =>
+            !item.Read && (key == null || item.Key == key) && item.IsVisibleTo(socialRecipient);
     }
 
     internal void ForgetRss(Guid id)

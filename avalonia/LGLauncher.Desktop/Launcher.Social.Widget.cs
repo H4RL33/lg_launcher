@@ -1,9 +1,5 @@
-using System.Net;
-using System.Runtime.InteropServices;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -26,7 +22,8 @@ internal sealed partial class Launcher
         {
             MaxWidth = 108,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = new TranslateTransform(0, 1.5)
         };
         var chevron = Symbol("LG.Icon.ChevronDown", 12);
         chevron.VerticalAlignment = VerticalAlignment.Center;
@@ -34,6 +31,7 @@ internal sealed partial class Launcher
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { _socialWidgetAvatar, _socialWidgetUsername, chevron }
         };
         Click(SocialProfileButton, OpenSocialMenu);
@@ -70,6 +68,7 @@ internal sealed partial class Launcher
         _socialProfile = null;
         SetSocialAvatar(null);
         UpdateSocialWidget();
+        OnSocialSessionChanged();
     }
 
     private void SetSocialProfile(SocialProfile profile, byte[]? pixels)
@@ -118,66 +117,4 @@ internal sealed partial class Launcher
             Status(revoked ? "Signed out." : "Signed out here. The service could not confirm session revocation.");
     }
 
-    private async Task ShowSocialFriends()
-    {
-        if (_socialSession is not { } session || _socialAccounts is not { } client) return;
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_background.Token);
-        var token = lifetime.Token;
-        var dialog = new ModalDialog("Friends", 484);
-        dialog.Closed += (_, _) => lifetime.Cancel();
-        var close = ActionButton("Close", () => dialog.Close(), "quiet");
-        dialog.Footer.Children.Add(close);
-        dialog.InitialFocus = close;
-        var status = Label("Loading your friend code…", muted: true);
-        dialog.Body.Children.Add(status);
-        var shown = ShowModal(dialog);
-        try
-        {
-            var profile = _socialProfile ?? await client.GetProfile(session, token);
-            if (!token.IsCancellationRequested && ReferenceEquals(_socialSession, session))
-            {
-                var code = ModalTextField(profile.FriendCode, "Friend code");
-                code.IsReadOnly = true;
-                var copy = ActionButton("Copy", () => _ = CopyFriendCode(profile.FriendCode), "quiet");
-                AutomationProperties.SetName(copy, "Copy friend code");
-                var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 6, Children = { code, copy } };
-                Grid.SetColumn(copy, 1);
-                dialog.Body.Children.Clear();
-                dialog.Body.Children.Add(Label("Share this code with the people you want to add as friends.", muted: true));
-                Field(dialog.Body, "Friend code", row);
-                status.IsVisible = false;
-                dialog.Body.Children.Add(status);
-            }
-        }
-        catch (SocialAccountException error) when (error.Status == HttpStatusCode.Unauthorized)
-        {
-            if (ReferenceEquals(_socialSession, session)) SetSocialSession(null);
-            if (!token.IsCancellationRequested) status.Text = "Your session has ended. Sign in again from Settings.";
-        }
-        catch (Exception error) when (error is SocialAccountException or HttpRequestException or IOException or OperationCanceledException)
-        {
-            if (!token.IsCancellationRequested) status.Text = "Could not load your friend code. Try again later.";
-        }
-        await shown;
-
-        async Task CopyFriendCode(string code)
-        {
-            try
-            {
-                if (Clipboard is not { } clipboard) throw new InvalidOperationException("The clipboard is unavailable.");
-                await clipboard.SetTextAsync(code);
-                if (!token.IsCancellationRequested) SetCopyStatus("Friend code copied.");
-            }
-            catch (Exception error) when (error is ExternalException or InvalidOperationException or IOException)
-            {
-                if (!token.IsCancellationRequested) SetCopyStatus("Could not copy the friend code.");
-            }
-        }
-
-        void SetCopyStatus(string message)
-        {
-            status.Text = message;
-            status.IsVisible = true;
-        }
-    }
 }

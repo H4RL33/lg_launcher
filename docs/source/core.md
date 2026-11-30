@@ -28,6 +28,8 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
+The optional `DisableSocialActivitySharing` preference records when the player turns off presence sharing from Friends. Fresh and existing profiles start with sharing enabled for accepted friends after sign-in. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
+
 ## `src/ProfileStorage.cs`
 
 Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. A single traversal classifies files beneath the profile's artwork and music directories as stored game assets and other profile files as launcher data. It skips reparse points and uses the remaining used capacity and total free space for the other two segments. Displayed logical file lengths are bounded by the drive's used capacity.
@@ -56,6 +58,12 @@ Implements the provider-neutral HTTPS account contract for enrollment, activatio
 
 [Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
 
+## `src/SocialAccountsClient.Friends.cs`
+
+Sends, accepts, and removes friend requests and relations with the account's current bearer session. The synchronized snapshot carries accepted friends, pending requests, presence, and recent game starts. The snapshot has its own body limit sized for a populated Unicode roster. Accepted-friend avatar reads use the same fixed-size RGBA validation as the owner's avatar.
+
+[Friends client](../../src/SocialAccountsClient.Friends.cs)
+
 ## `src/GameSessions.cs`
 
 [Source](../../src/GameSessions.cs)
@@ -81,5 +89,7 @@ Sessions started with tracking off still report process exit. Disabling tracking
 Stores up to 100 launcher notifications and 2,048 event keys in a separate profile file. Event keys deduplicate repeated deliveries and survive restart. The store atomically saves new items, read state, and the last observed RSS article identities. It keeps up to 4,096 distinct identities per feed, 65,536 identities overall, and 1,024 feed cursors. A changed cursor gets priority within the total limits. Removing a subscription clears its cursor. A save that would exceed the 8 MiB read limit preserves the previous file.
 
 RSS matching normalizes Unicode and punctuation, matches whole phrases case-insensitively, and uses capitalized occurrences for one-word titles. When old cached text contains invalid Unicode, matching uses the original text and treats the invalid character as a word boundary.
+
+Friend game-start entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates repeated game-start events by recipient and event ID.
 
 [Source](../../src/LauncherNotifications.cs)

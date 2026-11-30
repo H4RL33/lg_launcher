@@ -39,7 +39,7 @@ internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? re
     internal TimeSpan? RetryAfter { get; } = retryAfter;
 }
 
-internal sealed class SocialAccountsClient : IDisposable
+internal sealed partial class SocialAccountsClient : IDisposable
 {
     internal const int AvatarSideLength = 128;
     internal const int AvatarPixelBytes = AvatarSideLength * AvatarSideLength * 4;
@@ -121,7 +121,10 @@ internal sealed class SocialAccountsClient : IDisposable
         return await ReadProfile(response, token).ConfigureAwait(false);
     }
 
-    internal async Task<byte[]?> GetAvatar(SocialSession session, CancellationToken token)
+    internal Task<byte[]?> GetAvatar(SocialSession session, CancellationToken token) =>
+        ReadAvatar("v1/me/avatar", session, token);
+
+    private async Task<byte[]?> ReadAvatar(string path, SocialSession session, CancellationToken token)
     {
         // Headers-only completion keeps the larger avatar outside the shared JSON buffer.
         // Keep the same request deadline while reading the fixed-length body.
@@ -129,7 +132,7 @@ internal sealed class SocialAccountsClient : IDisposable
         deadline.CancelAfter(_http.Timeout);
         try
         {
-            using var response = await Send(HttpMethod.Get, "v1/me/avatar", HttpStatusCode.OK,
+            using var response = await Send(HttpMethod.Get, path, HttpStatusCode.OK,
                 deadline.Token, session, completion: HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             var headers = response.Content.Headers;
             if (!string.Equals(headers.ContentType?.MediaType, AvatarMediaType, StringComparison.OrdinalIgnoreCase) ||

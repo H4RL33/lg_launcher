@@ -145,6 +145,12 @@ Implements the account wire contract as an in-memory HTTP message handler for th
 
 [Fixture source](../../tests/SocialAccountsFixture.cs)
 
+## `tests/SocialAccountsFixture.Friends.cs`
+
+Extends the in-memory account transport with friend requests, accepted-only avatars and presence, and game-start events. The core and Windows fixture suites use separate disposable accounts to exercise the relationship and sharing rules.
+
+[Friends fixture](../../tests/SocialAccountsFixture.Friends.cs)
+
 ## `tests/SocialAccountsClientTests.cs`
 
 Exercises the account wire contract against the in-memory service. Checks HTTPS validation, both UIN formats, activation, throttling, username normalization, bio limits, stale edits, avatar replacement and removal, authenticated reads, and sign-out. The core fixture runner invokes these checks.

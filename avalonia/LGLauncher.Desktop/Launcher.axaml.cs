@@ -96,6 +96,7 @@ internal sealed partial class Launcher : Window
         Click(MaximizeWindow, () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
         Click(CloseWindow, Close);
         InitializeSocialWidget();
+        InitializeSocialPresence();
         PropertyChanged += (_, args) =>
         {
             if (args.Property != WindowStateProperty) return;
@@ -212,7 +213,6 @@ internal sealed partial class Launcher : Window
             DisposeWebTransfers();
             DisposeWebBrowser();
             DialogHost.CloseAll();
-            _socialSession = null;
             SetSocialSession(null);
             _socialAccounts?.Dispose();
             _searchDelay.Stop();
@@ -797,6 +797,7 @@ internal sealed partial class Launcher : Window
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            SocialGameStarted(game);
             ApplyGameplayTransferPreference();
             UpdateArtworkOptimization();
             game.LastPlayedUtc = DateTime.UtcNow;
@@ -818,6 +819,7 @@ internal sealed partial class Launcher : Window
     private void EndSession(string id, long seconds)
     {
         if (_closed || _allowClose || !_playing.Remove(id)) return;
+        SocialGameEnded(id);
         ApplyGameplayTransferPreference();
         seconds = _sessions.Acknowledge(id);
         var returnedFromPlay = _playing.Count == 0;
