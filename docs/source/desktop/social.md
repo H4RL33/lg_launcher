@@ -10,12 +10,20 @@ The titlebar **Sign in** button opens the account form. It explains that signing
 
 Copy places the original grouped number on the clipboard, including leading zeroes. On Windows the launcher supplies the format that excludes it from clipboard history and cloud sync. [Windows clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats)
 
-The launcher holds the bearer session in memory. Closing the form cancels pending enrollment and profile requests and clears the private number. Explicit sign-out clears the local session and attempts service-side revocation even if the form closes. A stale edit or an interrupted save response refetches the current profile so the player can review it before submitting again. Account activity leaves the saved local library untouched.
+The launcher holds the bearer session in memory. Closing the form cancels pending enrollment and profile requests and clears the private number. Explicit sign-out clears the local session and attempts service-side revocation even if the form closes. A stale edit or an interrupted save response refetches the current profile so the player can review it before submitting again. Account setup and profile edits leave the saved game library untouched.
 
 - **Depends on** the shared modal controls, the main window lifetime, and the [HTTPS account client](../core.md#srcsocialaccountsclientcs).
 - **Used by** Settings and the isolated desktop fixture.
 
 [Social Tools source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs`
+
+Shows the signed-in account's measured remote storage usage in Profile and the screenshot upload dialog using the shared progress bar. Profile uses the standard section panel. The upload dialog uses a compact header so the editing controls have more room. Every account has exactly 1 GB (1,000,000,000 bytes) for its stored profile content, avatar, and published content. The usage tooltip shows exact byte counts. The launcher refreshes the server total when the view opens and when a profile save redraws the section. An unavailable usage response leaves the limit visible and hides the progress bar.
+
+A quota rejection refreshes the total in the open form so it can reflect changes from another session.
+
+[Account storage view](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs) · [Community Hub](community.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs`
 
@@ -25,7 +33,7 @@ Shows **Sign in** while signed out and the account beside the Windows caption co
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs`
 
-Displays the player's shareable code and an input for sending a request by friend code. Incoming requests can be accepted or declined. Sent requests can be cancelled. All three lists span the dialog content width under their headings. Pending and accepted rows use the corresponding profile avatar when available. Accepted friends also show their current Online, Away, Offline, or Playing status. Removing a friend opens the shared confirmation dialog. **Share activity with friends** is enabled by default and can be turned off here. The private avatar cache follows the snapshot's relationship IDs and avatar revisions. The dialog discards it when it closes or the session ends.
+Displays the player's nine-digit shareable code and an input that accepts numeric and previously shared friend codes. Incoming requests can be accepted or declined. Sent requests can be cancelled. All three lists span the dialog content width under their headings. Pending and accepted rows use the corresponding profile avatar when available. Accepted friends also show their current Online, Away, Offline, or Playing status. Removing a friend opens the shared confirmation dialog. **Share activity with friends** is enabled by default and can be turned off here. The private avatar cache follows the snapshot's relationship IDs and avatar revisions. The dialog discards it when it closes or the session ends.
 
 [Friends dialog](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs)
 
@@ -37,6 +45,22 @@ Activity sharing starts on for accepted friends and can be turned off for the cu
 
 [Presence source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Presence.cs)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Social.GameActivity.cs`
+
+Records a library addition after the game editor accepts it and records play only after the launcher successfully starts the executable. A play with earlier local history is labelled **played**. A play without earlier history is labelled **played for the first time**. An unmatched entry waits for a Steam App ID. A removed entry or a changed App ID drops the pending milestone for the old match.
+
+The outbox uses the same stable account identity as notifications. The library stores up to 128 unsent milestones and retries them for seven days. The signed-in Friends refresh sends bounded batches and clears acknowledged entries. Signing out clears the live view and stops publication. A later sign-in to the same account can resume an unexpired pending batch. The launcher records new milestones while the player is signed in with **Share activity with friends** enabled. It leaves existing local library and play history on the device.
+
+Turning sharing off discards the local outbox and queues a service-side opt-out. When the service receives it, it purges the account’s published game activity and declines further publication until an explicit re-enable. Earlier published milestones stay available to current friends after ordinary sign-out. [Publisher source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.GameActivity.cs) · [Service rules](../social-service.md#supabasemigrations20261130104838_loosey_game_activitysql)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs`
+
+Game Details keeps the artwork, local game statistics, and actions together above the scrollable friend panels. The artwork fades vertically into the solid canvas. **Friends who play** wraps avatars of current accepted friends who shared a matching play. **Friend activity** shows matching library adds and plays since acceptance. The two sections share a row when the available content width reaches 650 DIPs. At narrower widths the feed follows the avatar grid. The existing avatar view supplies the placeholder while pictures load.
+
+Only a live Social session and a positive Steam App ID reveal the friend panels and **Community hub**. **My captures** is available on Windows for any game. Artwork editing returns to the top and temporarily hides the friend panels. Leaving the game or session cancels requests and discards any loaded avatars. The existing Friends refresh reloads the open game and immediately removes peers absent from the updated roster.
+
+[Game details source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs) · [Interface composition](app.md#avalonialglauncherdesktoplauncheraxaml)
+
 ## `avalonia/LGLauncher.Desktop/SocialAvatarImage.cs`
 
 Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a square source and the importer centre-crops, honours orientation, and resamples to a 128-pixel square. It sends only raw colour and alpha values, which carry no original metadata. Both the profile preview and titlebar draw those fixed pixels through the shared avatar view.
@@ -47,4 +71,14 @@ Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a 
 
 Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch in its shared settings panel. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. The proof fixture checks the CPU notice and holds verified submissions to inspect progress during new UIN creation and sign-in. It captures the account views and both switch states at 730, 1230, and up to 1600 DIPs within the current display's work area. Run the harness with `-SocialOnly`.
 
+Review images include the friend request states, accepted-friend presence changes, removal confirmation and empty roster, and the launcher notification history.
+
 [Desktop fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs) · [Build and test guide](../build-and-tests.md)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.Verification.cs`
+
+Uses the isolated Social fixture to verify selected-game activity, two fetched avatars and a placeholder, the artwork-to-feed scroll, wrapping at narrow widths, local retry and match resolution, the sharing switch, and cleanup on sign-out. It captures the top and scrolled Game Details at the same window sizes as the sign-in and profile checks.
+
+The fixture also captures a matched game with an empty activity feed, a game without a Steam match, and the matched game after sign-out.
+
+[Game Details fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.Verification.cs)

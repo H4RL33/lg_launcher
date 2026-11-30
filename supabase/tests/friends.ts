@@ -4,6 +4,7 @@ import { createSocialHandler } from "../functions/social/handler.ts";
 type RequestPeer = {
     id: string;
     username: string;
+    friendCode: string;
     hasAvatar: boolean;
     avatarRevision: string | null;
 };
@@ -11,6 +12,7 @@ type RequestPeer = {
 type Roster = {
     friends: {
         id: string;
+        friendCode: string;
         status: string;
         game: string | null;
         hasAvatar: boolean;
@@ -67,11 +69,13 @@ Deno.test("relationships gate avatars, request alerts, presence, and game starts
             body?: object,
             method = body ? "POST" : "GET",
             revision?: string,
+            numericCodes = false,
         ) => {
             const headers = new Headers({ "cf-connecting-ip": "192.0.2.7" });
             if (token) headers.set("authorization", "Bearer " + token);
             if (body) headers.set("content-type", "application/json");
             if (revision) headers.set("if-match", revision);
+            if (numericCodes) headers.set("x-loosey-friend-code", "9-digit");
             const response = await handler(
                 new Request("https://fixture.example/social/v1/" + path, {
                     method,
@@ -115,8 +119,9 @@ Deno.test("relationships gate avatars, request alerts, presence, and game starts
             token: string,
             status: string,
             extra: object = {},
+            numericCodes = false,
         ): Promise<Roster> =>
-            await (await call("friends/sync", 200, token, { status, ...extra }))
+            await (await call("friends/sync", 200, token, { status, ...extra }, "POST", undefined, numericCodes))
                 .json();
         const alice = await enroll("Alice", 0x40);
         const bob = await enroll("Bob", 0x80);
@@ -330,6 +335,46 @@ Deno.test("relationships gate avatars, request alerts, presence, and game starts
             backlog.length === 2 && backlog[0].id === latestId && backlog[1].id === expireId,
             "The latest alert appears first when several arrive on the same sync",
         );
+
+        const bobLegacy = await (await call("me", 200, replacementToken, undefined, "GET", undefined, true)).json();
+        check(bobLegacy.friendCode === bob.code, "A new client works before the migration lands");
+        await database.exec("reset role");
+        await database.exec(
+            await Deno.readTextFile(new URL(
+                "../migrations/20261130104604_loosey_numeric_friend_codes.sql",
+                import.meta.url,
+            )),
+        );
+        await database.exec("set role service_role");
+        const numericProfile = async (token: string) =>
+            (await call("me", 200, token, undefined, "GET", undefined, true)).json();
+        const numericBob = await numericProfile(replacementToken);
+        const numericStranger = await numericProfile(stranger.token);
+        const newAccount = await enroll("New after upgrade");
+        const numericNew = await numericProfile(newAccount.token);
+        const codes = [numericBob.friendCode, numericStranger.friendCode, numericNew.friendCode];
+        check(codes.every((code) => /^[0-9]{9}$/.test(code)) && new Set(codes).size === codes.length,
+            "Existing and new accounts get unique nine-digit codes");
+        check(numericBob.notificationIdentity === bob.code, "Notifications keep the same owner identity");
+        const oldBob = await (await call("me", 200, replacementToken)).json();
+        check(oldBob.friendCode === bob.code && !Object.hasOwn(oldBob, "notificationIdentity"),
+            "Old clients still receive their old code");
+        const roster = await sync(alice.token, "online", {}, true);
+        const upgraded = roster.friends.find((entry) => entry.id === latestId)!;
+        check(upgraded.friendCode === numericBob.friendCode && !Object.hasOwn(upgraded, "numericFriendCode"),
+            "New clients receive only the shareable numeric code for accepted friends");
+        check((await sync(alice.token, "online")).friends.find((entry) => entry.id === latestId)?.friendCode === bob.code,
+            "Old clients still accept a mixed-version roster");
+        await call("friends/requests", 204, newAccount.token, { friendCode: bob.code });
+        await call("friends/requests", 204, newAccount.token, { friendCode: numericBob.friendCode });
+        await call("friends/requests", 404, newAccount.token, { friendCode: "000000000" });
+        await call("friends/requests", 422, newAccount.token, { friendCode: numericNew.friendCode });
+        await call("friends/requests", 422, newAccount.token, { friendCode: "12345678\u0669" });
+        const received = (await sync(replacementToken, "online", {}, true)).incoming;
+        const sent = (await sync(newAccount.token, "online", {}, true)).outgoing;
+        check(sent.length === 1 && received.length === 1 && sent[0].id === received[0].id &&
+            sent[0].friendCode === numericBob.friendCode && received[0].friendCode === numericNew.friendCode,
+            "Old and new requests resolve the same account and retain one relationship ID");
 
         await database.exec("update social_private.admission set used = 1500 where scope = 'session:global'");
         await call("me", 429, alice.token);

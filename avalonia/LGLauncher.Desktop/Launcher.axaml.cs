@@ -97,6 +97,7 @@ internal sealed partial class Launcher : Window
         Click(CloseWindow, Close);
         InitializeSocialWidget();
         InitializeSocialPresence();
+        InitializeSocialGameDetails();
         PropertyChanged += (_, args) =>
         {
             if (args.Property != WindowStateProperty) return;
@@ -227,6 +228,7 @@ internal sealed partial class Launcher : Window
             CancelMotion();
             _tray?.Dispose();
             _windowsNotifications?.Dispose();
+            StopCaptureTracking();
             _sessions.Dispose();
             StopThemeMusic();
             DisposeGameLogos();
@@ -297,6 +299,7 @@ internal sealed partial class Launcher : Window
             if (_game != null) RenderDetails(_game);
             return;
         }
+        ClearSocialGameDetails();
         ClearGameLogo();
         if (webPage)
         {
@@ -594,6 +597,7 @@ internal sealed partial class Launcher : Window
 
     private void RenderDetails(Game game)
     {
+        RenderSocialGameDetails(game);
         GameTitle.Text = game.Title;
         LoadGameLogo(game);
         RefreshSteamButton.IsEnabled = game.SteamId > 0 && !_steamRefreshes.Contains(game.SteamId) && _playing.Count == 0;
@@ -805,6 +809,7 @@ internal sealed partial class Launcher : Window
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            UpdateCaptureTracking();
             SocialGameStarted(game);
             ApplyGameplayTransferPreference();
             UpdateArtworkOptimization();
@@ -827,6 +832,7 @@ internal sealed partial class Launcher : Window
     private void EndSession(string id, long seconds)
     {
         if (_closed || _allowClose || !_playing.Remove(id)) return;
+        UpdateCaptureTracking();
         SocialGameEnded(id);
         ApplyGameplayTransferPreference();
         seconds = _sessions.Acknowledge(id);
@@ -867,7 +873,11 @@ internal sealed partial class Launcher : Window
             if (match == null) { Status("No exact Steam match. Use Edit game to select one."); return; }
             game.SteamId = match.Id;
             InvalidateEntry(game);
-            if (Save()) Status("Matched " + title + " to Steam.");
+            if (Save())
+            {
+                Status("Matched " + title + " to Steam.");
+                QueueSocialFriendsRefresh();
+            }
             Render();
             QueueSteamMetadata();
         }
@@ -896,11 +906,11 @@ internal sealed partial class Launcher : Window
         return row;
     }
 
-    private static Button ActionButton(string title, Action action, string? variant = null)
+    private static Button ActionButton(string title, Action? action, string? variant = null)
     {
         var button = new Button { Content = title, Classes = { "lg" } };
         if (variant != null) button.Classes.Add(variant);
-        Click(button, action);
+        if (action != null) Click(button, action);
         return button;
     }
 

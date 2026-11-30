@@ -201,9 +201,10 @@ internal sealed partial class Launcher
             Resources["LG.MainBackground"] = new SolidColorBrush(canvas);
             Resources["LG.DetailShade"] = new LinearGradientBrush
             {
-                StartPoint = RelativePoint.Parse("0%,100%"),
-                EndPoint = RelativePoint.Parse("23%,0%"),
-                GradientStops = { new(canvas, 0), new(WithAlpha(canvas, 0xC0), .32), new(WithAlpha(canvas, 0x4D), .7), new(WithAlpha(canvas, 3), 1) }
+                StartPoint = RelativePoint.Parse("0%,0%"),
+                EndPoint = RelativePoint.Parse("0%,100%"),
+                GradientStops = { new(WithAlpha(canvas, 3), 0), new(WithAlpha(canvas, 0x4D), .30),
+                    new(WithAlpha(canvas, 0xC0), .68), new(canvas, 1) }
             };
             Resources["LG.ArtworkFallback"] = new SolidColorBrush(raised);
         }

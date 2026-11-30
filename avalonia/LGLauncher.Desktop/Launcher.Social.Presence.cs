@@ -45,6 +45,7 @@ internal sealed partial class Launcher
             () =>
             {
                 if (!ShareSocialActivity) _socialGameStarts.Clear();
+                ChangeSocialGameSharing(ShareSocialActivity);
                 QueueSocialFriendsRefresh();
             });
 
@@ -60,6 +61,7 @@ internal sealed partial class Launcher
         _socialFriends = null;
         _socialGameStarts.Clear();
         SetSocialNotificationRecipient(null);
+        ResetSocialGameSharing();
         SocialFriendsChanged?.Invoke();
 
         if (_closed || !SocialEnabled || _socialSession == null) return;
@@ -71,6 +73,7 @@ internal sealed partial class Launcher
 
     private void SocialGameStarted(Game game)
     {
+        RecordSocialGameActivity(game, game.LastPlayedUtc == null && game.PlaySeconds == 0 ? "first_played" : "played");
         var normalized = SocialAccountsClient.NormalizePresenceGame(game.Title ?? "");
         var title = normalized.Length == 0 ? "Game" : normalized;
         var activityId = Guid.NewGuid();
@@ -168,7 +171,9 @@ internal sealed partial class Launcher
             {
                 var profile = _socialProfile ?? await client.GetProfile(session, sessionToken);
                 if (sessionToken.IsCancellationRequested || !ReferenceEquals(_socialSession, session)) return;
-                SetSocialNotificationRecipient(LauncherNotifications.Key(LauncherNotificationKind.FriendGameStarted, profile.FriendCode));
+                // Keep notifications scoped to the same account when its public friend code changes.
+                SetSocialNotificationRecipient(LauncherNotifications.Key(LauncherNotificationKind.FriendGameStarted,
+                    profile.NotificationIdentity ?? profile.FriendCode));
             }
             _socialFriends = snapshot;
             RecordFriendActivity(snapshot.Events);
@@ -177,7 +182,9 @@ internal sealed partial class Launcher
             {
                 RecordNotifications(snapshot.RequestEvents.Select(request => LauncherNotifications.FriendRequest(recipient, request)));
             }
+            PollCommunityScreenshotNotices(client, session, sessionToken);
             SocialFriendsChanged?.Invoke();
+            await PublishSocialGameActivity(session, client, sessionToken);
         }
         catch (SocialAccountException error) when (error.Status == HttpStatusCode.Unauthorized && ReferenceEquals(_socialSession, session))
         {

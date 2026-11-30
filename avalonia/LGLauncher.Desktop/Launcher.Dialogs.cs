@@ -101,7 +101,7 @@ internal sealed partial class Launcher
         body.Children.Add(new StackPanel { Spacing = 5, Children = { Label(label, muted: true), control } });
     }
 
-    private static Button DialogActions(ModalDialog dialog, string submit, Action action, bool defaultAction = true)
+    private static Button DialogActions(ModalDialog dialog, string submit, Action? action, bool defaultAction = true)
     {
         var cancel = ActionButton("Cancel", () => dialog.Close(), "quiet");
         dialog.InitialFocus = cancel;
@@ -521,10 +521,12 @@ internal sealed partial class Launcher
             }
             game.Scale = scale;
             game.SteamId = id;
+            var previousSocialActivity = _library.SocialGameOutbox;
             if (adding)
             {
                 game.AddedUtc = DateTime.UtcNow;
                 _library.Games.Add(game);
+                RecordSocialGameActivity(game, "added");
             }
             if (previousIgnoredPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
                 _library.IgnoredPaths = previousIgnoredPaths.Where(item => !path.Equals(item, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -537,6 +539,7 @@ internal sealed partial class Launcher
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
                 (game.Scale, game.AddedUtc) = previousClassification;
                 if (adding) _library.Games.Remove(game);
+                _library.SocialGameOutbox = previousSocialActivity;
                 _library.IgnoredPaths = previousIgnoredPaths;
                 _saveFailed = previouslyUnsaved;
                 error.Text = "The library could not be saved. Check that the profile folder is writable and try again.";
@@ -544,6 +547,7 @@ internal sealed partial class Launcher
                 return;
             }
 
+            if (adding || steamIdChanged) QueueSocialFriendsRefresh();
             _discoveries.RemoveAll(item => path.Equals(item.Path, StringComparison.OrdinalIgnoreCase));
             if (retryGenres) _attemptedGenres.Remove(id);
             if (steamIdChanged)
