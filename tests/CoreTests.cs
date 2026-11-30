@@ -166,6 +166,7 @@ internal static class CoreTests
         Directory.CreateDirectory(root);
         try
         {
+            QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
             VerifyNotifications(root);
             VerifyGamePlaytime();

@@ -1586,9 +1586,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs",
-      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, bundled provider favicons, global torrent bandwidth limits, optional gameplay pause for both transfer engines, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
-      "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "BuildFileViewerSettings"],
-      "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files"]
+      "summary": "Adds settings pages for browser privacy, tabs, search and homepage, transfer controls, file visibility, and the downloads folder. Transfer Manager opens a qBittorrent WebUI connection test with a masked password and a version or error result.",
+      "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "ShowQbittorrentConnection", "BuildFileViewerSettings"],
+      "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files", "component.modal-dialog", "style.modal-field"]
     },
     {
       "id": "pattern.desktop.web-quick-access",

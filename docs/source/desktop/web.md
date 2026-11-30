@@ -100,6 +100,8 @@ Uses a fresh launcher profile and a loopback server to check Web navigation, tab
 
 [Web fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
+The Transfer Manager settings fixture checks invalid addresses, rejected credentials, and successful qBittorrent version discovery through a local WebUI test endpoint. It checks password masking and cleanup, compares the profile before and after, and captures the connection dialog at widths of 730, 1230, and 1600 DIPs.
+
 The transfer-only fixture also reopens the profile after shutdown to check that an unfinished linked download displays **Transfer interrupted**, an earlier cancellation keeps its recorded outcome, and a transfer published while closing stays **Awaiting setup**.
 
 ## `avalonia/LGLauncher.Desktop/TorrentPauseVerification.cs`
