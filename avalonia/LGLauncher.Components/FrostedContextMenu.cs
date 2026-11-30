@@ -84,7 +84,8 @@ public sealed class FrostedContextMenu : ContextMenu
         var anchor = popup.Placement == PlacementMode.Pointer && pointerAnchor is { } pointer ? pointer : target.PointToScreen(default);
         var bottom = _surface.PointToScreen(new Point(0, _surface.Bounds.Height));
         _revealUpwards = bottom.Y <= anchor.Y + 1;
-        if (!window.Classes.Contains("lg-opaque") && window.Content is Control content) CaptureBackdrop(content);
+        if (!window.Classes.Contains("lg-opaque") && !window.Classes.Contains("lg-opaque-context-menus") &&
+            window.Content is Control content) CaptureBackdrop(content);
         if (!window.Classes.Contains("lg-motion")) return;
 
         StartMotion(0d, 1d);

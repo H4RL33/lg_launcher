@@ -687,7 +687,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Composes font, size, scale, translucency, base colourway, accent, motion, and Widget Customisation. Applies shared corner radii and shadow strength immediately.",
+      "summary": "Composes font, size, scale, global and context menu translucency, colourway, accent, motion, and Widget Customisation. Disables the menu switch when global translucency is off. Applies corners and shadows immediately.",
       "symbols": [
         "BuildAppearance",
         "BuildWidgetSettings",
@@ -1751,12 +1751,14 @@
       "kind": "state",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Window state class set when translucency is disabled. The context menu uses it to decide whether to sample its backdrop.",
+      "summary": "Window state classes for opaque launcher surfaces or opaque context menus. Either disables backdrop sampling in context menus.",
       "classes": [
-        "lg-opaque"
+        "lg-opaque",
+        "lg-opaque-context-menus"
       ],
       "symbols": [
-        "ApplyTranslucency"
+        "ApplyTranslucency",
+        "ApplyContextMenuTranslucency"
       ]
     },
     {
@@ -2585,7 +2587,7 @@
       "kind": "token",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Tokens.axaml",
-      "summary": "Built-in purple used by the original palette and the Default colour preset.",
+      "summary": "Built-in blue #7BA2F1 used by the default accent palette and colour preset.",
       "resourceKey": "LG.DefaultAccentColor",
       "related": ["token.accent", "token.accentfill", "component.colour-picker"]
     },

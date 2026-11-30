@@ -202,6 +202,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableTranslucency { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableContextMenuTranslucency { get; set; }
         [DataMember(EmitDefaultValue = false)] public string DefaultAccentColour { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableArtworkAccent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ReduceMotion { get; set; }

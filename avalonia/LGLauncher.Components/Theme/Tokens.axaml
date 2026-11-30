@@ -12,10 +12,10 @@
     <SolidColorBrush x:Key="LG.ArtworkGlassLine">#38C6D0EB</SolidColorBrush>
     <SolidColorBrush x:Key="LG.Text">#F1F2FC</SolidColorBrush>
     <SolidColorBrush x:Key="LG.Muted">#A9AEC7</SolidColorBrush>
-    <Color x:Key="LG.DefaultAccentColor">#BFB0FF</Color>
+    <Color x:Key="LG.DefaultAccentColor">#7BA2F1</Color>
     <SolidColorBrush x:Key="LG.Accent" Color="{StaticResource LG.DefaultAccentColor}"/>
     <SolidColorBrush x:Key="LG.AccentFill" Color="{StaticResource LG.DefaultAccentColor}"/>
-    <SolidColorBrush x:Key="LG.OnAccent">#20163C</SolidColorBrush>
+    <SolidColorBrush x:Key="LG.OnAccent">#16161E</SolidColorBrush>
     <SolidColorBrush x:Key="LG.Success">#83DEC3</SolidColorBrush>
     <SolidColorBrush x:Key="LG.Modified">#8BBCFF</SolidColorBrush>
     <SolidColorBrush x:Key="LG.Warning">#F0BC79</SolidColorBrush>

@@ -264,6 +264,9 @@ internal static class CoreTests
                 "Old and new profiles use the default game tile geometry");
             Check(!oldLibrary.Preferences.DisableArtworkAccent && !library.Preferences.DisableArtworkAccent,
                 "Existing and new profiles enable artwork accents by default");
+            Check(!oldLibrary.Preferences.DisableTranslucency && !oldLibrary.Preferences.DisableContextMenuTranslucency &&
+                !library.Preferences.DisableTranslucency && !library.Preferences.DisableContextMenuTranslucency,
+                "Existing and new profiles enable global and context menu translucency by default");
             Check(!oldLibrary.Preferences.SetProcessPriority && !library.Preferences.SetProcessPriority,
                 "Existing and new profiles leave game process priority unchanged by default");
             Check(!oldLibrary.Preferences.PlayThemeMusic && !library.Preferences.PlayThemeMusic,
@@ -305,6 +308,10 @@ internal static class CoreTests
             library.Preferences.ShowStoreTags = false;
             library.Preferences.DisableArtworkAccent = true;
             library.Preferences.DefaultAccentColour = "#31415D";
+            library.Preferences.Colourway = "Classic";
+            library.Preferences.WidgetRadius = 8;
+            library.Preferences.WidgetShadowStrength = 50;
+            library.Preferences.DisableContextMenuTranslucency = true;
             library.Preferences.UsePreviewUpdates = true;
             library.Preferences.DisableSocialActivitySharing = true;
             library.Collections.Add(new GameCollection
@@ -354,6 +361,10 @@ internal static class CoreTests
                 "Hidden store tags still work in mixed collection rules after reload");
             Check(saved.Preferences.DisableArtworkAccent, "The artwork accent opt-out survives reload");
             Check(saved.Preferences.DefaultAccentColour == "#31415D", "The default accent colour survives reload");
+            Check(saved.Preferences.Colourway == "Classic" && saved.Preferences.WidgetRadius == 8 &&
+                saved.Preferences.WidgetShadowStrength == 50, "Explicit colourway, radius and shadow preferences survive reload");
+            Check(!saved.Preferences.DisableTranslucency && saved.Preferences.DisableContextMenuTranslucency,
+                "The saved context menu preference is independent of global translucency");
             saved.Games[0].SteamId = 620;
             Check(!saved.Games[0].SteamTagsFor().Any() && !rules.Includes(saved.Games[0]) &&
                 !rules.Rules[2].Matches(saved.Games[0]),

@@ -74,6 +74,15 @@ internal sealed partial class Launcher
             return;
         }
 
+        Require(ActiveColourway.Name == "Tokyo Night" &&
+            this.FindResource("LG.AccentFill") is ISolidColorBrush { Color: var accent } && accent == Color.Parse("#7BA2F1") &&
+            Equals(this.FindResource("LG.ControlRadius"), new CornerRadius(4)) &&
+            Equals(this.FindResource("LG.PanelRadius"), new CornerRadius(4)) &&
+            Equals(this.FindResource("LG.ArtworkInsetRadius"), new CornerRadius(4)) &&
+            Equals(this.FindResource("LG.PopupShadow"), BoxShadows.Parse("0 7 20 #55000000")) &&
+            !_library.Preferences.DisableTranslucency && !_library.Preferences.DisableArtworkAccent,
+            "A profile without saved appearance choices did not use the Tokyo Night defaults.");
+
         await VerifyUnifiedSidebar(preview);
         await VerifyStorage(preview);
         var game = _library.Games.Single(entry => entry.Id == "manual");
@@ -118,7 +127,7 @@ internal sealed partial class Launcher
         var gameTip = OpenedPopups.Where(popup => popup.PlacementTarget == recentCard)
             .Select(popup => popup.Child).OfType<ToolTip>().Single();
         await WaitFor(() => gameTip.Opacity == 1, "The game tooltip did not open.");
-        var styledGameTip = gameTip.CornerRadius.TopLeft == 8 && gameTip.BorderThickness == new Thickness(1) &&
+        var styledGameTip = Equals(gameTip.CornerRadius, this.FindResource("LG.ControlRadius")) && gameTip.BorderThickness == new Thickness(1) &&
             Equals(gameTip.Background, this.FindResource("LG.SurfaceRaised")) && Equals(gameTip.Foreground, this.FindResource("LG.Text")) &&
             gameTip.FontFamily.Name == FontFamily.Name && gameTip.Content is string tipText && tipText.Contains(game.Title);
         var tipDescription = $"{gameTip.Background}, {gameTip.Foreground}, {gameTip.CornerRadius}, {gameTip.BorderThickness}, {gameTip.FontFamily.Name} (expected {FontFamily.Name})";
@@ -651,7 +660,7 @@ internal sealed partial class Launcher
     {
         menu.UpdateLayout();
         var items = menu.Items.OfType<MenuItem>().ToArray();
-        Require(menu.IsOpen && menu.Classes.Contains("lg-menu") && menu.CornerRadius.TopLeft == 8 &&
+        Require(menu.IsOpen && menu.Classes.Contains("lg-menu") && Equals(menu.CornerRadius, this.FindResource("LG.ControlRadius")) &&
             Equals(menu.Background, this.FindResource("LG.Surface")) &&
             items.All(item => item.Classes.Contains("lg-menu-item") && item.CornerRadius.TopLeft == 5 &&
                 item.FontFamily == FontFamily),
@@ -1752,6 +1761,15 @@ internal sealed partial class Launcher
         finally { pseudoClasses.Remove(":pointerover"); }
         await WaitFor(() => Equals(frame.Background, startingFill) && Equals(frame.BorderBrush, startingBorder),
             "The text field hover colours did not fade out.");
+    }
+
+    private (int Width, int Height) FitVerificationWindow(int width, int height)
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var available = screen?.WorkingArea.Size.ToSize(screen.Scaling);
+        return available is { } size
+            ? (Math.Min(width, (int)size.Width - 32), Math.Min(height, (int)size.Height - 32))
+            : (width, height);
     }
 
     private static async Task WaitFor(Func<bool> condition, string error)
