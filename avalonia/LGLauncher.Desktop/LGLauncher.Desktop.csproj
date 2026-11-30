@@ -4,7 +4,7 @@
     <AssemblyName>Loosey Launcher</AssemblyName>
     <RootNamespace>LGLauncher</RootNamespace>
     <Nullable>annotations</Nullable>
-    <Version>0.1.20</Version>
+    <Version>0.2.0</Version>
     <SkiaSharpVersion>4.157.1</SkiaSharpVersion>
     <ApplicationIcon>../../assets/launcher.ico</ApplicationIcon>
     <ApplicationManifest>../../src/app.manifest</ApplicationManifest>
