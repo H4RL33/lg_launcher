@@ -687,7 +687,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Composes font, size, scale, translucency, base colourway, accent, motion, and Widget Customisation. Applies shared corner radii and shadow strength immediately.",
+      "summary": "Composes font, size, scale, global and context menu translucency, colourway, accent, motion, and Widget Customisation. Disables the menu switch when global translucency is off. Applies corners and shadows immediately.",
       "symbols": [
         "BuildAppearance",
         "BuildWidgetSettings",
@@ -1281,6 +1281,42 @@
       ]
     },
     {
+      "id": "pattern.desktop.social-tools",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.cs",
+      "summary": "Social settings places Enable Social in the shared Account section panel. The titlebar opens the sign-in form or Profile. The form explains proof of work and shows progress for sign-in and enrollment. Enrollment displays the private sign-in number with a Copy action.",
+      "symbols": ["ShowSocialTools", "BuildSocialSettings", "SocialEnrollmentNumber"],
+      "related": ["component.modal-dialog", "style.modal-field", "style.progress-bar", "style.button.quiet", "style.button.settings-row", "style.section", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "component.social-avatar",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/SocialAvatarView.cs",
+      "summary": "Clips account pictures to a rounded square and shows a user icon until an avatar is available.",
+      "symbols": ["SocialAvatarView"],
+      "related": ["pattern.desktop.social-tools", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "pattern.desktop.social-widget",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs",
+      "summary": "Shows Sign in or the current account next to the window controls while Social is enabled. The account drop-down opens Profile or Friends and separates Sign out.",
+      "symbols": ["InitializeSocialWidget", "OpenSocialMenu", "ShowSocialFriends"],
+      "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet", "pattern.desktop.social-friends"]
+    },
+    {
+      "id": "pattern.desktop.social-friends",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs",
+      "summary": "Uses full-width, borderless groups for incoming requests, sent requests, and accepted friends. Pending and accepted rows use the same avatar control.",
+      "symbols": ["ShowSocialFriends", "FriendRow", "FriendStatus"],
+      "related": ["component.modal-dialog", "component.social-avatar", "style.preference-row", "pattern.desktop.social-widget"]
+    },
+    {
       "id": "pattern.desktop.preference-controls",
       "kind": "pattern",
       "scope": "desktop",
@@ -1347,7 +1383,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Rss.cs",
-      "summary": "Displays RSS articles with selectable text, headings, quotes, code, and inline images. Magnet and .torrent links are clickable in article content, the main link, and up to sixteen enclosure actions. About release notes reuse the native text blocks.",
+      "summary": "Displays RSS articles with selectable text, headings, quotes, code, and inline images. Opening an article clears its unread notification. Magnet and .torrent links are clickable in article content, the main link, and up to sixteen enclosure actions. About release notes reuse the native text blocks.",
       "symbols": [
         "RenderRssArticle",
         "ArticleText",
@@ -1715,12 +1751,14 @@
       "kind": "state",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Window state class set when translucency is disabled. The context menu uses it to decide whether to sample its backdrop.",
+      "summary": "Window state classes for opaque launcher surfaces or opaque context menus. Either disables backdrop sampling in context menus.",
       "classes": [
-        "lg-opaque"
+        "lg-opaque",
+        "lg-opaque-context-menus"
       ],
       "symbols": [
-        "ApplyTranslucency"
+        "ApplyTranslucency",
+        "ApplyContextMenuTranslucency"
       ]
     },
     {
@@ -2549,7 +2587,7 @@
       "kind": "token",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Tokens.axaml",
-      "summary": "Built-in purple used by the original palette and the Default colour preset.",
+      "summary": "Built-in blue #7BA2F1 used by the default accent palette and colour preset.",
       "resourceKey": "LG.DefaultAccentColor",
       "related": ["token.accent", "token.accentfill", "component.colour-picker"]
     },

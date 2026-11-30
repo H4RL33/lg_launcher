@@ -38,7 +38,7 @@ internal sealed partial class Launcher
     private readonly HashSet<int> _attemptedBackdrops = [];
     private ArtworkFraming? _framing;
     private Color? _artworkAccent;
-    private (Color? Colour, bool FromArtwork) _targetAccent;
+    private (Color? Colour, bool FromArtwork)? _targetAccent;
     private int _accentRevision;
     private CancellationTokenSource? _detailsRequest;
     private Game? _artworkGame;
@@ -341,29 +341,13 @@ internal sealed partial class Launcher
         const string listPressed = "SystemControlHighlightListAccentHighBrush";
         const string textSelection = "TextControlSelectionHighlightColor";
         const string textFocus = "TextControlBorderBrushFocused";
-        if (accent is not { } color)
-        {
-            foreach (var key in new[]
-            {
-                "LG.Accent", "LG.AccentFill", "LG.OnAccent", "LG.Selection", "LG.WebRowContextTint",
-                listSelection, listHover, listPressed, textSelection, textFocus,
-                "ToggleSwitchFillOn", "ToggleSwitchFillOnPointerOver", "ToggleSwitchFillOnPressed",
-                "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed"
-            })
-            {
-                Resources.Remove(key);
-            }
-            if (ActiveColourway != Colourways[0])
-                Resources["LG.Selection"] = new SolidColorBrush(Color.Parse(ActiveColourway.Selection));
-            return;
-        }
-
+        var color = accent ?? BuiltInAccentColour;
         var surface = ((ISolidColorBrush)this.FindResource("LG.Surface")!).Color;
         var text = ((ISolidColorBrush)this.FindResource("LG.Text")!).Color;
         var hover = ArtworkAccent.Mix(surface, color, .8);
         while (ArtworkAccent.Contrast(hover, text) < 4.5)
             hover = ArtworkAccent.Mix(hover, surface, .1);
-        var selection = ArtworkAccent.Mix(surface, hover, .85);
+        var selection = accent.HasValue ? ArtworkAccent.Mix(surface, hover, .85) : Color.Parse(ActiveColourway.Selection);
         var indicator = ArtworkAccent.ForDarkSurface(color);
         SetBrush("LG.Accent", indicator);
         SetBrush("LG.Selection", selection);

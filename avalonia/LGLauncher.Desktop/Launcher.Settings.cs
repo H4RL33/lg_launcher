@@ -26,10 +26,15 @@ internal sealed partial class Launcher
         "Loosey Launcher is for legally obtained games. Do not use it to launch pirated copies. Loosey Launcher does not condone video game piracy.";
     private const int MinimumInterfaceScale = 75;
     private const int MaximumInterfaceScale = 200;
+    private const int DefaultWidgetRadius = 4;
+    private const int ThemeWidgetRadii = -1;
     private static readonly int[] FontSizes = [11, 12, 13, 14, 15, 16, 17, 18];
     private static readonly int[] InterfaceScales = [MinimumInterfaceScale, 100, 125, 150, 175, MaximumInterfaceScale];
     private sealed record Colourway(string Name, string Canvas, string Sidebar, string Surface, string Raised, string Line,
         string Text, string Muted, string Selection, string Folder);
+
+    private static readonly Colourway DefaultColourway =
+        new("Tokyo Night", "#1A1B26", "#16161E", "#222436", "#292E42", "#3B4261", "#C0CAF5", "#A9B1D6", "#394B70", "#E0AF68");
 
     private static readonly Colourway[] Colourways =
     [
@@ -37,10 +42,11 @@ internal sealed partial class Launcher
         new("Adwaita", "#222226", "#2E2E32", "#343438", "#39393D", "#4C4C51", "#FFFFFF", "#C0C0C6", "#45454A", "#F8E45C"),
         new("Catppuccin Mocha", "#1E1E2E", "#181825", "#242438", "#313244", "#45475A", "#CDD6F4", "#BAC2DE", "#45475A", "#F9E2AF"),
         new("Everforest", "#2D353B", "#232A2E", "#343F44", "#3D484D", "#4F585E", "#D3C6AA", "#B7BDA8", "#4F585E", "#DBBC7F"),
-        new("Tokyo Night", "#1A1B26", "#16161E", "#222436", "#292E42", "#3B4261", "#C0CAF5", "#A9B1D6", "#394B70", "#E0AF68")
+        DefaultColourway
     ];
 
-    private Colourway ActiveColourway => Colourways.FirstOrDefault(palette => palette.Name == _library.Preferences.Colourway) ?? Colourways[0];
+    private Colourway ActiveColourway => Colourways.FirstOrDefault(palette => palette.Name == _library.Preferences.Colourway) ?? DefaultColourway;
+    private int EffectiveWidgetRadius => _library.Preferences.WidgetRadius ?? DefaultWidgetRadius;
     private event Action? PreferencesChanged;
     private bool TrackPlaytime => !_library.Preferences.DisablePlaytimeTracking;
 
@@ -65,8 +71,7 @@ internal sealed partial class Launcher
         var prefs = _library.Preferences;
         bool SaveScale(int percent) => SavePreference(prefs.InterfaceScalePercent, percent, value => prefs.InterfaceScalePercent = value, ApplyInterfaceScale);
         var colourway = BuildChoicePicker("Colourway", Colourways, ActiveColourway, palette => palette.Name,
-            palette => SavePreference(prefs.Colourway, palette == Colourways[0] ? null : palette.Name,
-                value => prefs.Colourway = value, ApplyColourway));
+            palette => SavePreference(prefs.Colourway, palette.Name, value => prefs.Colourway = value, ApplyColourway));
         colourway.HorizontalAlignment = HorizontalAlignment.Right;
         colourway.MinWidth = 154;
         return new StackPanel
@@ -94,6 +99,11 @@ internal sealed partial class Launcher
                         PreferenceRow("Colourway", colourway),
                         PreferenceToggle("Translucency", "Use frosted glass in the launcher.",
                             !prefs.DisableTranslucency, value => prefs.DisableTranslucency = !value, ApplyTranslucency),
+                        PreferenceToggle("Context menu translucency", "Use frosted glass behind context menus.",
+                            !prefs.DisableContextMenuTranslucency, value => prefs.DisableContextMenuTranslucency = !value,
+                            ApplyContextMenuTranslucency,
+                            overrideReason: () => prefs.DisableTranslucency ? "Turn on Translucency to change this setting." : null,
+                            effectiveValue: () => !prefs.DisableTranslucency && !prefs.DisableContextMenuTranslucency),
                         PreferenceRow("Default accent colour", BuildDefaultAccentPicker()),
                         PreferenceToggle("Artwork accent colour", "Match the accent colour to the artwork on game details.",
                             !prefs.DisableArtworkAccent, value => prefs.DisableArtworkAccent = !value, ApplyArtworkAccent),
@@ -120,9 +130,9 @@ internal sealed partial class Launcher
     private Control BuildWidgetSettings()
     {
         var prefs = _library.Preferences;
-        var radius = BuildChoicePicker("Corner radius", new[] { -1, 0, 4, 8, 12, 16, 20 }, prefs.WidgetRadius ?? -1,
-            value => value < 0 ? "Default" : $"{value} px",
-            value => SavePreference(prefs.WidgetRadius, value < 0 ? (int?)null : value,
+        var radius = BuildChoicePicker("Corner radius", new[] { ThemeWidgetRadii, 0, DefaultWidgetRadius, 8, 12, 16, 20 }, EffectiveWidgetRadius,
+            value => value == ThemeWidgetRadii ? "Theme radii" : $"{value} px",
+            value => SavePreference(prefs.WidgetRadius, value,
                 radius => prefs.WidgetRadius = radius, ApplyWidgetTheme));
         var shadows = BuildChoicePicker("Shadow strength", new[] { 0, 25, 50, 75, 100 }, prefs.WidgetShadowStrength ?? 100,
             value => value == 0 ? "Off" : $"{value}%",
@@ -143,10 +153,11 @@ internal sealed partial class Launcher
     private void ApplyWidgetTheme()
     {
         var prefs = _library.Preferences;
+        var radius = EffectiveWidgetRadius;
         foreach (var key in new[] { "LG.ControlRadius", "LG.PanelRadius", "LG.ArtworkInsetRadius" })
         {
-            if (prefs.WidgetRadius is { } radius) Resources[key] = new CornerRadius(Math.Clamp(radius, 0, 20));
-            else Resources.Remove(key);
+            if (radius == ThemeWidgetRadii) Resources.Remove(key);
+            else Resources[key] = new CornerRadius(Math.Clamp(radius, 0, 20));
         }
 
         var strength = Math.Clamp(prefs.WidgetShadowStrength ?? 100, 0, 100);
@@ -196,6 +207,7 @@ internal sealed partial class Launcher
             };
             Resources["LG.ArtworkFallback"] = new SolidColorBrush(raised);
         }
+        _targetAccent = null;
         ApplyArtworkAccent();
 
         void SetColour(string key, Color colour)
@@ -361,23 +373,39 @@ internal sealed partial class Launcher
     };
 
     private Control PreferenceToggle(string title, string description, bool current, Action<bool> save,
-        Action? apply = null, Func<string?>? overrideReason = null)
+        Action? apply = null, Func<string?>? overrideReason = null, Func<bool>? effectiveValue = null)
     {
         var toggle = CompactToggle(current);
         AutomationProperties.SetName(toggle, title);
         var row = PreferenceRow(title, toggle, description);
+        var updating = false;
         toggle.IsCheckedChanged += (_, _) =>
         {
+            if (updating) return;
             var requested = toggle.IsChecked == true;
+            if (!toggle.IsEffectivelyEnabled)
+            {
+                toggle.IsChecked = effectiveValue?.Invoke() ?? current;
+                return;
+            }
             if (requested == current) return;
-            if (toggle.IsEffectivelyEnabled && SavePreference(current, requested, save, apply)) current = requested;
+            if (SavePreference(current, requested, save, apply)) current = requested;
             else toggle.IsChecked = current;
         };
-        if (overrideReason != null) BindPreferenceAvailability(row, toggle, overrideReason);
+        if (overrideReason != null)
+        {
+            BindPreferenceAvailability(row, toggle, overrideReason, () =>
+            {
+                if (effectiveValue == null) return;
+                updating = true;
+                toggle.IsChecked = effectiveValue();
+                updating = false;
+            });
+        }
         return row;
     }
 
-    private void BindPreferenceAvailability(Grid row, Control control, Func<string?> disabledReason)
+    private void BindPreferenceAvailability(Grid row, Control control, Func<string?> disabledReason, Action? updateValue = null)
     {
         void UpdateAvailability()
         {
@@ -385,6 +413,7 @@ internal sealed partial class Launcher
             row.IsEnabled = reason == null;
             ToolTip.SetTip(row, reason);
             AutomationProperties.SetHelpText(control, reason);
+            updateValue?.Invoke();
         }
 
         ToolTip.SetShowOnDisabled(row, true);
@@ -447,7 +476,7 @@ internal sealed partial class Launcher
         {
             var colour = DefaultAccentColour;
             swatch.Background = new SolidColorBrush(colour ?? BuiltInAccentColour);
-            value.Text = colour is { } custom ? ColourPicker.FormatHex(custom) : "Default purple";
+            value.Text = colour is { } custom ? ColourPicker.FormatHex(custom) : "Default blue";
             AutomationProperties.SetHelpText(picker, $"Current value {value.Text}");
         }
     }
@@ -662,8 +691,12 @@ internal sealed partial class Launcher
     private void ApplyTranslucency()
     {
         Classes.Set("lg-opaque", _library.Preferences.DisableTranslucency);
+        ApplyContextMenuTranslucency();
         RefreshArtworkGlass();
     }
+
+    private void ApplyContextMenuTranslucency() =>
+        Classes.Set("lg-opaque-context-menus", _library.Preferences.DisableContextMenuTranslucency);
 
     private void ApplyMotionPreference()
     {

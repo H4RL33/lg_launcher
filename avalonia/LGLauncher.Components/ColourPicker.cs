@@ -26,7 +26,11 @@ public sealed class ColourPicker : StackPanel
         AddPreset("Amber", Color.FromRgb(240, 188, 121));
         AddPreset("Green", Color.FromRgb(150, 199, 129));
         AddPreset("Teal", Color.FromRgb(82, 184, 170));
-        AddPreset("Blue", Color.FromRgb(123, 162, 241));
+        var blue = Color.FromRgb(123, 162, 241);
+        if (defaultColour == blue)
+            AddPreset("Lavender", Color.FromRgb(191, 176, 255));
+        else
+            AddPreset("Blue", blue);
         AddPreset("Pink", Color.FromRgb(220, 150, 224));
         Children.Add(presets);
 
