@@ -17,8 +17,8 @@ Deno.test("per-game activity requires current friendship and sharing, and publis
                 "20261130071221_loosey_social_profile_avatars.sql",
                 "20261130073501_loosey_social_friends.sql",
                 "20261130075723_loosey_social_request_alerts.sql",
-                "20261130104604_loosey_numeric_friend_codes.sql",
-                "20261130104838_loosey_game_activity.sql",
+                "20261130183912_loosey_numeric_friend_codes.sql",
+                "20261130183918_loosey_game_activity.sql",
             ]
         ) {
             await database.exec(

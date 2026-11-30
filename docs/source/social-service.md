@@ -87,13 +87,13 @@ Challenge issuance and proof verification each have independent limits of 80 per
 
 [Proof admission migration](../../supabase/migrations/20261130091436_loosey_social_proof_admission.sql)
 
-## `supabase/migrations/20261130104604_loosey_numeric_friend_codes.sql`
+## `supabase/migrations/20261130183912_loosey_numeric_friend_codes.sql`
 
 Assigns a unique nine-digit shareable code to every present and future account. The database uses a non-cycling sequence mapped across the nine-digit range and checks uniqueness. Existing codes continue to resolve to the same accounts. Numeric lookup runs after session authentication and the existing per-account friend-request rate limit.
 
 Apply the migration before deploying the updated Edge Function. The client requests the numeric response with `X-Loosey-Friend-Code: 9-digit`. The Edge Function uses that format for the signed-in profile and all three roster lists. Earlier clients receive the format they understand. The signed-in profile also receives its original notification identity to preserve local alerts during the upgrade.
 
-[Numeric friend-code migration](../../supabase/migrations/20261130104604_loosey_numeric_friend_codes.sql)
+[Numeric friend-code migration](../../supabase/migrations/20261130183912_loosey_numeric_friend_codes.sql)
 
 ## `supabase/tests/accounts.ts`
 
@@ -125,11 +125,11 @@ Exercises proof admission on disposable PostgreSQL with both legacy and verified
 
 [Game activity request validation](../../supabase/functions/social/game_activity.ts)
 
-## `supabase/migrations/20261130104838_loosey_game_activity.sql`
+## `supabase/migrations/20261130183918_loosey_game_activity.sql`
 
 Grants the service role a dedicated RPC for matching game activity to the signed-in player's current accepted relationships. A peer who shared play appears in the roster while that relationship remains accepted. The feed displays up to 16 milestones posted since the current relationship was accepted. The database stores one addition and one play milestone per account and App ID, with timestamps set by the service. Session revocation ends the sender's access. Ordinary sign-out preserves the already shared milestones for current friends.
 
-Disabling sharing removes stored activity and blocks uploads from other sessions of the account until an explicit enable. The RPC serializes an account's writes with its opt-out and checks session validity and admission limits. The underlying tables stay private with RLS enabled. [Game activity migration](../../supabase/migrations/20261130104838_loosey_game_activity.sql) · [Database permissions](https://supabase.com/docs/guides/api/securing-your-api)
+Disabling sharing removes stored activity and blocks uploads from other sessions of the account until an explicit enable. The RPC serializes an account's writes with its opt-out and checks session validity and admission limits. The underlying tables stay private with RLS enabled. [Game activity migration](../../supabase/migrations/20261130183918_loosey_game_activity.sql) · [Database permissions](https://supabase.com/docs/guides/api/securing-your-api)
 
 ## `supabase/tests/game_activity.ts`
 
@@ -154,11 +154,11 @@ The response identifies screenshot posts with `kind: "screenshot"`. `friends` po
 
 Upload clients can send a UUID in `Idempotency-Key` and keep it across retries of the same share. A repeated key for the same account returns the original post while it exists. Changing the image bytes, game, format, or original share settings for that key returns `409` with `screenshot_upload_conflict`. If the original request reserved space and Storage has yet to confirm the complete object, the repeat returns `409` with `screenshot_upload_pending`. Once the object exists with the expected size and media type, the retry can publish it. Each object path receives at most one upload.
 
-## `supabase/migrations/20261130104821_loosey_community_screenshots.sql`
+## `supabase/migrations/20261130183915_loosey_community_screenshots.sql`
 
-Creates the private `loosey-screenshots` bucket and screenshot metadata. The Edge Function reserves measured bytes through a server-only RPC before writing a new object. The [account storage migration](#supabasemigrations20261130111501_loosey_account_storage_quotasql) applies the shared quota for this account's content. The per-object limit is 6,000,000 bytes. Storage provider failures return `503 unavailable`. [Upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits) · [Standard uploads](https://supabase.com/docs/guides/storage/uploads/standard-uploads)
+Creates the private `loosey-screenshots` bucket and screenshot metadata. The Edge Function reserves measured bytes through a server-only RPC before writing a new object. The [account storage migration](#supabasemigrations20261130183921_loosey_account_storage_quotasql) applies the shared quota for this account's content. The per-object limit is 6,000,000 bytes. Storage provider failures return `503 unavailable`. [Upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits) · [Standard uploads](https://supabase.com/docs/guides/storage/uploads/standard-uploads)
 
-An upload stays hidden until Storage records the reserved size and media type and the service publishes the post. Deletion hides the post before removing the object. The RPC reads Storage object metadata to confirm removal before releasing the reservation. Failed and interrupted writes stay charged until a later valid upload reclaims them after a ten-minute staging window. The same bounded cleanup retries interrupted deletions. When operating a preview with very little upload traffic, operators can examine old staging or deleting rows through the database and remove corresponding objects through the Storage API before releasing the metadata. Keep bucket versioning disabled so object deletion releases its bytes. [Screenshot migration](../../supabase/migrations/20261130104821_loosey_community_screenshots.sql) · [Storage deletion](https://supabase.com/docs/reference/javascript/storage-from-remove)
+An upload stays hidden until Storage records the reserved size and media type and the service publishes the post. Deletion hides the post before removing the object. The RPC reads Storage object metadata to confirm removal before releasing the reservation. Failed and interrupted writes stay charged until a later valid upload reclaims them after a ten-minute staging window. The same bounded cleanup retries interrupted deletions. When operating a preview with very little upload traffic, operators can examine old staging or deleting rows through the database and remove corresponding objects through the Storage API before releasing the metadata. Keep bucket versioning disabled so object deletion releases its bytes. [Screenshot migration](../../supabase/migrations/20261130183915_loosey_community_screenshots.sql) · [Storage deletion](https://supabase.com/docs/reference/javascript/storage-from-remove)
 
 ## `supabase/tests/community_screenshots.ts`
 
@@ -170,11 +170,11 @@ deno test --allow-read --no-lock supabase/tests/community_screenshots.ts
 
 For a hosted verification, apply the migration to the disposable or explicitly authorized Supabase project and confirm that its global limit accommodates the bucket. Share a real AVIF and a Windows HDR JPEG XR using disposable accounts. Change visibility and remove the friendship while testing image reads as the other account. Confirm the object disappears from the bucket after the owner deletes the share. [Screenshot integration fixture](../../supabase/tests/community_screenshots.ts)
 
-## `supabase/migrations/20261130111501_loosey_account_storage_quota.sql`
+## `supabase/migrations/20261130183921_loosey_account_storage_quota.sql`
 
 Backfills the per-account counter from existing profiles and every screenshot reservation. Profile writes account for the net change in saved username, bio, and avatar pixels in the same transaction as the profile revision. Screenshots charge their encoded byte length at reservation, keep it while staging, ready, or deleting, and release it only after Storage confirms removal. A retry of an existing upload keeps its original reservation.
 
-Account-row locks serialize changes to an owner's usage. Multi-account cleanup takes those locks in account ID order. For future user-generated content, count stored UTF-8 or binary payload bytes and apply the net change with `social_private.adjust_account_storage` inside the same transaction as the content mutation. Reserve before an external object write and release after removal. [Account storage migration](../../supabase/migrations/20261130111501_loosey_account_storage_quota.sql)
+Account-row locks serialize changes to an owner's usage. Multi-account cleanup takes those locks in account ID order. For future user-generated content, count stored UTF-8 or binary payload bytes and apply the net change with `social_private.adjust_account_storage` inside the same transaction as the content mutation. Reserve before an external object write and release after removal. [Account storage migration](../../supabase/migrations/20261130183921_loosey_account_storage_quota.sql)
 
 ## `supabase/tests/storage_quota.ts`
 
