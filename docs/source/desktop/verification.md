@@ -98,6 +98,8 @@ The fixture opens Manage metadata from Edit game and captures its four file cont
 
 The game save fixture locks the profile’s temporary save file to exercise a failed Add game and Edit game. It checks the draft, the stored and in-memory library, discovery and Steam retry state, and the successful Edit game retry after release of the lock. It captures the error at all three widths.
 
+The notification history fixture checks that previously read rows remain visible when new unread events arrive. It also verifies the unread count and the mark-all-as-read action.
+
 - **Depends on** `ShowGameEditor`, `Confirm`, the shared modal host, test event dispatch, and the fixture game and preview helpers.
 - **Used by** the main migration verifier to protect the modal and game editor flow.
 
@@ -144,7 +146,7 @@ The theme playback fixture uses a silent WAV to check the selection delay, inter
 
 Tests RSS settings, file and OPML import, enablement, automatic refresh-interval saves, persisted browser and transfer routing, offline reuse, the Home shelf, article history, rendering, and image viewport loading. Local data and injected HTTP responses exercise Atom and RSS parsing, conditional requests, restricted web links, and bounded markup.
 
-The RSS identity fixture migrates a previous cache and cursor to publisher IDs. It covers a changed permalink, a new entry at a previously observed URL, an edited body, distinct notifications for articles sharing a URL, and navigation from older history. The body limit fixture places an emoji across the text cutoff and verifies matching on the retained text. Core fixtures verify matching with old malformed text and retention of history after an oversized RSS baseline.
+The RSS identity fixture migrates a previous cache and cursor to publisher IDs. It covers a changed permalink, a new entry at a previously observed URL, an edited body, distinct notifications for articles sharing a URL, and navigation from older history. Opening an article from the RSS list or Home clears its matching unread notification and preserves notices for the same headline in another feed or for another entry at the same URL. The history fixture verifies that Mouse Forward also marks the restored article as read. The body limit fixture places an emoji across the text cutoff and verifies matching on the retained text. Core fixtures verify matching with old malformed text and retention of history after an oversized RSS baseline.
 
 The transfer fixture covers HTML and Atom XHTML anchors, primary links, deduplicated enclosures, offline cache compatibility, and cancellation of the existing destination picker. It validates safe redirects, the descriptor size limit, and the temporary .torrent file provided to an injected association handler. No torrent app is launched.
 

@@ -265,11 +265,17 @@ internal sealed partial class Launcher
         var picture = PageBody.GetVisualDescendants().OfType<RssArticleImage>().Single();
         Require(Avalonia.Automation.AutomationProperties.GetName(picture) == "Release cover",
             "The article reader did not show only the safe image and its alternative text.");
+        var article = _rssOpenArticle ?? throw new InvalidOperationException("The RSS history fixture did not open the article.");
         ReleaseHistoryButton(forward: false);
         Require(_page == Page.Rss, "Mouse Back did not return from the article to the RSS reader.");
+        var key = RssNotificationKey(article.FeedId, article.Article);
+        Require(RecordNotifications([new(LauncherNotificationKind.Rss, key, article.Article.Title, article.FeedTitle)]),
+            "The RSS history fixture could not save the unread notification.");
         ReleaseHistoryButton(forward: true);
         Require(_page == Page.RssArticle && PageTitle.Text == "New build available",
             "Mouse Forward did not restore the RSS article.");
+        Require(_notifications.Items.Single(item => item.Key == key).Read,
+            "Mouse Forward did not mark the restored article's notification as read.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "rss-article.png"));
         await VerifyRssImageViewport(preview);
 
@@ -532,20 +538,66 @@ internal sealed partial class Launcher
         Require(afterEdit.Length == 0 && withoutObservation.Length == 1,
             "The migration lost a dated article after a body edit or treated an unobserved cache entry as observed.");
 
-        RssSubscriptions.Add(feed);
+        var otherFeed = new RssSubscription { Id = Guid.NewGuid(), IsFile = true, Location = path, Enabled = true };
+        var firstOlder = snapshot.Articles[0] with
+        {
+            Title = "First older entry",
+            Link = "https://example.org/older",
+            PublisherId = null
+        };
+        var secondOlder = firstOlder with { Title = "Second older entry" };
+        RssSubscriptions.AddRange([feed, otherFeed]);
         _rssSnapshots.Add(feed.Id, snapshot);
+        _rssSnapshots.Add(otherFeed.Id, snapshot with { Title = "Other feed", Articles = [snapshot.Articles[0], firstOlder, secondOlder] });
+        var currentItem = new LauncherNotification(LauncherNotificationKind.Rss, keys[0], "Second item", "");
+        var legacyItem = new LauncherNotification(LauncherNotificationKind.Rss, legacyKey, "First item", "");
+        var otherItem = currentItem with { Key = RssNotificationKey(otherFeed.Id, snapshot.Articles[0]) };
+        var olderItem = legacyItem with { Key = LegacyRssNotificationKey(otherFeed.Id, firstOlder), Title = firstOlder.Title };
         try
         {
-            var currentItem = new LauncherNotification(LauncherNotificationKind.Rss, keys[0], "Second item", "");
-            var legacyItem = new LauncherNotification(LauncherNotificationKind.Rss, legacyKey, "First item", "");
             Require(FindRssNotificationArticle(currentItem)?.Article.Title == "Second item" &&
                 FindRssNotificationArticle(legacyItem)?.Article.Title == "First item",
                 "The notification history could not distinguish RSS articles sharing the same link.");
+
+            Require(RecordNotifications([currentItem, legacyItem, otherItem, olderItem]), "The RSS notification fixture did not save.");
+            Navigate(Page.Rss);
+            var row = PageBody.Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Second item" &&
+                button.Content is StackPanel details && details.Children.OfType<TextBlock>().Any(label => label.Text == "Shared links"));
+            row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(_page == Page.RssArticle && IsRead(currentItem) && !IsRead(legacyItem) && !IsRead(otherItem),
+                "Opening an RSS row did not clear just that article's unread notification.");
+
+            Navigate(Page.Home);
+            UpdateLayout();
+            var card = _homeRssHost!.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "First item");
+            card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(_page == Page.RssArticle && IsRead(legacyItem) && !IsRead(otherItem) && NotificationCount.Text == "2",
+                "Opening the Home RSS card did not clear the matching legacy notification and update the bell.");
+
+            OpenFeedRow(secondOlder.Title);
+            Require(!IsRead(olderItem), "Opening an RSS article without a publisher ID cleared a different article at the same URL.");
+            OpenFeedRow(firstOlder.Title);
+            Require(IsRead(olderItem), "Opening the matching article without a publisher ID did not clear its notification.");
+
+            bool IsRead(LauncherNotification item) => _notifications.Items.Single(saved => saved.Key == item.Key).Read;
+            void OpenFeedRow(string title)
+            {
+                Navigate(Page.Rss);
+                PageBody.Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == title)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
         }
         finally
         {
             _rssSnapshots.Remove(feed.Id);
+            _rssSnapshots.Remove(otherFeed.Id);
             RssSubscriptions.Remove(feed);
+            RssSubscriptions.Remove(otherFeed);
+            MarkNotificationsRead(currentItem.Key);
+            MarkNotificationsRead(legacyItem.Key);
+            MarkNotificationsRead(otherItem.Key);
+            MarkNotificationsRead(olderItem.Key);
         }
         _rssReader.RemoveCache(feed.Id);
     }

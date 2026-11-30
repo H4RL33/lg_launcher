@@ -52,6 +52,7 @@ interface RpcResult {
     incoming?: unknown[];
     outgoing?: unknown[];
     events?: unknown[];
+    requestEvents?: unknown[];
 }
 
 const routes = new Map<string, Action>([
@@ -547,9 +548,9 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (action === "avatar") return avatarReply(result);
         if (result.status === 204 && action !== "sync") return reply(204);
         if (result.status === 200 && action === "sync") {
-            const { friends, incoming, outgoing, events } = result;
-            if ([friends, incoming, outgoing, events].every(Array.isArray)) {
-                return reply(200, { friends, incoming, outgoing, events });
+            const { friends, incoming, outgoing, events, requestEvents = [] } = result;
+            if ([friends, incoming, outgoing, events, requestEvents].every(Array.isArray)) {
+                return reply(200, { friends, incoming, outgoing, events, requestEvents });
             }
         }
         if (result.status === 404) return error(404, "friend_unavailable");

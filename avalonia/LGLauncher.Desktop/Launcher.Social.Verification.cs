@@ -16,7 +16,7 @@ internal sealed partial class Launcher
         var profile = Path.Combine(Program.DataDirectory, "library.json");
         var originalProfile = await File.ReadAllTextAsync(profile);
         var captures = Path.GetDirectoryName(preview)!;
-        Require(!SocialProfileButton.IsVisible, "The titlebar profile widget was visible while signed out.");
+        Require(!SocialProfileButton.IsVisible, "The titlebar profile widget was visible without a service endpoint.");
         var sourceAvatar = Path.Combine(captures, "avatar-source.png");
         var largeAvatar = Path.Combine(captures, "avatar-too-large.png");
         using (var image = new SKBitmap(4608, 96))
@@ -32,17 +32,33 @@ internal sealed partial class Launcher
         var avatarPaths = new Queue<string>([largeAvatar, sourceAvatar]);
         Navigate(Page.Settings);
         UpdateLayout();
-        Require(SocialToolsRow() == null, "An unconfigured profile showed the Social Tools action.");
+        Require(SocialSettingsRow() != null, "Social settings were unavailable without a service endpoint.");
 
         var numbers = new Queue<string>(["0027418300495310", "0030123456789102", "0093154802115732"]);
         using var fixture = new SocialAccountsFixture(null, numbers.Dequeue);
         _socialAccounts = new SocialAccountsClient(new Uri("https://social.fixture/"), fixture);
-        Navigate(Page.Home);
-        Navigate(Page.Settings);
+        UpdateSocialWidget();
+        Press(SocialSettingsRow()!);
         UpdateLayout();
-        var entry = SocialToolsRow();
-        Require(entry != null, "The configured Settings page did not show Social Tools.");
-        Require(fixture.RequestCount == 0, "Social Tools contacted the service before opt-in.");
+        Require(_page == Page.SocialSettings && ActiveModDialog == null && SocialToggle().IsChecked == true,
+            "The Social settings row did not open its preference page.");
+        Require(SocialProfileButton.IsVisible && _socialWidgetUsername?.Text == "Sign in" &&
+            _socialWidgetChevron?.IsVisible == false && fixture.RequestCount == 0,
+            "The signed-out widget did not offer sign-in without contacting the service.");
+        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) };
+        foreach (var (width, height) in sizes)
+        {
+            await ResizeWindow(width, height);
+            Require(SocialToggle().IsEffectivelyVisible && SocialProfileButton.IsEffectivelyVisible,
+                "Social settings or titlebar sign-in was unavailable after resizing.");
+            Capture(Path.Combine(captures, $"social-settings-{width}.png"));
+        }
+        Press(SocialProfileButton);
+        await WaitFor(() => ActiveModDialog is { } signIn && signIn.GetVisualDescendants().OfType<TextBox>().Any(input =>
+            AutomationProperties.GetName(input) == "Private sign-in number"),
+            "Titlebar sign-in did not open the account form.");
+        Require(fixture.RequestCount == 0, "Opening the account form made a service request.");
+        ActiveModDialog!.Close();
         DataTransfer? copied = null;
         var opened = ShowSocialTools(data =>
         {
@@ -69,7 +85,6 @@ internal sealed partial class Launcher
         if (OperatingSystem.IsWindows())
             Require(item!.TryGetRaw(DataFormat.CreateBytesPlatformFormat(PrivateClipboardFormat)) is byte[],
                 "Copy did not mark the sign-in number for exclusion from Windows clipboard history.");
-        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) };
         foreach (var (width, height) in sizes)
         {
             await Resize(width, height);
@@ -164,18 +179,41 @@ internal sealed partial class Launcher
             "Social Tools did not recover an activated number after the response was lost.");
         dialog.Close();
         SelectMenu(OpenMenu(), "Sign out");
-        await WaitFor(() => !SocialProfileButton.IsVisible && _socialSession == null, "Titlebar sign-out left the widget visible.");
+        await WaitFor(() => SocialProfileButton.IsVisible && _socialSession == null && _socialWidgetUsername?.Text == "Sign in",
+            "Titlebar sign-out did not restore the sign-in action.");
         var requests = fixture.RequestCount;
         SetSocialSession(new SocialSession { AccessToken = "expired fixture", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
         Press(SocialProfileButton);
-        Require(!SocialProfileButton.IsVisible && _socialSession == null && fixture.RequestCount == requests,
+        Require(SocialProfileButton.IsVisible && _socialSession == null && fixture.RequestCount == requests &&
+            SocialProfileButton.ContextMenu == null && ActiveModDialog is { },
             "An expired session could still open the account menu.");
         Require(await File.ReadAllTextAsync(profile) == originalProfile,
             "Social Tools changed the local library while working with the fixture.");
+        dialog = ActiveModDialog!;
+        await WaitFor(() => FieldNamed("Private sign-in number") != null, "The expired account did not reopen sign-in.");
+        FieldNamed("Private sign-in number")!.Text = copiedNumber;
+        Press(ActionNamed("Sign in"));
+        await WaitFor(() => _socialSession != null, "Could not restore an active session to test the Social switch.");
+        dialog.Close();
+        var toggle = SocialToggle();
+        toggle.IsChecked = false;
+        Require(!SocialEnabled && !SocialProfileButton.IsVisible && _socialSession == null &&
+            _socialFriends == null && _socialNotificationRecipient == null,
+            "Disabling Social left the account widget, session, friends, or notifications active.");
+        Require((await File.ReadAllTextAsync(profile)).Contains("\"DisableSocialTools\"", StringComparison.Ordinal),
+            "Disabling Social did not save the preference.");
+        Press(SocialProfileButton);
+        Require(ActiveModDialog == null, "The hidden account button could still open the sign-in modal.");
+        Capture(Path.Combine(captures, "social-settings-disabled.png"));
+        toggle.IsChecked = true;
+        Require(SocialEnabled && SocialProfileButton.IsVisible && _socialSession == null,
+            "Re-enabling Social did not restore titlebar sign-in.");
         Capture(preview);
 
-        Button? SocialToolsRow() => PageBody.Children.OfType<Button>()
-            .SingleOrDefault(button => AutomationProperties.GetName(button) == "Social Tools");
+        Button? SocialSettingsRow() => PageBody.Children.OfType<Button>()
+            .SingleOrDefault(button => AutomationProperties.GetName(button) == "Social");
+        ToggleSwitch SocialToggle() => PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(toggle => AutomationProperties.GetName(toggle) == "Enable Social");
         TextBox? FieldNamed(string name) => dialog.GetVisualDescendants().OfType<TextBox>()
             .SingleOrDefault(field => AutomationProperties.GetName(field) == name);
         TextBlock? EnrollmentNumber() => dialog.GetVisualDescendants().OfType<TextBlock>()
@@ -221,15 +259,27 @@ internal sealed partial class Launcher
             field.Text = friendCode;
             Press(FindAction("Send request"));
             await WaitFor(() => ContainsText("Sent requests"), "Sending a friend request did not update Friends.");
+            await WaitFor(HasAvatar, "The pending recipient's avatar did not display.");
+            Capture(Path.Combine(captures, "social-friends-outgoing.png"));
+            Require(!_notifications.Items.Any(item => item.Kind == LauncherNotificationKind.FriendRequestReceived),
+                "Sending a request alerted its sender.");
             var pending = await accounts.SyncFriends(friend, new SocialPresence("online"), CancellationToken.None);
             var id = pending.Incoming.Single().Id;
             Require(pending.Friends.Length == 0, "A pending request appeared as an accepted friend.");
             await accounts.RemoveFriend(friend, id, CancellationToken.None);
             await accounts.SendFriendRequest(friend, ownCode, CancellationToken.None);
             await RefreshSocialFriends(CancellationToken.None);
-            await WaitFor(() => ContainsText("Incoming requests") && ContainsText("Fixture Friend"),
+            await WaitFor(() => ContainsText("Incoming requests") && ContainsText("Fixture Friend") && HasAvatar(),
                 "The incoming friend request was not shown.");
-            Capture(Path.Combine(captures, "social-friends-incoming.png"));
+            Require(_notifications.Items.Count(item => item.Kind == LauncherNotificationKind.FriendRequestReceived) == 1,
+                "Receiving a request did not publish one alert.");
+            foreach (var (width, height) in sizes)
+            {
+                await ResizeWindow(width, height);
+                Require(FindAction("Accept").IsEffectivelyVisible && FindAction("Decline").IsEffectivelyVisible,
+                    "The incoming request actions overflowed the Friends modal.");
+                Capture(Path.Combine(captures, $"social-friends-incoming-{width}.png"));
+            }
             Press(FindAction("Accept"));
             await WaitFor(() => ContainsText("Online"), "Accepting the request did not show the online friend.");
             var shortGame = _library.Games[0];
@@ -278,6 +328,8 @@ internal sealed partial class Launcher
 
             bool ContainsText(string text) => view.GetVisualDescendants().OfType<TextBlock>()
                 .Any(label => label.IsEffectivelyVisible && label.Text == text);
+            bool HasAvatar() => view.GetVisualDescendants().OfType<SocialAvatarView>()
+                .Any(avatar => avatar.GetVisualDescendants().OfType<Image>().Any(image => image.IsEffectivelyVisible));
             Button FindAction(string text) => view.GetVisualDescendants().OfType<Button>()
                 .Single(button => Equals(button.Content, text));
         }

@@ -86,12 +86,17 @@ internal static class SocialAccountsClientTests
         using var client = new SocialAccountsClient(new Uri("https://social.fixture/"), new SocialAccountsFixture(clock));
         var token = CancellationToken.None;
         var first = await client.Activate(await client.BeginEnrollment(token), token);
-        var second = await client.Activate(await client.BeginEnrollment(token), token);
+        var secondOffer = await client.BeginEnrollment(token);
+        var second = await client.Activate(secondOffer, token);
         var other = await client.Activate(await client.BeginEnrollment(token), token);
+        var firstProfile = await client.GetProfile(first, token);
         var secondProfile = await client.GetProfile(second, token);
         var pixels = new byte[SocialAccountsClient.AvatarPixelBytes];
         Array.Fill(pixels, (byte)27);
-        await client.SaveProfile(second, secondProfile.Revision, "Co-op player", "", token, new SocialAvatarUpdate(pixels));
+        var firstPixels = new byte[SocialAccountsClient.AvatarPixelBytes];
+        Array.Fill(firstPixels, (byte)91);
+        firstProfile = await client.SaveProfile(first, firstProfile.Revision, "First player", "", token, new SocialAvatarUpdate(firstPixels));
+        secondProfile = await client.SaveProfile(second, secondProfile.Revision, "Co-op player", "", token, new SocialAvatarUpdate(pixels));
 
         var online = new SocialPresence("online");
         await client.SendFriendRequest(first, secondProfile.FriendCode.ToLowerInvariant(), token);
@@ -103,9 +108,18 @@ internal static class SocialAccountsClientTests
             "Friend requests are private and retries preserve one relationship");
 
         var relationship = incoming.Incoming[0].Id;
-        check(await client.GetFriendAvatar(first, relationship, token) is null &&
+        check(outgoing.Outgoing[0].HasAvatar && outgoing.Outgoing[0].AvatarRevision.HasValue &&
+            incoming.Incoming[0].HasAvatar && incoming.Incoming[0].AvatarRevision.HasValue,
+            "Both pending request rows carry their peer's avatar revision");
+        check((await client.GetFriendAvatar(first, relationship, token)).AsSpan().SequenceEqual(pixels) &&
+            (await client.GetFriendAvatar(second, relationship, token)).AsSpan().SequenceEqual(firstPixels) &&
             await client.GetFriendAvatar(other, relationship, token) is null,
-            "Pending requests and unrelated accounts cannot read a friendship avatar");
+            "A pending request grants avatar access to its participants only");
+        var repeatedRequest = await client.SyncFriends(second, online, token);
+        check(outgoing.RequestEvents.Length == 0 && (await client.SyncFriends(other, online, token)).RequestEvents.Length == 0 &&
+            incoming.RequestEvents.SequenceEqual([new SocialFriendRequestEvent(relationship, "incoming", "First player")]) &&
+            repeatedRequest.RequestEvents.SequenceEqual(incoming.RequestEvents),
+            "Only the recipient receives a stable incoming friend request event from the first sync");
         try
         {
             await client.AcceptFriendRequest(first, relationship, token);
@@ -116,16 +130,30 @@ internal static class SocialAccountsClientTests
             check(true, "Only a request recipient can accept");
         }
 
+        await client.RemoveFriend(second, relationship, token);
+        check((await client.SyncFriends(first, online, token)).RequestEvents.Length == 0 &&
+            (await client.SyncFriends(second, online, token)).RequestEvents.Length == 0 &&
+            await client.GetFriendAvatar(first, relationship, token) is null &&
+            await client.GetFriendAvatar(second, relationship, token) is null,
+            "Declining a request generates no alert and revokes access to both pending avatars");
+        await client.SendFriendRequest(first, secondProfile.FriendCode, token);
+        relationship = (await client.SyncFriends(second, online, token)).Incoming.Single().Id;
+
         var earlyActivity = new SocialPresence("playing", "Before acceptance", Guid.NewGuid());
         await client.SyncFriends(second, earlyActivity, token);
+        var pending = await client.SyncFriends(first, online, token);
+        check(pending.Friends.Length == 0 && pending.Events.Length == 0, "Pending requests keep game activity private");
         clock.Advance(TimeSpan.FromSeconds(1));
         await client.AcceptFriendRequest(second, relationship, token);
         var accepted = await client.SyncFriends(first, online, token);
         check(accepted.Friends.Length == 1 && accepted.Friends[0].Username == "Co-op player" &&
             accepted.Friends[0].Status == "playing" && accepted.Events.Length == 0,
             "An accepted friend can see current presence without an earlier launch event");
+        check(accepted.RequestEvents.SequenceEqual([new SocialFriendRequestEvent(relationship, "accepted", "Co-op player")]) &&
+            (await client.SyncFriends(second, earlyActivity, token)).RequestEvents.Length == 0,
+            "Only the request sender receives an acceptance event");
         check((await client.GetFriendAvatar(first, relationship, token)).AsSpan().SequenceEqual(pixels),
-            "Only accepted friends can receive the friend's avatar");
+            "Accepted friends continue to receive the friend's avatar");
 
         clock.Advance(TimeSpan.FromSeconds(1));
         var activity = new SocialPresence("playing", "Fixture Game", Guid.NewGuid());
@@ -152,16 +180,41 @@ internal static class SocialAccountsClientTests
         await client.RemoveFriend(first, relationship, token);
         var removed = await client.SyncFriends(second, online, token);
         check(removed.Friends.Length == 0 && removed.Events.Length == 0 &&
+            (await client.SyncFriends(first, online, token)).RequestEvents.Length == 0 &&
             await client.GetFriendAvatar(first, relationship, token) is null,
-            "Removing a friend revokes reciprocal presence and avatar access");
+            "Removing a friend revokes reciprocal presence, avatar access, and future acceptance delivery");
+
+        await client.SendFriendRequest(first, secondProfile.FriendCode, token);
+        clock.Advance(TimeSpan.FromDays(7));
+        second = await client.SignIn(secondOffer.Uin, token);
+        var agedRequest = await client.SyncFriends(second, online, token);
+        check(agedRequest.Incoming.Length == 1 && agedRequest.RequestEvents.Length == 0,
+            "Pending requests remain available after their notification delivery window expires");
 
         var emojiName = string.Concat(Enumerable.Repeat("\U0001F680", 32));
         var roster = Enumerable.Range(0, 64).Select(index => new SocialFriend(Guid.NewGuid(), emojiName,
             $"L-{index:x32}", "offline", null, false, null)).ToArray();
-        var oversizedProfile = new SocialFriendsSnapshot(roster, [], [], []);
+        var requests = Enumerable.Range(0, 32).Select(index => new SocialFriendRequest(Guid.NewGuid(), emojiName,
+            $"L-{index:x32}")).ToArray();
+        var requestEvents = roster.Select(friend => new SocialFriendRequestEvent(friend.Id, "accepted", emojiName))
+            .Concat(requests.Select(request => new SocialFriendRequestEvent(request.Id, "incoming", emojiName))).ToArray();
+        var oversizedProfile = new SocialFriendsSnapshot(roster, requests, [], []) { RequestEvents = requestEvents };
         using var rosterClient = new SocialAccountsClient(new Uri("https://social.fixture/"), new FriendRosterFixture(oversizedProfile));
-        check((await rosterClient.SyncFriends(first, online, token)).Friends.Length == roster.Length,
-            "A full Unicode friends list fits the dedicated response buffer");
+        var full = await rosterClient.SyncFriends(first, online, token);
+        check(full.Friends.Length == roster.Length && full.RequestEvents.Length == requestEvents.Length,
+            "A full Unicode friends list and its request events fit the dedicated response buffer");
+
+        var legacyResponse = new
+        {
+            friends = Array.Empty<SocialFriend>(),
+            incoming = new[] { new { Id = relationship, Username = "First player", firstProfile.FriendCode } },
+            outgoing = Array.Empty<SocialFriendRequest>(),
+            events = Array.Empty<SocialFriendActivity>()
+        };
+        using var legacyClient = new SocialAccountsClient(new Uri("https://social.fixture/"), new FriendRosterFixture(legacyResponse));
+        var legacy = await legacyClient.SyncFriends(second, online, token);
+        check(legacy.RequestEvents.Length == 0 && legacy.Incoming is [{ HasAvatar: false, AvatarRevision: null }],
+            "Older friends responses default to no request events and no pending avatar metadata");
     }
 
     private sealed class FriendClock : TimeProvider
@@ -173,7 +226,7 @@ internal static class SocialAccountsClientTests
         internal void Advance(TimeSpan duration) => _now += duration;
     }
 
-    private sealed class FriendRosterFixture(SocialFriendsSnapshot snapshot) : HttpMessageHandler
+    private sealed class FriendRosterFixture(object snapshot) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(snapshot) });

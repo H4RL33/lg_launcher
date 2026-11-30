@@ -15,6 +15,7 @@ internal sealed partial class Launcher
     {
         var originalSize = new Size(Width, Height);
         var captures = Path.GetDirectoryName(preview)!;
+        var existingRows = _notifications.Items.Count(item => item.IsVisibleTo(SocialNotificationRecipient));
         var fixture = new[]
         {
             new LauncherNotification(LauncherNotificationKind.Transfer, "notification-transfer", "Download complete", "Test archive"),
@@ -25,8 +26,8 @@ internal sealed partial class Launcher
         Require(RecordNotifications(fixture) && RecordNotifications(fixture) && NotificationCount.Text == "4",
             "The notification bell did not show the number of distinct unread events.");
         OpenNotifications.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(_page == Page.Notifications && PageBody.Children.OfType<Button>().Count() == 5,
-            "The notification bell did not show all four events and the read action.");
+        Require(_page == Page.Notifications && PageBody.Children.OfType<Button>().Count() == existingRows + fixture.Length + 1,
+            "The notification bell did not show the existing history, all four new events, and the read action.");
         try
         {
             foreach (var width in new[] { 730, 1230, 1600 })

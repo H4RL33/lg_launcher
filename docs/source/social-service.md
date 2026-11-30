@@ -1,6 +1,6 @@
 # Hosted Social Tools accounts
 
-[Source map](README.md) · [Desktop accounts](desktop/social.md) · [Account design](../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md)
+[Source map](README.md) · [Desktop accounts](desktop/social.md) · [Account design](../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md) · [Proof-of-work benchmark and plan](../superpowers/plans/2026-11-30-social-proof-of-work.md)
 
 The Loosey Accounts project hosts the v0.2 enrollment, profile, friends, and presence routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default and contacts it when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
 
@@ -48,11 +48,17 @@ Adds one nullable, size-constrained avatar column to the private profile row. Th
 
 ## `supabase/migrations/20261130073501_loosey_social_friends.sql`
 
-Adds private rows for friendship requests, session presence, and game starts. The relationship transaction accepts only the recipient and lets either participant remove it. The friends RPC uses the existing signed-in owner checks. The roster, friend avatars, and game events require an accepted relationship. Presence expires after 90 seconds. Recent game alerts require live sharing and a friendship that was accepted before the game start.
+Adds private rows for friendship requests, session presence, and game starts. The relationship transaction accepts only the recipient and lets either participant remove it. The friends RPC uses the existing signed-in owner checks. The roster, presence, and game events require an accepted relationship. Presence expires after 90 seconds. Recent game alerts require live sharing and a friendship that was accepted before the game start.
 
-The Edge Function accepts `POST /v1/friends/requests`, `POST /v1/friends/accept`, `POST /v1/friends/remove`, and `POST /v1/friends/sync`. Friend avatar reads use the accepted relationship ID in `GET /v1/friends/{id}/avatar`. Sync publishes this launcher's current status and reads the player's roster and recent events. Sync has independent admission buckets, so regular heartbeats leave the profile and sign-out allowance available.
+The Edge Function accepts `POST /v1/friends/requests`, `POST /v1/friends/accept`, `POST /v1/friends/remove`, and `POST /v1/friends/sync`. Friend avatar reads use the relationship ID in `GET /v1/friends/{id}/avatar`. Sync publishes this launcher's current status and reads the player's roster and recent events. Sync has independent admission buckets, so regular heartbeats leave the profile and sign-out allowance available.
 
 [Friends migration](../../supabase/migrations/20261130073501_loosey_social_friends.sql)
+
+## `supabase/migrations/20261130075723_loosey_social_request_alerts.sql`
+
+Extends `GET /v1/friends/{id}/avatar` to both participants in an active pending or accepted relationship. Pending rows include `hasAvatar` and `avatarRevision`. Removal revokes access. Pending relationships do not expose game activity or presence.
+
+Sync returns `requestEvents` newest first. A new incoming request appears only for its recipient. An acceptance appears only for the original sender. Events are available for seven days while the relevant relationship exists. Declines, cancellations, and removals produce no events. Existing rows avoid retroactive alerts when this migration is applied. Accepting an existing pending request still generates an event for its sender. The Edge Function supplies an empty array when paired with the earlier migration. [Request alerts migration](../../supabase/migrations/20261130075723_loosey_social_request_alerts.sql)
 
 ## `supabase/tests/accounts.ts`
 
@@ -68,6 +74,6 @@ For a hosted smoke test, confirm unauthenticated profile access returns `401`. U
 
 ## `supabase/tests/friends.ts`
 
-Runs the real Friends Edge routes and migration against disposable PostgreSQL. It covers pending and accepted permissions, status expiry, game-start deduplication, and revocation. Run `deno test --allow-read --no-lock supabase/tests/friends.ts` from the worktree root.
+Runs the real Friends Edge routes and migrations against disposable PostgreSQL. It covers pending and accepted avatar permissions, request-alert delivery, migration compatibility, status expiry, game-start deduplication, and revocation. Run `deno test --allow-read --no-lock supabase/tests/friends.ts` from the worktree root.
 
 [Friends datastore integration](../../supabase/tests/friends.ts)

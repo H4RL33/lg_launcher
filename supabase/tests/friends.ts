@@ -1,6 +1,13 @@
 import { PGlite } from "npm:@electric-sql/pglite@0.6.1";
 import { createSocialHandler } from "../functions/social/handler.ts";
 
+type RequestPeer = {
+    id: string;
+    username: string;
+    hasAvatar: boolean;
+    avatarRevision: string | null;
+};
+
 type Roster = {
     friends: {
         id: string;
@@ -9,16 +16,17 @@ type Roster = {
         hasAvatar: boolean;
         avatarRevision: string | null;
     }[];
-    incoming: { id: string; username: string }[];
-    outgoing: { id: string; username: string }[];
+    incoming: RequestPeer[];
+    outgoing: RequestPeer[];
     events: { id: string; friendId: string; game: string }[];
+    requestEvents: { id: string; kind: "incoming" | "accepted"; username: string }[];
 };
 
 function check(value: unknown, message: string): asserts value {
     if (!value) throw new Error(message);
 }
 
-Deno.test("friendship gates avatars, presence, and game starts", async () => {
+Deno.test("relationships gate avatars, request alerts, presence, and game starts", async () => {
     const database = new PGlite();
     try {
         await database.exec(
@@ -37,16 +45,6 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
                 ),
             );
         }
-        const grants = await database.query<{ private_only: boolean }>(`
-            select not has_function_privilege('anon', 'public.loosey_friends_v1(jsonb)', 'execute')
-               and not has_function_privilege('authenticated', 'public.loosey_friends_v1(jsonb)', 'execute')
-               and has_function_privilege('service_role', 'public.loosey_friends_v1(jsonb)', 'execute')
-               and not has_table_privilege('authenticated', 'social_private.friendships', 'select') as private_only
-        `);
-        check(
-            grants.rows[0].private_only,
-            "Friendship storage and RPC are server-only",
-        );
         await database.exec("set role service_role");
         const handler = createSocialHandler({
             projectUrl: "https://fixture.example",
@@ -91,7 +89,7 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
             );
             return response;
         };
-        const enroll = async (name: string, avatar = false) => {
+        const enroll = async (name: string, avatar?: number) => {
             const { uin, enrollmentToken } = await (await call("registrations", 201, undefined, {})).json();
             const { accessToken } = await (await call("registrations/activate", 201, undefined, {
                 uin,
@@ -105,7 +103,7 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
                 accessToken,
                 {
                     username: name,
-                    ...(avatar ? { avatar: btoa("\u0080".repeat(65_536)) } : {}),
+                    ...(avatar === undefined ? {} : { avatar: btoa(String.fromCharCode(avatar).repeat(65_536)) }),
                 },
                 "PATCH",
                 profile.headers.get("etag")!,
@@ -120,9 +118,47 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
         ): Promise<Roster> =>
             await (await call("friends/sync", 200, token, { status, ...extra }))
                 .json();
-        const alice = await enroll("Alice");
-        const bob = await enroll("Bob", true);
+        const alice = await enroll("Alice", 0x40);
+        const bob = await enroll("Bob", 0x80);
         const stranger = await enroll("Stranger");
+        await call("friends/requests", 204, alice.token, { friendCode: stranger.code });
+        await call("friends/requests", 204, bob.token, { friendCode: stranger.code });
+        const legacy = await sync(stranger.token, "online");
+        const legacyPendingId = legacy.incoming.find((entry) => entry.username === "Alice")!.id;
+        const legacyAcceptedId = legacy.incoming.find((entry) => entry.username === "Bob")!.id;
+        await call("friends/accept", 204, stranger.token, { id: legacyAcceptedId });
+        check(legacy.requestEvents?.length === 0, "The updated handler also works with the old schema");
+
+        await database.exec("reset role");
+        await database.exec(
+            await Deno.readTextFile(new URL(
+                "../migrations/20261130075723_loosey_social_request_alerts.sql",
+                import.meta.url,
+            )),
+        );
+        const grants = await database.query<{ private_only: boolean }>(`
+            select not has_function_privilege('anon', 'public.loosey_friends_v1(jsonb)', 'execute')
+               and not has_function_privilege('authenticated', 'public.loosey_friends_v1(jsonb)', 'execute')
+               and has_function_privilege('service_role', 'public.loosey_friends_v1(jsonb)', 'execute')
+               and not has_table_privilege('authenticated', 'social_private.friendships', 'select') as private_only
+        `);
+        check(grants.rows[0].private_only, "Friendship storage and RPC are server-only");
+        await database.exec("set role service_role");
+
+        check((await sync(bob.token, "online")).requestEvents.length === 0, "No historical acceptance alert");
+        const legacyIncoming = await sync(stranger.token, "online");
+        check(legacyIncoming.incoming.length === 1, "An old pending request stays actionable");
+        check(legacyIncoming.requestEvents.length === 0, "No historical incoming alert");
+        await call("friends/accept", 204, stranger.token, { id: legacyPendingId });
+        const newlyAcceptedLegacy = (await sync(alice.token, "online")).requestEvents;
+        check(
+            newlyAcceptedLegacy.length === 1 && newlyAcceptedLegacy[0].id === legacyPendingId &&
+                newlyAcceptedLegacy[0].kind === "accepted",
+            "Accepting an old pending request generates an alert",
+        );
+        await call("friends/remove", 204, stranger.token, { id: legacyPendingId });
+        await call("friends/remove", 204, stranger.token, { id: legacyAcceptedId });
+
         await call("friends/sync", 401, undefined, { status: "online" });
         await call("friends/requests", 422, alice.token, {
             friendCode: alice.code,
@@ -141,22 +177,42 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
             pending.incoming[0].username === "Alice" && pending.friends.length === 0,
             "Incoming is not an accepted friend",
         );
+        check(
+            outgoing.outgoing[0].hasAvatar && outgoing.outgoing[0].avatarRevision &&
+                pending.incoming[0].hasAvatar && pending.incoming[0].avatarRevision,
+            "Each direction provides peer avatar metadata",
+        );
+        check(
+            pending.requestEvents.length === 1 && pending.requestEvents[0].id === id &&
+                pending.requestEvents[0].kind === "incoming" && pending.requestEvents[0].username === "Alice" &&
+                outgoing.requestEvents.length === 0,
+            "Only the recipient receives the incoming request alert, even after duplicate submissions",
+        );
+        check((await sync(stranger.token, "online")).requestEvents.length === 0, "Outsiders receive no request alerts");
+        const verifyAvatar = async (relationshipId: string, token: string, expectedPixel: number) => {
+            const response = await call(`friends/${relationshipId}/avatar`, 200, token);
+            const pixels = new Uint8Array(await response.arrayBuffer());
+            check(pixels.length === 65_536 && pixels[0] === expectedPixel, "Participants read only the peer avatar");
+        };
+        await verifyAvatar(id, alice.token, 0x80);
+        await verifyAvatar(id, bob.token, 0x40);
+        await call(`friends/${id}/avatar`, 404, stranger.token);
         await sync(bob.token, "playing", { game: "Already Started", activityId: crypto.randomUUID() });
-        check((await sync(alice.token, "online")).events.length === 0, "Pending relationships disclose no events");
-        await call(`friends/${id}/avatar`, 404, alice.token);
+        const pendingWithPlay = await sync(alice.token, "online");
+        check(
+            pendingWithPlay.events.length === 0 && !Object.hasOwn(pendingWithPlay.outgoing[0], "status") &&
+                !Object.hasOwn(pendingWithPlay.outgoing[0], "game"),
+            "Pending relationships disclose no presence or game events",
+        );
         await call("friends/accept", 404, alice.token, { id });
         await call("friends/accept", 404, stranger.token, { id });
         await call("friends/accept", 204, bob.token, { id });
         await call("friends/accept", 204, bob.token, { id });
         await call("friends/remove", 204, stranger.token, { id });
         check((await sync(alice.token, "online")).events.length === 0, "Acceptance does not expose previous starts");
-        await sync(bob.token, "away");
+        check((await sync(bob.token, "away")).requestEvents.length === 0, "The recipient sees no acceptance alert");
         await call(`friends/${id}/avatar`, 404, stranger.token);
-        const avatar = await call(`friends/${id}/avatar`, 200, alice.token);
-        check(
-            (await avatar.arrayBuffer()).byteLength === 65_536,
-            "Accepted friends can read bounded avatar bytes",
-        );
+        await verifyAvatar(id, alice.token, 0x80);
         const accepted = await sync(alice.token, "online");
         check(
             accepted.friends.length === 1 && accepted.friends[0].status === "away",
@@ -165,6 +221,11 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
         check(
             accepted.friends[0].hasAvatar && accepted.friends[0].avatarRevision,
             "Avatar revision is available",
+        );
+        check(
+            accepted.requestEvents.length === 1 && accepted.requestEvents[0].id === id &&
+                accepted.requestEvents[0].kind === "accepted" && accepted.requestEvents[0].username === "Bob",
+            "The initiator sees the acceptance alert after a later sync",
         );
 
         const game = { game: "Fixture Game", activityId: crypto.randomUUID() };
@@ -182,8 +243,8 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
         );
         const repeated = await sync(alice.token, "online");
         check(
-            repeated.events[0].id === playing.events[0].id,
-            "Repeated polls retain the same deduplication ID",
+            repeated.events[0].id === playing.events[0].id && repeated.requestEvents[0].id === id,
+            "Repeated polls retain the same deduplication IDs",
         );
         check(
             (await sync(stranger.token, "online")).events.length === 0,
@@ -223,11 +284,52 @@ Deno.test("friendship gates avatars, presence, and game starts", async () => {
 
         await call("friends/remove", 204, alice.token, { id });
         await call("friends/remove", 204, alice.token, { id });
-        check(
-            (await sync(alice.token, "online")).friends.length === 0,
-            "Removing a friendship clears the roster",
-        );
+        const removed = await sync(alice.token, "online");
+        check(removed.friends.length === 0 && removed.requestEvents.length === 0, "Removal clears the roster and alert");
         await call(`friends/${id}/avatar`, 404, alice.token);
+        await call(`friends/${id}/avatar`, 404, replacementToken);
+
+        await call("friends/requests", 204, alice.token, { friendCode: stranger.code });
+        const declineId = (await sync(stranger.token, "online")).incoming[0].id;
+        const absentAvatar = (await sync(alice.token, "online")).outgoing[0];
+        check(!absentAvatar.hasAvatar && absentAvatar.avatarRevision === null, "Absent avatar metadata is explicit");
+        await call(`friends/${declineId}/avatar`, 404, alice.token);
+        await verifyAvatar(declineId, stranger.token, 0x40);
+        await call("friends/remove", 204, stranger.token, { id: declineId });
+        check((await sync(alice.token, "online")).requestEvents.length === 0, "A declined request creates no alert");
+        await call(`friends/${declineId}/avatar`, 404, stranger.token);
+
+        await call("friends/requests", 204, alice.token, { friendCode: stranger.code });
+        const expireId = (await sync(stranger.token, "online")).incoming[0].id;
+        await database.query(`
+            update social_private.friendships set requested_at = statement_timestamp() - interval '8 days' where id = $1
+        `, [expireId]);
+        const expiredIncoming = await sync(stranger.token, "online");
+        check(expiredIncoming.incoming.length === 1 && expiredIncoming.requestEvents.length === 0, "Incoming alert expires");
+        await call("friends/accept", 204, stranger.token, { id: expireId });
+        await database.query(`
+            update social_private.friendships set accepted_at = statement_timestamp() - interval '8 days' where id = $1
+        `, [expireId]);
+        const expiredAcceptance = await sync(alice.token, "online");
+        check(expiredAcceptance.friends.length === 1 && expiredAcceptance.requestEvents.length === 0, "Acceptance alert expires");
+
+        await call("friends/requests", 204, alice.token, { friendCode: bob.code });
+        const cancelId = (await sync(replacementToken, "online")).incoming[0].id;
+        await call("friends/remove", 204, alice.token, { id: cancelId });
+        check((await sync(replacementToken, "online")).requestEvents.length === 0, "A canceled request creates no alert");
+        await call(`friends/${cancelId}/avatar`, 404, alice.token);
+
+        await database.query(`
+            update social_private.friendships set accepted_at = statement_timestamp() - interval '4 days' where id = $1
+        `, [expireId]);
+        await call("friends/requests", 204, alice.token, { friendCode: bob.code });
+        const latestId = (await sync(replacementToken, "online")).incoming[0].id;
+        await call("friends/accept", 204, replacementToken, { id: latestId });
+        const backlog = (await sync(alice.token, "online")).requestEvents;
+        check(
+            backlog.length === 2 && backlog[0].id === latestId && backlog[1].id === expireId,
+            "The latest alert appears first when several arrive on the same sync",
+        );
 
         await database.exec("update social_private.admission set used = 1500 where scope = 'session:global'");
         await call("me", 429, alice.token);

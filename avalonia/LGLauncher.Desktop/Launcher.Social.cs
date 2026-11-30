@@ -23,6 +23,19 @@ internal sealed partial class Launcher
     private SocialSession? _socialSession;
 
     private bool SocialToolsAvailable => _socialAccounts != null || ConfiguredSocialService() != null;
+    private bool SocialEnabled => !_library.Preferences.DisableSocialTools;
+
+    private Control BuildSocialSettings() => PreferenceToggle("Enable Social",
+        "Use your profile, Friends, and social notifications. Turning this off signs you out and hides the account button.",
+        SocialEnabled, enabled => _library.Preferences.DisableSocialTools = !enabled, ApplySocialPreference);
+
+    private void ApplySocialPreference()
+    {
+        if (!SocialEnabled && _socialSession is { } session)
+            _ = RevokeSocialSession(session);
+        else
+            UpdateSocialWidget();
+    }
 
     private static Uri? ConfiguredSocialService() => Program.VerificationMode == null
         ? SocialAccountsClient.ParseEndpoint(Environment.GetEnvironmentVariable(SocialServiceEnvironment) ?? SocialServiceDefault)
@@ -30,13 +43,14 @@ internal sealed partial class Launcher
 
     private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null, Func<Task<string?>>? pickAvatar = null)
     {
+        if (!SocialEnabled) return;
         if (_socialAccounts == null && ConfiguredSocialService() is { } endpoint)
             _socialAccounts = new SocialAccountsClient(endpoint);
         if (_socialAccounts is not { } client) return;
 
         if (_socialSession is { ExpiresAt: var expires } && expires <= DateTimeOffset.UtcNow)
             SetSocialSession(null);
-        var dialog = new ModalDialog(_socialSession != null ? "Profile" : "Social Tools", 484);
+        var dialog = new ModalDialog(_socialSession != null ? "Profile" : "Sign in", 484);
         var status = Label("", muted: true);
         status.IsVisible = false;
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);

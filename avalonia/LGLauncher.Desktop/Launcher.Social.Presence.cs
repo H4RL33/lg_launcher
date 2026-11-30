@@ -27,7 +27,8 @@ internal sealed partial class Launcher
     private bool ShareSocialActivity => !_library.Preferences.DisableSocialActivitySharing;
 
     private string? SocialNotificationRecipient =>
-        _socialSession is { ExpiresAt: var expires } && expires > DateTimeOffset.UtcNow ? _socialNotificationRecipient : null;
+        SocialEnabled && _socialSession is { ExpiresAt: var expires } && expires > DateTimeOffset.UtcNow
+            ? _socialNotificationRecipient : null;
 
     private void InitializeSocialPresence()
     {
@@ -61,7 +62,7 @@ internal sealed partial class Launcher
         SetSocialNotificationRecipient(null);
         SocialFriendsChanged?.Invoke();
 
-        if (_closed || _socialSession == null) return;
+        if (_closed || !SocialEnabled || _socialSession == null) return;
         _socialFriendsLifetime = new CancellationTokenSource();
         if (_verification) return;
         _socialFriendsTimer.Start();
@@ -114,7 +115,7 @@ internal sealed partial class Launcher
 
     private void QueueSocialFriendsRefresh()
     {
-        if (_verification || _closed || _socialSession == null) return;
+        if (_verification || _closed || !SocialEnabled || _socialSession == null) return;
         _socialRefreshRequested = true;
         if (!_socialRefreshRunning) _ = DrainSocialRefreshes();
     }
@@ -140,7 +141,7 @@ internal sealed partial class Launcher
 
     private async Task RefreshSocialFriends(CancellationToken token)
     {
-        if (_closed || _socialSession is not { } session || _socialAccounts is not { } client ||
+        if (_closed || !SocialEnabled || _socialSession is not { } session || _socialAccounts is not { } client ||
             _socialFriendsLifetime is not { } lifetime) return;
         var sessionToken = lifetime.Token;
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token, sessionToken);
@@ -171,12 +172,17 @@ internal sealed partial class Launcher
             }
             _socialFriends = snapshot;
             RecordFriendActivity(snapshot.Events);
+            // Requests received while signed out can still be relevant on the first sync.
+            if (snapshot.RequestEvents.Length != 0 && SocialNotificationRecipient is { } recipient)
+            {
+                RecordNotifications(snapshot.RequestEvents.Select(request => LauncherNotifications.FriendRequest(recipient, request)));
+            }
             SocialFriendsChanged?.Invoke();
         }
         catch (SocialAccountException error) when (error.Status == HttpStatusCode.Unauthorized && ReferenceEquals(_socialSession, session))
         {
             SetSocialSession(null);
-            Status("Your session has ended. Sign in again from Settings.");
+            Status("Your session has ended. Sign in again from the titlebar.");
             throw;
         }
         catch (SocialAccountException error) when (error.Status == HttpStatusCode.TooManyRequests && ReferenceEquals(_socialSession, session))

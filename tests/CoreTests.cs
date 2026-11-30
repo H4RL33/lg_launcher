@@ -477,5 +477,23 @@ internal static class CoreTests
         history.MarkRead(socialRecipient: "first-account");
         Check(history.Items.Single(entry => entry.Key == first.Key).Read && !history.Items.Single(entry => entry.Key == second.Key).Read,
             "Marking notifications as read leaves another account's friend alerts unread");
+
+        var request = new SocialFriendRequestEvent(Guid.NewGuid(), "incoming", "Fixture sender");
+        var received = LauncherNotifications.FriendRequest("first-account", request);
+        var accepted = LauncherNotifications.FriendRequest("first-account", request with { Kind = "accepted" });
+        var other = LauncherNotifications.FriendRequest("second-account", request);
+        Check(history.Add([received, received, accepted, other]).Count == 3,
+            "Friend request notification keys distinguish event kind and recipient and deduplicate repeated delivery");
+        history = new LauncherNotifications(path);
+        Check(history.Add([received, accepted, other]).Count == 0 &&
+            history.Items.Where(entry => entry.IsVisibleTo(null)).Single().Key == "transfer-1" &&
+            history.Items.Where(entry => entry.IsVisibleTo("first-account") && entry.IsSocial).Count() == 3,
+            "Friend request deduplication and visibility survive restart");
+        history.MarkRead(other.Key, socialRecipient: "first-account");
+        history.MarkRead(socialRecipient: "first-account");
+        Check(history.Items.Single(entry => entry.Key == received.Key).Read &&
+            history.Items.Single(entry => entry.Key == accepted.Key).Read &&
+            !history.Items.Single(entry => entry.Key == other.Key).Read,
+            "Individual and bulk read actions keep the signed-in account's friend notifications separate");
     }
 }

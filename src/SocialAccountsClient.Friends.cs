@@ -14,10 +14,15 @@ namespace LGLauncher;
 internal sealed record SocialPresence(string Status, string? Game = null, Guid? ActivityId = null);
 internal sealed record SocialFriend(Guid Id, string Username, string FriendCode, string Status,
     string? Game, bool HasAvatar, Guid? AvatarRevision);
-internal sealed record SocialFriendRequest(Guid Id, string Username, string FriendCode);
+internal sealed record SocialFriendRequest(Guid Id, string Username, string FriendCode,
+    bool HasAvatar = false, Guid? AvatarRevision = null);
 internal sealed record SocialFriendActivity(Guid Id, Guid FriendId, string Username, string Game);
+internal sealed record SocialFriendRequestEvent(Guid Id, string Kind, string Username);
 internal sealed record SocialFriendsSnapshot(SocialFriend[] Friends, SocialFriendRequest[] Incoming,
-    SocialFriendRequest[] Outgoing, SocialFriendActivity[] Events);
+    SocialFriendRequest[] Outgoing, SocialFriendActivity[] Events)
+{
+    public SocialFriendRequestEvent[] RequestEvents { get; init; } = [];
+}
 
 internal sealed partial class SocialAccountsClient
 {
@@ -127,13 +132,19 @@ internal sealed partial class SocialAccountsClient
         snapshot.Friends is { Length: <= MaxFriends } && snapshot.Incoming is { } incoming &&
         snapshot.Outgoing is { } outgoing && incoming.Length + outgoing.Length <= MaxPendingFriends &&
         snapshot.Events is { Length: <= MaxFriendEvents } &&
+        snapshot.RequestEvents is { Length: <= MaxFriends + MaxPendingFriends } &&
         snapshot.Friends.All(friend => friend is { Username: not null } && friend.Id != Guid.Empty &&
             NormalizeFriendCode(friend.FriendCode) != null && ValidFriendPresence(friend) &&
-            (friend.HasAvatar ? friend.AvatarRevision is { } revision && revision != Guid.Empty : friend.AvatarRevision is null)) &&
+            ValidFriendAvatar(friend.HasAvatar, friend.AvatarRevision)) &&
         incoming.Concat(outgoing).All(request => request is { Username: not null } && request.Id != Guid.Empty &&
-            NormalizeFriendCode(request.FriendCode) != null) &&
+            NormalizeFriendCode(request.FriendCode) != null && ValidFriendAvatar(request.HasAvatar, request.AvatarRevision)) &&
         snapshot.Events.All(activity => activity is { Username: not null, Game.Length: > 0 } &&
-            activity.Id != Guid.Empty && activity.FriendId != Guid.Empty);
+            activity.Id != Guid.Empty && activity.FriendId != Guid.Empty) &&
+        snapshot.RequestEvents.All(activity => activity is { Username: not null, Kind: "incoming" or "accepted" } &&
+            activity.Id != Guid.Empty);
+
+    private static bool ValidFriendAvatar(bool hasAvatar, Guid? revision) =>
+        hasAvatar ? revision is { } value && value != Guid.Empty : revision is null;
 
     private static bool ValidFriendPresence(SocialFriend friend) => friend.Status switch
     {

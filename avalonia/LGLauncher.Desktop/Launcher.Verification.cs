@@ -435,7 +435,7 @@ internal sealed partial class Launcher
         Require(!_chromeArtwork.IsVisible && Equals(LibrarySurface.Background, this.FindResource("LG.Sidebar")),
             "Settings retained the game's frosted artwork.");
         Require(PageBody.Children.OfType<Button>().Select(Avalonia.Automation.AutomationProperties.GetName).SequenceEqual(
-            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
+            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Social", "Mods", "About"]),
             "Settings did not show the expected sections.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "settings.png"));
         await VerifyMods(game, preview);

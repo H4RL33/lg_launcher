@@ -20,7 +20,7 @@ internal sealed partial class Launcher : Window
     private enum Page
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
-        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, Mods, About, Game, Notifications
+        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, SocialSettings, Mods, About, Game, Notifications
     }
 
     private readonly LibraryStore _store;
@@ -278,7 +278,8 @@ internal sealed partial class Launcher : Window
         WebWorkspaceHost.IsVisible = webPage;
         UpdateWebBrowserVisibility();
         var settingsPage = _page is Page.Settings or Page.Appearance or Page.Widgets or Page.Behaviour or Page.RssSettings or
-            Page.Storage or Page.LibrarySettings or Page.BrowserSettings or Page.TransferSettings or Page.FileViewerSettings or Page.Mods or Page.About;
+            Page.Storage or Page.LibrarySettings or Page.BrowserSettings or Page.TransferSettings or Page.FileViewerSettings or
+            Page.SocialSettings or Page.Mods or Page.About;
         RssNav.Classes.Set("selected", _page is Page.Rss or Page.RssArticle);
         SettingsNav.Classes.Set("selected", settingsPage);
         SearchSurface.IsVisible = !webPage && !settingsPage && !_editingArtwork && _page != Page.RssArticle;
@@ -314,6 +315,7 @@ internal sealed partial class Launcher : Window
             Page.BrowserSettings => "Browser",
             Page.TransferSettings => "Transfer Manager",
             Page.FileViewerSettings => "File Viewer",
+            Page.SocialSettings => "Social",
             Page.Storage => "Storage",
             Page.LibrarySettings => "Library settings",
             Page.Mods => "Mods",
@@ -349,8 +351,9 @@ internal sealed partial class Launcher : Window
                 PageBody.Children.Add(SettingsRow("Browser", browserIcon, () => Navigate(Page.BrowserSettings)));
                 PageBody.Children.Add(SettingsRow("Transfer Manager", "LG.Icon.Download", Page.TransferSettings));
                 PageBody.Children.Add(SettingsRow("File Viewer", "LG.Icon.FolderOpen", Page.FileViewerSettings));
-                if (SocialToolsAvailable)
-                    PageBody.Children.Add(SettingsRow("Social Tools", "LG.Icon.Info", () => _ = ShowSocialTools()));
+                var socialIcon = Symbol("LG.Icon.Library", 19);
+                socialIcon.Data = LucideIconCatalog.Find("users-round")?.Geometry ?? socialIcon.Data;
+                PageBody.Children.Add(SettingsRow("Social", socialIcon, () => Navigate(Page.SocialSettings)));
                 if (OperatingSystem.IsWindows()) PageBody.Children.Add(SettingsRow("Mods", "LG.Icon.Wrench", Page.Mods));
                 PageBody.Children.Add(SettingsRow("About", "LG.Icon.Info", Page.About));
                 break;
@@ -373,6 +376,11 @@ internal sealed partial class Launcher : Window
                 PageTitle.Text = "RSS settings";
                 PageBody.Children.Add(SettingsBack());
                 PageBody.Children.Add(BuildRssSettings());
+                break;
+            case Page.SocialSettings:
+                PageTitle.Text = "Social";
+                PageBody.Children.Add(SettingsBack());
+                PageBody.Children.Add(BuildSocialSettings());
                 break;
             case Page.Storage:
                 PageTitle.Text = "Storage";

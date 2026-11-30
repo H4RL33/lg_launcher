@@ -4,7 +4,9 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.cs`
 
-Displays the optional **Social Tools** action in Settings. The default HTTPS endpoint is Loosey Accounts. Developers can override it through `LG_LAUNCHER_SOCIAL_URL`. Opening the signed-out form leaves the service idle until the player selects **Create account** or **Sign in**. Account creation reserves and activates the private number automatically, then displays it with a **Copy** action. If the activation response is interrupted, the launcher tries signing in with the new number before showing it. The Profile view edits the username, bio, and avatar with the latest revision. A local avatar preview becomes part of the profile when the player saves. [Hosted service and development configuration](../social-service.md)
+**Settings → Social** opens a preference page. **Enable Social** starts on. Turning it off saves the preference, hides the titlebar account button, clears the local session and its presence and alerts, and requests session revocation. Turning it back on restores the **Sign in** button. The default HTTPS endpoint is Loosey Accounts. Developers can override it through `LG_LAUNCHER_SOCIAL_URL`. [Hosted service and development configuration](../social-service.md)
+
+The titlebar **Sign in** button opens the account form. The service stays idle until the player selects **Create account** or **Sign in**. Account creation reserves and activates the private number automatically, then displays it with a **Copy** action. If the activation response is interrupted, the launcher tries signing in with the new number before showing it. The Profile view edits the username, bio, and avatar with the latest revision. A local avatar preview becomes part of the profile when the player saves.
 
 Copy places the original grouped number on the clipboard, including leading zeroes. On Windows the launcher supplies the format that excludes it from clipboard history and cloud sync. [Windows clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats)
 
@@ -17,19 +19,19 @@ The launcher holds the bearer session in memory. Closing the form cancels pendin
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs`
 
-Shows the signed-in account beside the Windows caption controls. The username is optically centred against the avatar and menu chevron. The drop-down opens Profile or Friends and separates the sign-out action. Signing out clears the widget and its avatar immediately and requests session revocation. A saved profile updates the widget in the same session.
+Shows **Sign in** while signed out and the account beside the Windows caption controls while signed in. The username is optically centred against the avatar and menu chevron. The drop-down opens Profile or Friends and separates the sign-out action. Signing out clears the avatar, brings back **Sign in**, and requests session revocation. A saved profile updates the widget in the same session.
 
 [Titlebar and Friends source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs) · [Shared avatar view](../components.md#avalonialglaunchercomponentssocialavatarviewcs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs`
 
-Displays the player's shareable code and an input for sending a request by friend code. Incoming requests can be accepted or declined. Sent requests can be cancelled. Accepted friends show their avatar and current Online, Away, Offline, or Playing status. Removing a friend opens the shared confirmation dialog. **Share activity with friends** is enabled by default and can be turned off here. The roster and its private avatar cache are discarded when the dialog or session ends.
+Displays the player's shareable code and an input for sending a request by friend code. Incoming requests can be accepted or declined. Sent requests can be cancelled. All three lists span the dialog content width under their headings. Pending and accepted rows use the corresponding profile avatar when available. Accepted friends also show their current Online, Away, Offline, or Playing status. Removing a friend opens the shared confirmation dialog. **Share activity with friends** is enabled by default and can be turned off here. The private avatar cache follows the snapshot's relationship IDs and avatar revisions. The dialog discards it when it closes or the session ends.
 
 [Friends dialog](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Presence.cs`
 
-Synchronises the signed-in session with the Friends service every 30 seconds and after changes to the active game or activity preference. A separate session lifetime keeps this request independent of the launcher's paused game-time background work. Requests run in order and honour the service's retry delay. A bounded 20-second launch queue lets short games publish a start before the launcher sends its current status. Signing out or turning off sharing clears the queue. The initial snapshot establishes the game-start notification baseline.
+Synchronises the signed-in session with the Friends service every 30 seconds and after changes to the active game or activity preference. A separate session lifetime keeps this request independent of the launcher's paused game-time background work. Requests run in order and honour the service's retry delay. A bounded 20-second launch queue lets short games publish a start before the launcher sends its current status. Signing out or turning off sharing clears the queue. The initial snapshot establishes the game-start notification baseline. Request alerts can arrive on any successful sync, including the first, so recent requests and acceptances can show up after sign-in.
 
 Activity sharing starts on for accepted friends and can be turned off for the current launcher profile in Friends. The launcher sends the latest tracked game title while playing, Away after five minutes without input, and Online during active use. Windows supplies idle duration for the current desktop session. Other platforms use input in the launcher window. The service expires stale presence after 90 seconds. [Notification history](notifications.md) · [Windows platform bridge](app.md#avalonialglauncherdesktopwindowsdesktopcs)
 
@@ -43,6 +45,6 @@ Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs`
 
-Uses the in-memory HTTP contract fixture to exercise enrollment, recovery after lost responses, profile and avatar editing, sign-out, and sign-in with the copied number. It sends and accepts requests between two fixture accounts, checks all four presence labels, verifies game-start notification deduplication, and removes the friend through the confirmation dialog. It captures the titlebar, account menu, profile, and friends list at 730, 1230, and 1600 DIPs. Run the harness with `-SocialOnly`.
+Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. It captures Social settings, the titlebar and account menu, the profile, incoming requests, and the roster at 730, 1230, and 1600 DIPs. Run the harness with `-SocialOnly`.
 
 [Desktop fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs) · [Build and test guide](../build-and-tests.md)

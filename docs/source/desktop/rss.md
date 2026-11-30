@@ -14,6 +14,8 @@ Local imports use the internal picker filtered to RSS, Atom, XML, RDF, and OPML 
 
 Article cards on Home and rows in the RSS list show a **Mentions** line when a library game is found in the body supplied by the feed. The same matching applies to cached articles. After a refresh, the launcher compares article identities with those previously observed by the notification history. New notifications use the same body-text matching and wording as the cards. [Notifications](notifications.md)
 
+The launcher records new notifications before the refreshed articles become available in the reader. Opening an article marks its matching RSS notification as read and updates the bell count. The read state follows the feed and article identity. Older link-based notifications use the same article resolution rules as the notification history.
+
 - **Depends on** the profile's `RssSubscription` and refresh preferences, `RssReader`, `RssMarkup` block types, `RssArticleImage`, the launcher background work gates, the Downloads queue and folder picker, and the common field, menu, and Home shelf helpers.
 - **Used by** the main window renderer and startup or game session handlers, `Launcher.Home.cs`, navigation history, and `Launcher.Rss.Verification.cs`.
 

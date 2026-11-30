@@ -46,7 +46,7 @@ internal sealed partial class Launcher
             if (_page == Page.Notifications) Render();
             if (_windowsNotifications is not { } windows) return true;
             var recipientSession = _socialSession;
-            Func<bool>? canShow = added.Any(item => item.Kind == LauncherNotificationKind.FriendGameStarted)
+            Func<bool>? canShow = added.Any(item => item.IsSocial)
                 ? () => ReferenceEquals(_socialSession, recipientSession) && added.All(item => item.IsVisibleTo(SocialNotificationRecipient))
                 : null;
             if (added.Count == 1)
@@ -100,7 +100,7 @@ internal sealed partial class Launcher
         CancellationToken token)
     {
         if (_verification || _closed) return;
-        var feedTitle = RssName(source);
+        var feedTitle = RssName(source, current);
         var recorded = _notifications.ObservedRss(source.Id);
         var gameTitles = _library.Games.Select(game => game.Title).ToArray();
         var batch = await Task.Run(() =>
@@ -282,6 +282,8 @@ internal sealed partial class Launcher
                 Navigate(Page.About);
                 break;
             case LauncherNotificationKind.FriendGameStarted:
+            case LauncherNotificationKind.FriendRequestReceived:
+            case LauncherNotificationKind.FriendRequestAccepted:
                 if (!DialogHost.HasModal) _ = ShowSocialFriends();
                 break;
             case LauncherNotificationKind.Rss:

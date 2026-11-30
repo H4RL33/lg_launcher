@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -11,6 +12,7 @@ internal sealed partial class Launcher
 {
     private SocialAvatarView? _socialWidgetAvatar;
     private TextBlock? _socialWidgetUsername;
+    private SymbolIcon? _socialWidgetChevron;
     private SocialProfile? _socialProfile;
     private byte[]? _socialAvatarPixels;
     private WriteableBitmap? _socialAvatar;
@@ -25,25 +27,31 @@ internal sealed partial class Launcher
             VerticalAlignment = VerticalAlignment.Center,
             RenderTransform = new TranslateTransform(0, 1.5)
         };
-        var chevron = Symbol("LG.Icon.ChevronDown", 12);
-        chevron.VerticalAlignment = VerticalAlignment.Center;
+        _socialWidgetChevron = Symbol("LG.Icon.ChevronDown", 12);
+        _socialWidgetChevron.VerticalAlignment = VerticalAlignment.Center;
         SocialProfileButton.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _socialWidgetAvatar, _socialWidgetUsername, chevron }
+            Children = { _socialWidgetAvatar, _socialWidgetUsername, _socialWidgetChevron }
         };
         Click(SocialProfileButton, OpenSocialMenu);
+        UpdateSocialWidget();
     }
 
     private void OpenSocialMenu()
     {
-        if (_socialSession is not { } session || DialogHost.HasModal) return;
+        if (!SocialProfileButton.IsVisible || DialogHost.HasModal) return;
+        if (_socialSession is not { } session)
+        {
+            _ = ShowSocialTools();
+            return;
+        }
         if (session.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             SetSocialSession(null);
-            Status("Your session has ended. Sign in again from Settings.");
+            _ = ShowSocialTools();
             return;
         }
         var menu = LauncherMenus.Create(PlacementMode.BottomEdgeAlignedRight);
@@ -90,9 +98,21 @@ internal sealed partial class Launcher
 
     private void UpdateSocialWidget()
     {
-        SocialProfileButton.IsVisible = _socialSession != null;
+        var signedIn = _socialSession != null;
+        var label = signedIn
+            ? _socialProfile?.Username is { Length: > 0 } username ? username : "Account"
+            : "Sign in";
+        SocialProfileButton.IsVisible = SocialEnabled && SocialToolsAvailable;
         if (_socialWidgetUsername != null)
-            _socialWidgetUsername.Text = _socialProfile?.Username is { Length: > 0 } username ? username : "Account";
+            _socialWidgetUsername.Text = label;
+        if (_socialWidgetChevron != null) _socialWidgetChevron.IsVisible = signedIn;
+        AutomationProperties.SetName(SocialProfileButton, signedIn ? "Account menu for " + label : label);
+        ToolTip.SetTip(SocialProfileButton, signedIn ? "Account" : label);
+        if (!signedIn && SocialProfileButton.ContextMenu is { } menu)
+        {
+            menu.Close();
+            SocialProfileButton.ContextMenu = null;
+        }
     }
 
     private async Task<bool> RevokeSocialSession(SocialSession session)

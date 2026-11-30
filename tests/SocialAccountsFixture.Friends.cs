@@ -13,10 +13,11 @@ internal sealed partial class SocialAccountsFixture
 {
     private static readonly TimeSpan PresenceLifetime = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan ActivityLifetime = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan RequestEventLifetime = TimeSpan.FromDays(7);
     private readonly Dictionary<Guid, Friendship> _friendships = new();
     private readonly Dictionary<(Guid Publisher, Guid Activity), PublishedActivity> _friendActivities = new();
 
-    private sealed record Friendship(Guid Sender, Guid Recipient, DateTimeOffset? AcceptedAt = null)
+    private sealed record Friendship(Guid Sender, Guid Recipient, DateTimeOffset SentAt, DateTimeOffset? AcceptedAt = null)
     {
         internal bool Includes(Guid account) => Sender == account || Recipient == account;
         internal Guid Other(Guid account) => Sender == account ? Recipient : Sender;
@@ -32,14 +33,14 @@ internal sealed partial class SocialAccountsFixture
 
         return path switch
         {
-            "/v1/friends/requests" => SendFriendRequest(session.AccountId, document),
+            "/v1/friends/requests" => SendFriendRequest(session.AccountId, document, now),
             "/v1/friends/accept" => ChangeFriendship(session.AccountId, document, now, accept: true),
             "/v1/friends/remove" => ChangeFriendship(session.AccountId, document, now, accept: false),
             _ => SyncFriends(session, document, now)
         };
     }
 
-    private HttpResponseMessage SendFriendRequest(Guid sender, JsonDocument? document)
+    private HttpResponseMessage SendFriendRequest(Guid sender, JsonDocument? document, DateTimeOffset now)
     {
         if (ReadFields(document, "friendCode") is not { } fields ||
             SocialAccountsClient.NormalizeFriendCode(fields.GetValueOrDefault("friendCode")) is not { } code)
@@ -55,7 +56,7 @@ internal sealed partial class SocialAccountsFixture
         if (PendingFriends(sender) >= 32 || PendingFriends(recipient) >= 32)
             return Error(HttpStatusCode.Conflict, "friend_limit");
 
-        _friendships.Add(Guid.NewGuid(), new Friendship(sender, recipient));
+        _friendships.Add(Guid.NewGuid(), new Friendship(sender, recipient, now));
         return NoStore(new HttpResponseMessage(HttpStatusCode.NoContent));
     }
 
@@ -135,6 +136,7 @@ internal sealed partial class SocialAccountsFixture
         var incoming = new List<SocialFriendRequest>();
         var outgoing = new List<SocialFriendRequest>();
         var events = new List<(PublishedActivity Activity, SocialFriend Friend)>();
+        var requestEvents = new List<(DateTimeOffset Time, SocialFriendRequestEvent Event)>();
         var active = _sessions.Values.Where(session => !session.IsExpired(now) &&
             session.Presence is { } presence && now - presence.UpdatedAt < PresenceLifetime).ToArray();
         foreach (var (id, relationship) in _friendships)
@@ -143,19 +145,24 @@ internal sealed partial class SocialAccountsFixture
                 continue;
             var other = relationship.Other(account);
             var profile = _accounts[other];
+            var hasAvatar = profile.Avatar != null;
+            var revision = hasAvatar ? Guid.ParseExact(profile.Revision.Tag.Trim('"'), "N") : (Guid?)null;
             if (relationship.AcceptedAt is not { } acceptedAt)
             {
                 (relationship.Sender == account ? outgoing : incoming)
-                    .Add(new SocialFriendRequest(id, profile.Username, profile.FriendCode));
+                    .Add(new SocialFriendRequest(id, profile.Username, profile.FriendCode, hasAvatar, revision));
+                if (relationship.Recipient == account && now - relationship.SentAt < RequestEventLifetime)
+                    requestEvents.Add((relationship.SentAt, new(id, "incoming", profile.Username)));
                 continue;
             }
 
+            if (relationship.Sender == account && now - acceptedAt < RequestEventLifetime)
+                requestEvents.Add((acceptedAt, new(id, "accepted", profile.Username)));
             var sessions = active.Where(session => session.AccountId == other);
             var presence = sessions.OrderByDescending(session => session.Presence!.UpdatedAt)
                 .FirstOrDefault()?.Presence?.Presence;
-            var revision = profile.Avatar is null ? (Guid?)null : Guid.ParseExact(profile.Revision.Tag.Trim('"'), "N");
             var friend = new SocialFriend(id, profile.Username, profile.FriendCode, presence?.Status ?? "offline",
-                presence?.Game, profile.Avatar != null, revision);
+                presence?.Game, hasAvatar, revision);
             friends.Add(friend);
             foreach (var activity in _friendActivities.Values.Where(activity => sessions.Contains(activity.Session) &&
                 activity.StartedAt >= acceptedAt && now - activity.StartedAt < ActivityLifetime &&
@@ -167,7 +174,10 @@ internal sealed partial class SocialAccountsFixture
 
         return new SocialFriendsSnapshot(friends.ToArray(), incoming.ToArray(), outgoing.ToArray(),
             events.OrderByDescending(item => item.Activity.StartedAt).Take(64).Reverse().Select(item =>
-                new SocialFriendActivity(item.Activity.Id, item.Friend.Id, item.Friend.Username, item.Activity.Game)).ToArray());
+                new SocialFriendActivity(item.Activity.Id, item.Friend.Id, item.Friend.Username, item.Activity.Game)).ToArray())
+        {
+            RequestEvents = requestEvents.OrderByDescending(item => item.Time).Select(item => item.Event).ToArray()
+        };
     }
 
     private static Guid? ParseFriendAvatarPath(string path)
@@ -181,7 +191,7 @@ internal sealed partial class SocialAccountsFixture
     {
         if (RefreshSession(request, now) is not { } session)
             return InvalidSession();
-        if (!_friendships.TryGetValue(id, out var friendship) || friendship.AcceptedAt is null || !friendship.Includes(session.AccountId))
+        if (!_friendships.TryGetValue(id, out var friendship) || !friendship.Includes(session.AccountId))
             return Avatar(null);
         return Avatar(_accounts[friendship.Other(session.AccountId)].Avatar);
     }

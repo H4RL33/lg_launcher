@@ -1285,9 +1285,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.cs",
-      "summary": "Creates and activates an account on request and displays its private sign-in number with a Copy action. The Profile view edits username, bio, and avatar.",
-      "symbols": ["ShowSocialTools", "SocialToolsAvailable", "SocialEnrollmentNumber"],
-      "related": ["component.modal-dialog", "style.modal-field", "style.button.quiet", "style.button.settings-row", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
+      "summary": "The titlebar opens the sign-in form or Profile. Account creation displays the private sign-in number with a Copy action. The Social settings toggle controls access to Social.",
+      "symbols": ["ShowSocialTools", "BuildSocialSettings", "SocialEnrollmentNumber"],
+      "related": ["component.modal-dialog", "style.modal-field", "style.button.quiet", "style.button.settings-row", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
     },
     {
       "id": "component.social-avatar",
@@ -1303,7 +1303,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs",
-      "summary": "Shows the signed-in account next to the window controls. The drop-down opens Profile or Friends and separates Sign out.",
+      "summary": "Shows Sign in or the current account next to the window controls while Social is enabled. The account drop-down opens Profile or Friends and separates Sign out.",
       "symbols": ["InitializeSocialWidget", "OpenSocialMenu", "ShowSocialFriends"],
       "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet", "pattern.desktop.social-friends"]
     },
@@ -1312,7 +1312,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs",
-      "summary": "Uses the shared modal and avatar controls for friend-code requests, accepted friends, presence, and activity sharing.",
+      "summary": "Uses full-width, borderless groups for incoming requests, sent requests, and accepted friends. Pending and accepted rows use the same avatar control.",
       "symbols": ["ShowSocialFriends", "FriendRow", "FriendStatus"],
       "related": ["component.modal-dialog", "component.social-avatar", "style.preference-row", "pattern.desktop.social-widget"]
     },
@@ -1383,7 +1383,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Rss.cs",
-      "summary": "Displays RSS articles with selectable text, headings, quotes, code, and inline images. Magnet and .torrent links are clickable in article content, the main link, and up to sixteen enclosure actions. About release notes reuse the native text blocks.",
+      "summary": "Displays RSS articles with selectable text, headings, quotes, code, and inline images. Opening an article clears its unread notification. Magnet and .torrent links are clickable in article content, the main link, and up to sixteen enclosure actions. About release notes reuse the native text blocks.",
       "symbols": [
         "RenderRssArticle",
         "ArticleText",

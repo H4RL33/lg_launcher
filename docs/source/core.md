@@ -28,7 +28,7 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
-The optional `DisableSocialActivitySharing` preference records when the player turns off presence sharing from Friends. Fresh and existing profiles start with sharing enabled for accepted friends after sign-in. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
+The optional `DisableSocialTools` preference records when the player turns off Social in Settings. `DisableSocialActivitySharing` records when they turn off presence sharing from Friends. Fresh and existing profiles start with Social enabled and share activity with accepted friends after sign-in. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
 
 ## `src/ProfileStorage.cs`
 
@@ -60,7 +60,7 @@ Implements the provider-neutral HTTPS account contract for enrollment, activatio
 
 ## `src/SocialAccountsClient.Friends.cs`
 
-Sends, accepts, and removes friend requests and relations with the account's current bearer session. The synchronized snapshot carries accepted friends, pending requests, presence, and recent game starts. The snapshot has its own body limit sized for a populated Unicode roster. Accepted-friend avatar reads use the same fixed-size RGBA validation as the owner's avatar.
+Sends, accepts, and removes friend requests and relations with the account's current bearer session. The synchronized snapshot carries accepted friends, pending requests, accepted-friend presence and game starts, and recent incoming or accepted request events. Its body limit accommodates a full Unicode roster and event list. Pending participants and accepted friends can read each other's avatars with the same fixed-size RGBA validation as the owner's avatar. Older snapshots default to an empty request event list and omit pending avatar metadata.
 
 [Friends client](../../src/SocialAccountsClient.Friends.cs)
 
@@ -90,6 +90,6 @@ Stores up to 100 launcher notifications and 2,048 event keys in a separate profi
 
 RSS matching normalizes Unicode and punctuation, matches whole phrases case-insensitively, and uses capitalized occurrences for one-word titles. When old cached text contains invalid Unicode, matching uses the original text and treats the invalid character as a word boundary.
 
-Friend game-start entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates repeated game-start events by recipient and event ID.
+Social entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates game starts, incoming friend requests, and request acceptances by kind, recipient, and event ID.
 
 [Source](../../src/LauncherNotifications.cs)

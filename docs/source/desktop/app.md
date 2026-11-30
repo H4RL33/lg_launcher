@@ -68,7 +68,7 @@ Owns the application lifetime so the splash can hand off to the launcher after s
 
 ## `avalonia/LGLauncher.Desktop/Launcher.axaml`
 
-The Windows titlebar places the signed-in Social Tools widget immediately before the caption buttons. Its interactive area uses the titlebar's user role. [Social Tools](social.md)
+The Windows titlebar places the Social account button immediately before the caption buttons. It opens the sign-in form or the signed-in account menu. **Settings → Social** controls whether the button appears. Its interactive area uses the titlebar's user role. [Social Tools](social.md)
 
 Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, fully expanded sections, and Settings together. The list template uses the shared viewport to virtualize rows. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
 
