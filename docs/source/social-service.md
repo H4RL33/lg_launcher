@@ -2,7 +2,7 @@
 
 [Source map](README.md) · [Desktop accounts](desktop/social.md) · [Account design](../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md)
 
-The Loosey Accounts project hosts the v0.2 enrollment, sign-in, sign-out, and text profile routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default and contacts it when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
+The Loosey Accounts project hosts the v0.2 enrollment, sign-in, sign-out, profile, and private avatar routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default and contacts it when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
 
 The launcher runs reservation and activation in sequence when the player selects **Create account**. It displays the number after a session confirms that the account is active. An unactivated offer expires automatically.
 
@@ -40,9 +40,15 @@ Enables Supabase Cron and schedules a bounded cleanup of expired offers, session
 
 [Retention schedule](../../supabase/migrations/20261129235029_schedule_loosey_account_retention.sql)
 
+## `supabase/migrations/20261130071221_loosey_social_profile_avatars.sql`
+
+Adds one nullable, size-constrained avatar column to the private profile row. The owner can read the fixed RGBA pixels through `GET /v1/me/avatar`. An optional `avatar` value in the existing revision-checked profile patch replaces the derivative. JSON null removes it. Omission leaves it intact. Profile text and avatar changes share one transaction and revision. Only the signed-in owner can retrieve pixels. The service receives the desktop's derivative and bounds the encoded request before parsing.
+
+[Private avatar migration](../../supabase/migrations/20261130071221_loosey_social_profile_avatars.sql)
+
 ## `supabase/tests/accounts.ts`
 
-Drives the Edge Function against an ephemeral PostgreSQL database using PGlite. It checks public role isolation, enrollment and sign-in, per-account profile ownership, strong revisions, revocation, and the distributed candidate allowance. Run it from the repository root with Deno.
+Drives the Edge Function against an ephemeral PostgreSQL database using PGlite. It checks public role isolation, enrollment and sign-in, per-account profile ownership, strong revisions, atomic avatar updates, revocation, and the distributed candidate allowance. Run it from the repository root with Deno.
 
 ```powershell
 deno test --allow-read --no-lock supabase/tests/accounts.ts

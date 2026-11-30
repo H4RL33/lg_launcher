@@ -52,7 +52,7 @@ Steam images are staged beside the target cache entry and decoded before publica
 
 ## `src/SocialAccountsClient.cs`
 
-Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked username and bio edits. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. It bounds response sizes and time, rejects redirects, and sends credentials in request bodies and sessions in bearer headers. The client holds no profile store or account-provider configuration of its own.
+Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
 
 [Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
 

@@ -167,6 +167,52 @@ Deno.test("rejects absent authentication and does not expose its backend failure
     assert(denied.status === 503 && (await denied.json()).code === "unavailable", "safe upstream failure");
 });
 
+Deno.test("reads a private avatar as bounded, non-cacheable pixels", async () => {
+    const avatar = `${"AQID".repeat(21845)}BA==`;
+    const { handle, calls } = fixture([{ status: 200, avatar }, { status: 404 }, { status: 200, avatar: "bad" }]);
+    const bearer = { authorization: `Bearer ${testToken}` };
+
+    assert((await send(handle, "me/avatar", "GET")).status === 401 && calls.length === 0, "anonymous avatar read");
+    const image = await send(handle, "me/avatar", "GET", undefined, bearer);
+    const pixels = new Uint8Array(await image.arrayBuffer());
+    assert(
+        image.status === 200 && image.headers.get("content-type") === "application/octet-stream",
+        "avatar media type",
+    );
+    assert(image.headers.get("cache-control") === "no-store, no-transform", "avatars are not cacheable");
+    assert(image.headers.get("x-content-type-options") === "nosniff", "avatar nosniff header");
+    assert(pixels.length === 65536 && pixels[0] === 1 && pixels.at(-1) === 4, "exact avatar pixels");
+    assert(calls[0].action === "get" && calls[0].includeAvatar === true, "avatar uses owner profile access");
+    assert((await send(handle, "me/avatar", "GET", undefined, bearer)).status === 404, "missing avatar");
+    assert(
+        (await send(handle, "me/avatar", "GET", undefined, bearer)).status === 503,
+        "reject malformed stored avatar",
+    );
+});
+
+Deno.test("distinguishes omitted, removed, and replaced avatars in authenticated patches", async () => {
+    const profile = { username: "Player", bio: "", hasAvatar: true, friendCode: "L-test" };
+    const avatar = `${"AQID".repeat(21845)}BA==`;
+    const { handle, calls } = fixture([
+        { status: 200, profile, revision },
+        { status: 200, profile: { ...profile, hasAvatar: false }, revision },
+        { status: 200, profile, revision },
+        { status: 422, error: "invalid_profile" },
+        { status: 413, error: "body_too_large" },
+    ]);
+    const headers = { authorization: `Bearer ${testToken}`, "if-match": `"${revision}"` };
+    const sendPatch = (body: string) => send(handle, "me", "PATCH", body, headers);
+
+    assert((await sendPatch(JSON.stringify({ avatar, username: "Player" }))).status === 200, "replace avatar");
+    assert(calls[0].avatar === avatar && calls[0].username === "Player", "avatar and text use one patch");
+    assert((await sendPatch('{"avatar":null}')).status === 200 && calls[1].avatar === null, "remove avatar");
+    await sendPatch('{"bio":"Hello"}');
+    assert(!Object.hasOwn(calls[2], "avatar"), "omitted avatar preserves the image");
+    const malformed = await sendPatch(JSON.stringify({ avatar: `${avatar.slice(0, -3)}B==` }));
+    assert(malformed.status === 422 && !Object.hasOwn(calls[3], "avatar"), "noncanonical avatar rejected");
+    assert((await sendPatch(" ".repeat(128 * 1024 + 1))).status === 413, "bounded profile body");
+});
+
 Deno.test("admits private session operations using the same trusted network", async () => {
     const { handle, calls } = fixture([
         { status: 401, error: "invalid_credentials" },

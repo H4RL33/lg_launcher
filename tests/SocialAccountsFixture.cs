@@ -21,7 +21,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
 {
     private const int MaxConcurrentRequests = 8;
     private const int MaxCredentialBodyBytes = 512;
-    private const int MaxProfileBodyBytes = 32 * 1024;
+    private const int MaxProfileBodyBytes = 128 * 1024;
     private const int MaxReservations = 16;
     private const int MaxAccounts = 64;
     private const int MaxSessions = 128;
@@ -104,6 +104,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
                     ("POST", "/v1/registrations/activate") => Authenticate(document, now, activate: true),
                     ("POST", "/v1/sessions") => Authenticate(document, now, activate: false),
                     ("DELETE", "/v1/session") => Revoke(request),
+                    ("GET", "/v1/me/avatar") => Profile(request, document, now, getAvatar: true),
                     ("GET" or "PATCH", "/v1/me") => Profile(request, document, now),
                     _ => Error(HttpStatusCode.NotFound, "unknown_route")
                 };
@@ -259,7 +260,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
         return NoStore(new HttpResponseMessage(HttpStatusCode.NoContent));
     }
 
-    private HttpResponseMessage Profile(HttpRequestMessage request, JsonDocument? document, DateTimeOffset now)
+    private HttpResponseMessage Profile(HttpRequestMessage request, JsonDocument? document, DateTimeOffset now, bool getAvatar = false)
     {
         var digest = BearerDigest(request);
         if (digest is null || !_sessions.TryGetValue(digest, out var session))
@@ -272,6 +273,14 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
 
         session.IdleUntil = now + SessionIdleLifetime;
         var account = _accounts[session.AccountId];
+        if (getAvatar)
+        {
+            if (account.Avatar is not { } pixels) return Error(HttpStatusCode.NotFound, "avatar_not_found");
+            var content = new ByteArrayContent(pixels);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            return NoStore(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+
         if (request.Method == HttpMethod.Patch)
         {
             if (!request.Headers.Contains("If-Match"))
@@ -280,7 +289,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
             if (revisions.Count != 1 || !account.Revision.Equals(revisions.First()))
                 return Error(HttpStatusCode.PreconditionFailed, "revision_conflict");
 
-            var fields = ReadFields(document, "username", "bio");
+            var fields = ReadFields(document, "username", "bio", "avatar");
             if (fields is null)
                 return Error(HttpStatusCode.UnprocessableEntity, "invalid_profile");
             var username = fields.TryGetValue("username", out var enteredName) ? NormalizeProfileText(enteredName, bio: false) : account.Username;
@@ -290,15 +299,32 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
             if (bio is null)
                 return InvalidProfileField("bio");
 
-            if (username != account.Username || bio != account.Bio)
+            var avatar = account.Avatar;
+            if (fields.TryGetValue("avatar", out var encodedAvatar))
+            {
+                avatar = null;
+                if (encodedAvatar != null)
+                {
+                    avatar = new byte[SocialAccountsClient.AvatarPixelBytes];
+                    if (!Convert.TryFromBase64String(encodedAvatar, avatar, out var length) ||
+                        length != avatar.Length || Convert.ToBase64String(avatar) != encodedAvatar)
+                    {
+                        return InvalidProfileField("avatar");
+                    }
+                }
+            }
+
+            if (username != account.Username || bio != account.Bio || !avatar.AsSpan().SequenceEqual(account.Avatar.AsSpan()))
             {
                 account.Username = username;
                 account.Bio = bio;
+                account.Avatar = avatar;
                 account.Revision = NewRevision();
             }
         }
 
-        var response = Json(HttpStatusCode.OK, new { username = account.Username, bio = account.Bio, hasAvatar = false, friendCode = account.FriendCode });
+        var response = Json(HttpStatusCode.OK,
+            new { username = account.Username, bio = account.Bio, hasAvatar = account.Avatar != null, friendCode = account.FriendCode });
         response.Headers.ETag = account.Revision;
         return response;
     }
@@ -325,19 +351,23 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
         }
     }
 
-    private static Dictionary<string, string>? ReadFields(JsonDocument? document, params string[] allowed)
+    private static Dictionary<string, string?>? ReadFields(JsonDocument? document, params string[] allowed)
     {
         if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root)
             return null;
 
-        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        var fields = new Dictionary<string, string?>(StringComparer.Ordinal);
         try
         {
             foreach (var property in root.EnumerateObject())
             {
-                if (!allowed.Contains(property.Name, StringComparer.Ordinal) || property.Value.ValueKind != JsonValueKind.String)
+                if (!allowed.Contains(property.Name, StringComparer.Ordinal))
                     return null;
-                if (property.Value.GetString() is not { } value || !fields.TryAdd(property.Name, value))
+                var kind = property.Value.ValueKind;
+                var nullAvatar = property.NameEquals("avatar") && kind == JsonValueKind.Null;
+                if (kind != JsonValueKind.String && !nullAvatar)
+                    return null;
+                if (!fields.TryAdd(property.Name, property.Value.GetString()))
                     return null;
             }
         }
@@ -348,8 +378,10 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
         return fields;
     }
 
-    private static string? NormalizeProfileText(string text, bool bio)
+    private static string? NormalizeProfileText(string? text, bool bio)
     {
+        if (text is null)
+            return null;
         if (bio)
             text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         text = text.Normalize(NormalizationForm.FormC);
@@ -425,6 +457,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
         internal string FriendCode { get; } = friendCode;
         internal string Username { get; set; } = "";
         internal string Bio { get; set; } = "";
+        internal byte[]? Avatar { get; set; }
         internal EntityTagHeaderValue Revision { get; set; } = NewRevision();
     }
 

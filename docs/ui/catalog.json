@@ -1285,9 +1285,27 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.cs",
-      "summary": "Creates and activates an account on request and displays its private sign-in number with a Copy action. The shared modal also supports sign-in, profile editing, and displaying a separate friend code.",
+      "summary": "Creates and activates an account on request and displays its private sign-in number with a Copy action. The Profile view edits username, bio, and avatar.",
       "symbols": ["ShowSocialTools", "SocialToolsAvailable", "SocialEnrollmentNumber"],
-      "related": ["component.modal-dialog", "style.modal-field", "style.button.quiet", "style.button.settings-row", "pattern.desktop.dialogs"]
+      "related": ["component.modal-dialog", "style.modal-field", "style.button.quiet", "style.button.settings-row", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "component.social-avatar",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/SocialAvatarView.cs",
+      "summary": "Clips account pictures to a rounded square and shows a user icon until an avatar is available.",
+      "symbols": ["SocialAvatarView"],
+      "related": ["pattern.desktop.social-tools", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "pattern.desktop.social-widget",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs",
+      "summary": "Shows the signed-in account next to the window controls. The drop-down opens Profile or Friends and separates Sign out.",
+      "symbols": ["InitializeSocialWidget", "OpenSocialMenu", "ShowSocialFriends"],
+      "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet"]
     },
     {
       "id": "pattern.desktop.preference-controls",

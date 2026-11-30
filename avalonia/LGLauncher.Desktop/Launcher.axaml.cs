@@ -95,6 +95,7 @@ internal sealed partial class Launcher : Window
         Click(MinimizeWindow, () => WindowState = WindowState.Minimized);
         Click(MaximizeWindow, () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
         Click(CloseWindow, Close);
+        InitializeSocialWidget();
         PropertyChanged += (_, args) =>
         {
             if (args.Property != WindowStateProperty) return;
@@ -212,6 +213,7 @@ internal sealed partial class Launcher : Window
             DisposeWebBrowser();
             DialogHost.CloseAll();
             _socialSession = null;
+            SetSocialSession(null);
             _socialAccounts?.Dispose();
             _searchDelay.Stop();
             _rssTimer.Stop();

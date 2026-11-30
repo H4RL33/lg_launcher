@@ -1,10 +1,13 @@
 using System.Net;
 using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
 
@@ -15,6 +18,7 @@ internal sealed partial class Launcher
     private const string SocialServiceEnvironment = "LG_LAUNCHER_SOCIAL_URL";
     private const string SocialServiceDefault = "https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/";
     private const string PrivateClipboardFormat = "ExcludeClipboardContentFromMonitorProcessing";
+    private static readonly FilePickerFileType AvatarFiles = new("PNG or JPEG image") { Patterns = ["*.png", "*.jpg", "*.jpeg"] };
     private SocialAccountsClient? _socialAccounts;
     private SocialSession? _socialSession;
 
@@ -24,13 +28,15 @@ internal sealed partial class Launcher
         ? SocialAccountsClient.ParseEndpoint(Environment.GetEnvironmentVariable(SocialServiceEnvironment) ?? SocialServiceDefault)
         : null;
 
-    private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null)
+    private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null, Func<Task<string?>>? pickAvatar = null)
     {
         if (_socialAccounts == null && ConfiguredSocialService() is { } endpoint)
             _socialAccounts = new SocialAccountsClient(endpoint);
         if (_socialAccounts is not { } client) return;
 
-        var dialog = new ModalDialog("Social Tools", 484);
+        if (_socialSession is { ExpiresAt: var expires } && expires <= DateTimeOffset.UtcNow)
+            SetSocialSession(null);
+        var dialog = new ModalDialog(_socialSession != null ? "Profile" : "Social Tools", 484);
         var status = Label("", muted: true);
         status.IsVisible = false;
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -38,16 +44,16 @@ internal sealed partial class Launcher
         var token = lifetime.Token;
         TextBox? privateNumber = null;
         TextBlock? enrollmentNumber = null;
+        WriteableBitmap? avatarPreview = null;
         var busy = false;
         dialog.Closed += (_, _) =>
         {
             lifetime.Cancel();
             privateNumber?.Clear();
             if (enrollmentNumber != null) enrollmentNumber.Text = "";
+            avatarPreview?.Dispose();
         };
 
-        if (_socialSession is { ExpiresAt: var expires } && expires <= DateTimeOffset.UtcNow)
-            _socialSession = null;
         if (_socialSession == null) Welcome();
         else ProfileActions();
         var shown = ShowModal(dialog);
@@ -61,6 +67,8 @@ internal sealed partial class Launcher
             privateNumber = null;
             enrollmentNumber = null;
             dialog.Body.Children.Clear();
+            avatarPreview?.Dispose();
+            avatarPreview = null;
             dialog.Footer.Children.Clear();
             var close = ActionButton("Close", () => dialog.Close(), "quiet");
             dialog.Footer.Children.Add(close);
@@ -93,7 +101,7 @@ internal sealed partial class Launcher
                     session = await client.SignIn(offer.Uin, token);
                 }
                 if (token.IsCancellationRequested) return;
-                _socialSession = session;
+                SetSocialSession(session);
                 Enrollment(offer.Uin);
             });
             dialog.DefaultButton = Action("Sign in", async () =>
@@ -157,7 +165,7 @@ internal sealed partial class Launcher
 
         async Task SignedIn(SocialSession session)
         {
-            _socialSession = session;
+            if (!ReferenceEquals(_socialSession, session)) SetSocialSession(session);
             ProfileActions();
             await LoadProfile();
         }
@@ -175,12 +183,44 @@ internal sealed partial class Launcher
         {
             if (_socialSession is not { } session) return;
             var profile = await client.GetProfile(session, token);
-            if (!token.IsCancellationRequested) Profile(profile);
+            var pixels = profile.HasAvatar ? await client.GetAvatar(session, token) : null;
+            if (token.IsCancellationRequested || !ReferenceEquals(_socialSession, session)) return;
+            SetSocialProfile(profile, pixels);
+            Profile(profile);
         }
 
         void Profile(SocialProfile profile)
         {
             Reset();
+            SocialAvatarUpdate? avatarUpdate = null;
+            var avatar = new SocialAvatarView(72) { Name = "SocialProfileAvatar" };
+            avatar.Show(_socialAvatar);
+            var removeAvatar = new Button { Classes = { "lg", "quiet" }, Content = "Remove avatar", IsEnabled = _socialAvatar != null };
+            Click(removeAvatar, () =>
+            {
+                avatarUpdate = new SocialAvatarUpdate(null);
+                PreviewAvatar(null);
+                status.IsVisible = false;
+            });
+            var chooseAvatar = ActionButton("Choose avatar…", () => _ = Run(ChooseAvatar, "Opening avatar picker…"));
+            var avatarSettings = new StackPanel
+            {
+                Spacing = 5,
+                Children =
+                {
+                    Label("Avatar"),
+                    Label("PNG or JPEG under 100 KB. Square images work best.", muted: true),
+                    new WrapPanel { ItemSpacing = 6, Children = { chooseAvatar, removeAvatar } }
+                }
+            };
+            var avatarRow = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"),
+                ColumnSpacing = 12,
+                Children = { avatar, avatarSettings }
+            };
+            Grid.SetColumn(avatarSettings, 1);
+            dialog.Body.Children.Add(avatarRow);
             var username = ModalTextField(profile.Username, "Username");
             username.MaxLength = 256;
             var bio = ModalTextField(profile.Bio, "Bio");
@@ -190,11 +230,8 @@ internal sealed partial class Launcher
             bio.MinHeight = 78;
             bio.MaxHeight = 138;
             bio.MaxLength = 4096;
-            var friendCode = ModalTextField(profile.FriendCode, "Friend code");
-            friendCode.IsReadOnly = true;
             Field(dialog.Body, "Username", username);
             Field(dialog.Body, "Bio (up to 300 characters)", bio);
-            Field(dialog.Body, "Friend code", friendCode);
             dialog.Body.Children.Add(status);
             Action("Sign out", SignOut);
             Action("Save profile", async () =>
@@ -202,8 +239,9 @@ internal sealed partial class Launcher
                 if (_socialSession is not { } session) return;
                 try
                 {
-                    var saved = await client.SaveProfile(session, profile.Revision, username.Text ?? "", bio.Text ?? "", token);
-                    if (token.IsCancellationRequested) return;
+                    var saved = await client.SaveProfile(session, profile.Revision, username.Text ?? "", bio.Text ?? "", token, avatarUpdate);
+                    if (token.IsCancellationRequested || !ReferenceEquals(_socialSession, session)) return;
+                    SetSocialProfile(saved, avatarUpdate != null ? avatarUpdate.Pixels : _socialAvatarPixels);
                     Profile(saved);
                     Message("Profile saved.");
                 }
@@ -225,22 +263,55 @@ internal sealed partial class Launcher
                     }
                 }
             }, "primary");
+
+            async Task ChooseAvatar()
+            {
+                try
+                {
+                    var path = pickAvatar != null ? await pickAvatar() : await PickLocalPath("Choose avatar", null, AvatarFiles);
+                    if (path == null)
+                    {
+                        if (!token.IsCancellationRequested) status.IsVisible = false;
+                        return;
+                    }
+                    var pixels = await SocialAvatarImage.Import(path, token);
+                    if (token.IsCancellationRequested) return;
+                    avatarUpdate = new SocialAvatarUpdate(pixels);
+                    PreviewAvatar(pixels);
+                    Message("Avatar ready to save.");
+                }
+                catch (InvalidDataException error)
+                {
+                    if (!token.IsCancellationRequested) Message(error.Message, error: true);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    if (!token.IsCancellationRequested) Message("Could not open that image.", error: true);
+                }
+                catch (OutOfMemoryException)
+                {
+                    if (!token.IsCancellationRequested) Message("The image could not be processed.", error: true);
+                }
+            }
+
+            void PreviewAvatar(byte[]? pixels)
+            {
+                var old = avatarPreview;
+                avatarPreview = pixels == null ? null : SocialAvatarImage.Render(pixels);
+                avatar.Show(avatarPreview);
+                removeAvatar.IsEnabled = pixels != null;
+                old?.Dispose();
+            }
         }
 
         async Task SignOut()
         {
             if (_socialSession is not { } session) return;
-            _socialSession = null;
+            var revoked = RevokeSocialSession(session);
             Welcome();
-            try
-            {
-                await client.SignOut(session, _background.Token);
-                if (!token.IsCancellationRequested) Message("Signed out.");
-            }
-            catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or OperationCanceledException or SocialAccountException)
-            {
-                Message("Signed out here. The service could not confirm session revocation.", error: true);
-            }
+            var succeeded = await revoked;
+            if (!token.IsCancellationRequested)
+                Message(succeeded ? "Signed out." : "Signed out here. The service could not confirm session revocation.", error: !succeeded);
         }
 
         Button Action(string title, Func<Task> operation, string? style = null)
@@ -251,15 +322,15 @@ internal sealed partial class Launcher
             return button;
         }
 
-        async Task Run(Func<Task> operation)
+        async Task Run(Func<Task> operation, string progressMessage = "Contacting Social Tools…")
         {
             if (busy || token.IsCancellationRequested) return;
             busy = true;
             var inputs = dialog.Body.GetVisualDescendants().OfType<TextBox>().Cast<Control>()
                 .Concat(dialog.Body.GetVisualDescendants().OfType<Button>())
-                .Concat(dialog.Footer.Children.Skip(1)).ToArray();
+                .Concat(dialog.Footer.Children.Skip(1)).Where(control => control.IsEnabled).ToArray();
             foreach (var input in inputs) input.IsEnabled = false;
-            Message("Contacting Social Tools…");
+            Message(progressMessage);
             try
             {
                 await operation();
@@ -269,7 +340,7 @@ internal sealed partial class Launcher
                 if (token.IsCancellationRequested) return;
                 if (error.Status == HttpStatusCode.Unauthorized && _socialSession != null)
                 {
-                    _socialSession = null;
+                    SetSocialSession(null);
                     Welcome();
                     Message("Your session has ended. Sign in again.", error: true);
                     return;

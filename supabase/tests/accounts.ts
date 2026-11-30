@@ -25,6 +25,10 @@ const migration = new URL(
     "../migrations/20261129235018_loosey_social_accounts.sql",
     import.meta.url,
 );
+const avatarMigration = new URL(
+    "../migrations/20261130071221_loosey_social_profile_avatars.sql",
+    import.meta.url,
+);
 
 Deno.test("account requests, permissions, revisions, and limits work with the database schema", async () => {
     const database = new PGlite();
@@ -33,6 +37,7 @@ Deno.test("account requests, permissions, revisions, and limits work with the da
             "create role anon; create role authenticated; create role service_role bypassrls",
         );
         await database.exec(await Deno.readTextFile(migration));
+        await database.exec(await Deno.readTextFile(avatarMigration));
         const { rows } = await database.query<
             { anon_rpc: boolean; user_rpc: boolean; service_rpc: boolean }
         >(`
@@ -82,7 +87,9 @@ Deno.test("account requests, permissions, revisions, and limits work with the da
                 new Request(`https://fixture.example/social/v1/${route}`, {
                     method,
                     headers,
-                    body: options.body ? JSON.stringify(options.body) : undefined,
+                    body: options.body
+                        ? JSON.stringify(options.body)
+                        : undefined,
                 }),
             );
         };
@@ -187,6 +194,110 @@ Deno.test("account requests, permissions, revisions, and limits work with the da
             "Cross-account revision",
         );
 
+        const pixels = `${"AQID".repeat(21845)}BA==`;
+        expectStatus(
+            await call("GET", "me/avatar"),
+            401,
+            "Avatar requires a session",
+        );
+        expectStatus(
+            await call("GET", "me/avatar", first),
+            404,
+            "Profile has no avatar",
+        );
+        const avatarSaved = expectStatus(
+            await call("PATCH", "me", {
+                ...first,
+                revision: edited.headers.get("etag")!,
+                body: { avatar: pixels, username: "Updated name" },
+            }),
+            200,
+            "Atomic username and avatar update",
+        );
+        const avatarProfile = await avatarSaved.json();
+        const avatarRevision = avatarSaved.headers.get("etag");
+        check(
+            avatarProfile.hasAvatar === true &&
+                avatarProfile.username === "Updated name",
+            "Avatar profile state",
+        );
+        check(
+            !Object.hasOwn(avatarProfile, "avatar"),
+            "Profile document omits avatar pixels",
+        );
+        check(
+            avatarRevision !== edited.headers.get("etag"),
+            "Avatar change advances the revision",
+        );
+        expectStatus(
+            await call("GET", "me/avatar", second),
+            404,
+            "Another profile cannot read the avatar",
+        );
+        expectStatus(
+            await call("PATCH", "me", {
+                ...first,
+                revision: edited.headers.get("etag")!,
+                body: { avatar: null, username: "Stale" },
+            }),
+            412,
+            "Stale profile revision cannot remove the avatar",
+        );
+        const sameAvatar = expectStatus(
+            await call("PATCH", "me", {
+                ...first,
+                revision: avatarRevision!,
+                body: { avatar: pixels },
+            }),
+            200,
+            "Unchanged pixels",
+        );
+        check(
+            sameAvatar.headers.get("etag") === avatarRevision,
+            "Identical pixels retain the profile revision",
+        );
+        const newBio = expectStatus(
+            await call("PATCH", "me", {
+                ...first,
+                revision: avatarRevision!,
+                body: { bio: "New bio" },
+            }),
+            200,
+            "Text-only patch after avatar save",
+        );
+        check(
+            (await newBio.json()).hasAvatar === true,
+            "Omitted avatar preserves pixels across text updates",
+        );
+        const avatar = expectStatus(
+            await call("GET", "me/avatar", first),
+            200,
+            "Private avatar download",
+        );
+        const image = new Uint8Array(await avatar.arrayBuffer());
+        check(
+            image.length === 65536 && image[0] === 1 && image.at(-1) === 4,
+            "Stored pixels round trip exactly",
+        );
+        const deleted = expectStatus(
+            await call("PATCH", "me", {
+                ...first,
+                revision: newBio.headers.get("etag")!,
+                body: { avatar: null },
+            }),
+            200,
+            "Remove the avatar",
+        );
+        check(
+            (await deleted.json()).hasAvatar === false,
+            "Removal updates the profile flag",
+        );
+        expectStatus(
+            await call("GET", "me/avatar", first),
+            404,
+            "Removed pixels are inaccessible",
+        );
+
         const signIn = expectStatus(
             await call("POST", "sessions", {
                 body: { uin: first.uin.replaceAll("-", "") },
@@ -216,9 +327,13 @@ Deno.test("account requests, permissions, revisions, and limits work with the da
             "Separate bearer",
         );
 
-        const unknown = first.uin === "0000-0000-0000-0000" ? "1000200030004000" : "0000000000000000";
+        const unknown = first.uin === "0000-0000-0000-0000"
+            ? "1000200030004000"
+            : "0000000000000000";
         for (let attempt = 1; attempt <= 6; attempt++) {
-            const spelling = attempt % 2 === 0 ? unknown.replace(/(.{4})(?=.)/g, "$1-") : unknown;
+            const spelling = attempt % 2 === 0
+                ? unknown.replace(/(.{4})(?=.)/g, "$1-")
+                : unknown;
             const denied = expectStatus(
                 await call("POST", "sessions", {
                     body: { uin: spelling },

@@ -24,6 +24,12 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 - **Depends on** — Avalonia styled properties, rendering types, and `ICommand`. Visual templates live in `Theme/Components.axaml`.
 - **Used by** — The Desktop window and its home, collections, search, artwork, and status views. Gallery also demonstrates the shared controls.
 
+## `avalonia/LGLauncher.Components/SocialAvatarView.cs`
+
+Displays a square account image clipped to the user's widget corner radius. When the account has no image, the same frame holds the existing user icon. Profile and titlebar callers supply their display size and share the same clipping and surface style.
+
+[Avatar view](../../avalonia/LGLauncher.Components/SocialAvatarView.cs)
+
 ## `avalonia/LGLauncher.Components/MediaFileField.cs`
 
 [Source](../../avalonia/LGLauncher.Components/MediaFileField.cs)

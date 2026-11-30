@@ -26,7 +26,12 @@ internal sealed class SocialSession
     public required DateTimeOffset ExpiresAt { get; init; }
 }
 
-internal sealed record SocialProfile(string Username, string Bio, string FriendCode, EntityTagHeaderValue Revision);
+internal sealed record SocialProfile(string Username, string Bio, string FriendCode, EntityTagHeaderValue Revision)
+{
+    internal bool HasAvatar { get; init; }
+}
+
+internal sealed record SocialAvatarUpdate(byte[]? Pixels);
 
 internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? retryAfter) : Exception("The Social Tools service rejected the request.")
 {
@@ -36,6 +41,10 @@ internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? re
 
 internal sealed class SocialAccountsClient : IDisposable
 {
+    internal const int AvatarSideLength = 128;
+    internal const int AvatarPixelBytes = AvatarSideLength * AvatarSideLength * 4;
+    internal const int AvatarFileLimit = 100_000;
+    private const string AvatarMediaType = "application/octet-stream";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;
 
@@ -101,11 +110,46 @@ internal sealed class SocialAccountsClient : IDisposable
     }
 
     internal async Task<SocialProfile> SaveProfile(SocialSession session, EntityTagHeaderValue revision, string username, string bio,
-        CancellationToken token)
+        CancellationToken token, SocialAvatarUpdate? avatar = null)
     {
+        if (avatar?.Pixels is { Length: not AvatarPixelBytes })
+            throw new ArgumentException("An avatar must contain the complete square pixel data.", nameof(avatar));
+
+        object body = avatar is null ? new { username, bio } : new { username, bio, avatar = avatar.Pixels };
         using var response = await Send(HttpMethod.Patch, "v1/me", HttpStatusCode.OK,
-            token, session, new { username, bio }, revision).ConfigureAwait(false);
+            token, session, body, revision).ConfigureAwait(false);
         return await ReadProfile(response, token).ConfigureAwait(false);
+    }
+
+    internal async Task<byte[]?> GetAvatar(SocialSession session, CancellationToken token)
+    {
+        // Headers-only completion keeps the larger avatar outside the shared JSON buffer.
+        // Keep the same request deadline while reading the fixed-length body.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(_http.Timeout);
+        try
+        {
+            using var response = await Send(HttpMethod.Get, "v1/me/avatar", HttpStatusCode.OK,
+                deadline.Token, session, completion: HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            var headers = response.Content.Headers;
+            if (!string.Equals(headers.ContentType?.MediaType, AvatarMediaType, StringComparison.OrdinalIgnoreCase) ||
+                headers.ContentLength is not (null or AvatarPixelBytes))
+            {
+                throw new InvalidDataException("The service returned an invalid avatar.");
+            }
+
+            using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            var pixels = new byte[AvatarPixelBytes];
+            var length = await stream.ReadAtLeastAsync(pixels, pixels.Length, throwOnEndOfStream: false,
+                cancellationToken: deadline.Token).ConfigureAwait(false);
+            if (length != pixels.Length || await stream.ReadAsync(new byte[1], deadline.Token).ConfigureAwait(false) != 0)
+                throw new InvalidDataException("The service returned an invalid avatar.");
+            return pixels;
+        }
+        catch (SocialAccountException error) when (error.Status == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     public void Dispose() => _http.Dispose();
@@ -129,17 +173,18 @@ internal sealed class SocialAccountsClient : IDisposable
             NormalizeUin(profile.FriendCode) != null ||
             response.Headers.ETag is not { IsWeak: false } revision || revision == EntityTagHeaderValue.Any)
             throw new InvalidDataException("The service returned an invalid profile.");
-        return new SocialProfile(profile.Username, profile.Bio, profile.FriendCode, revision);
+        return new SocialProfile(profile.Username, profile.Bio, profile.FriendCode, revision) { HasAvatar = profile.HasAvatar };
     }
 
     private async Task<HttpResponseMessage> Send(HttpMethod method, string path, HttpStatusCode expected, CancellationToken token,
-        SocialSession? session = null, object? body = null, EntityTagHeaderValue? revision = null)
+        SocialSession? session = null, object? body = null, EntityTagHeaderValue? revision = null,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body != null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
         if (session != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         if (revision != null) request.Headers.IfMatch.Add(revision);
-        var response = await _http.SendAsync(request, token).ConfigureAwait(false);
+        var response = await _http.SendAsync(request, completion, token).ConfigureAwait(false);
         if (response.StatusCode == expected) return response;
         using (response)
             throw new SocialAccountException(response.StatusCode, response.Headers.RetryAfter?.Delta);
@@ -163,5 +208,6 @@ internal sealed class SocialAccountsClient : IDisposable
         public required string Username { get; init; }
         public required string Bio { get; init; }
         public required string FriendCode { get; init; }
+        public bool HasAvatar { get; init; }
     }
 }

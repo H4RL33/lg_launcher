@@ -1,5 +1,8 @@
 using System;
+using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -58,6 +61,7 @@ internal static class SocialAccountsClientTests
         }
         await Reject(() => client.SignIn("8827-4183-0049-5310", token), HttpStatusCode.TooManyRequests,
             "The fixture throttles both spellings of the same unknown number under a single limit");
+        await CheckAvatars(check);
 
         async Task Reject(Func<Task> run, HttpStatusCode status, string message)
         {
@@ -70,6 +74,93 @@ internal static class SocialAccountsClientTests
             {
                 check(true, message);
             }
+        }
+    }
+
+    private static async Task CheckAvatars(Action<bool, string> check)
+    {
+        using var fixture = new SocialAccountsFixture();
+        var endpoint = new Uri("https://social.fixture/");
+        using var client = new SocialAccountsClient(endpoint, fixture);
+        var token = CancellationToken.None;
+        var session = await client.Activate(await client.BeginEnrollment(token), token);
+        var profile = await client.GetProfile(session, token);
+        check(!profile.HasAvatar && await client.GetAvatar(session, token) is null, "A new profile has no avatar");
+
+        var pixels = new byte[SocialAccountsClient.AvatarPixelBytes];
+        Array.Fill(pixels, (byte)231);
+        var updated = await client.SaveProfile(session, profile.Revision, "Player", "About me", token, new SocialAvatarUpdate(pixels));
+        check(updated.HasAvatar && updated.Revision != profile.Revision && updated.Username == "Player" && updated.Bio == "About me",
+            "Avatar and text edits share one profile revision");
+        check((await client.GetAvatar(session, token)).AsSpan().SequenceEqual(pixels), "The avatar route returns every pixel");
+
+        var requestCount = fixture.RequestCount;
+        try
+        {
+            await client.SaveProfile(session, updated.Revision, "Player", "About me", token, new SocialAvatarUpdate(new byte[1]));
+            check(false, "The client rejects incorrectly sized avatar uploads");
+        }
+        catch (ArgumentException)
+        {
+            check(fixture.RequestCount == requestCount, "The client rejects incorrectly sized avatar uploads before sending");
+        }
+
+        try
+        {
+            await client.SaveProfile(session, profile.Revision, "Stale", "Stale", token, new SocialAvatarUpdate(null));
+            check(false, "A stale edit cannot remove an avatar");
+        }
+        catch (SocialAccountException error) when (error.Status == HttpStatusCode.PreconditionFailed)
+        {
+            check(true, "A stale edit cannot remove an avatar");
+        }
+        var textOnly = await client.SaveProfile(session, updated.Revision, "Player", "New bio", token);
+        check(textOnly.HasAvatar && (await client.GetAvatar(session, token)).AsSpan().SequenceEqual(pixels),
+            "Text-only edits preserve the avatar");
+
+        var other = await client.Activate(await client.BeginEnrollment(token), token);
+        check(await client.GetAvatar(other, token) is null, "Avatar retrieval is scoped to the signed-in account");
+        var removed = await client.SaveProfile(session, textOnly.Revision, "Player", "New bio", token, new SocialAvatarUpdate(null));
+        check(!removed.HasAvatar && removed.Revision != textOnly.Revision && await client.GetAvatar(session, token) is null,
+            "An explicit avatar removal clears the image and updates the revision");
+        await client.SignOut(session, token);
+        try
+        {
+            await client.GetAvatar(session, token);
+            check(false, "A revoked session cannot read an avatar");
+        }
+        catch (SocialAccountException error) when (error.Status == HttpStatusCode.Unauthorized)
+        {
+            check(true, "A revoked session cannot read an avatar");
+        }
+
+        await RejectAvatarResponse("image/png", SocialAccountsClient.AvatarPixelBytes, "Avatar reads require the expected media type");
+        await RejectAvatarResponse("application/octet-stream", SocialAccountsClient.AvatarPixelBytes - 1, "Truncated avatars are rejected");
+        await RejectAvatarResponse("application/octet-stream", SocialAccountsClient.AvatarPixelBytes + 1, "Oversized avatar bodies are rejected");
+
+        async Task RejectAvatarResponse(string mediaType, int size, string message)
+        {
+            using var testClient = new SocialAccountsClient(endpoint, new AvatarResponseFixture(mediaType, size));
+            try
+            {
+                await testClient.GetAvatar(other, token);
+                check(false, message);
+            }
+            catch (InvalidDataException)
+            {
+                check(true, message);
+            }
+        }
+    }
+
+    private sealed class AvatarResponseFixture(string mediaType, int size) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var content = new StreamContent(new MemoryStream(new byte[size]));
+            content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+            content.Headers.ContentLength = SocialAccountsClient.AvatarPixelBytes;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
     }
 }

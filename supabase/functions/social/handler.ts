@@ -25,6 +25,8 @@ interface Command extends Partial<RequestError> {
     revision?: string;
     username?: string;
     bio?: string;
+    avatar?: string | null;
+    includeAvatar?: boolean;
 }
 
 interface ParsedBody {
@@ -40,6 +42,7 @@ interface RpcResult {
     retryAfter?: number;
     revision?: string;
     profile?: { username: string; bio: string; friendCode: string; hasAvatar: boolean };
+    avatar?: string;
 }
 
 const routes = new Map<string, Action>([
@@ -47,6 +50,7 @@ const routes = new Map<string, Action>([
     ["POST /v1/registrations/activate", "activate"],
     ["POST /v1/sessions", "signin"],
     ["GET /v1/me", "get"],
+    ["GET /v1/me/avatar", "get"],
     ["PATCH /v1/me", "patch"],
     ["DELETE /v1/session", "revoke"],
 ]);
@@ -64,11 +68,15 @@ const invalidProfile = { error: "invalid_profile", errorStatus: 422 };
 const bodyTooLarge = { error: "body_too_large", errorStatus: 413 };
 const maxInFlight = 32;
 const maxAllocationAttempts = 4;
+const avatarBytes = 128 * 128 * 4;
+const avatarBase64Length = Math.ceil(avatarBytes / 3) * 4;
+const profileBodyLimit = 128 * 1024;
 
 function reply(status: number, body?: object, extra?: HeadersInit): Response {
     const headers = new Headers(extra);
     headers.set("Cache-Control", "no-store, no-transform");
     headers.set("X-Content-Type-Options", "nosniff");
+    if (body instanceof ArrayBuffer) return new Response(body, { status, headers });
     if (body !== undefined) headers.set("Content-Type", "application/json; charset=utf-8");
     return new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
 }
@@ -221,7 +229,7 @@ async function readJson(request: Request, limit: number, signal: AbortSignal): P
         if (!data || typeof data !== "object" || Array.isArray(data)) return emptyBody;
 
         // JSON.parse replaces duplicate keys. Count separators outside quoted strings to reject them.
-        // Each accepted body is a flat object containing strings, so each field contributes one colon.
+        // Accepted bodies are flat, so each field contributes one colon.
         let separators = 0;
         for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"|:/gs)) {
             if (token === ":") separators++;
@@ -234,7 +242,14 @@ async function readJson(request: Request, limit: number, signal: AbortSignal): P
 
 function hasAllowedFields(body: ParsedBody, ...allowed: string[]): boolean {
     return body.fields !== null && body.unique &&
-        Object.entries(body.fields).every(([name, value]) => allowed.includes(name) && typeof value === "string");
+        Object.entries(body.fields).every(([name, value]) =>
+            allowed.includes(name) && (typeof value === "string" || (name === "avatar" && value === null))
+        );
+}
+
+function isAvatar(value: unknown): value is string {
+    // The final byte takes two characters. Its second character has four zero padding bits.
+    return typeof value === "string" && value.length === avatarBase64Length && /^[A-Za-z0-9+/]+[AQgw]==$/.test(value);
 }
 
 function normalizeProfile(value: string, bio: boolean): string | undefined {
@@ -258,17 +273,19 @@ function patchFields(request: Request, body: ParsedBody): Partial<Command> {
     const revision = matchRevision.exec(ifMatch)?.[1];
     if (revision === undefined) return { error: "revision_conflict", errorStatus: 412 };
     if (body.tooLarge) return { revision, ...bodyTooLarge };
-    if (!hasAllowedFields(body, "username", "bio")) return { revision, ...invalidProfile };
+    if (!hasAllowedFields(body, "username", "bio", "avatar")) return { revision, ...invalidProfile };
 
-    const { username, bio } = body.fields as { username?: string; bio?: string };
+    const { username, bio, avatar } = body.fields as { username?: string; bio?: string; avatar?: string | null };
     const normalizedName = username === undefined ? undefined : normalizeProfile(username, false);
     const normalizedBio = bio === undefined ? undefined : normalizeProfile(bio, true);
     if (
-        (username !== undefined && normalizedName === undefined) || (bio !== undefined && normalizedBio === undefined)
+        (username !== undefined && normalizedName === undefined) ||
+        (bio !== undefined && normalizedBio === undefined) ||
+        (avatar !== undefined && avatar !== null && !isAvatar(avatar))
     ) {
         return { revision, ...invalidProfile };
     }
-    return { revision, username: normalizedName, bio: normalizedBio };
+    return { revision, username: normalizedName, bio: normalizedBio, avatar };
 }
 
 function profileReply(result: RpcResult): Response {
@@ -283,6 +300,15 @@ function profileReply(result: RpcResult): Response {
     ) return error(503, "unavailable");
     const { username, bio, hasAvatar, friendCode } = profile;
     return reply(200, { username, bio, hasAvatar, friendCode }, { ETag: `"${revision}"` });
+}
+
+function avatarReply(result: RpcResult): Response {
+    if (result.status === 404) return error(404, "avatar_not_found");
+    if (result.status !== 200) return rpcRejection(result, "invalid_session");
+    if (!isAvatar(result.avatar)) return error(503, "unavailable");
+
+    const pixels = Uint8Array.from(atob(result.avatar), (value) => value.charCodeAt(0));
+    return reply(200, pixels.buffer, { "Content-Type": "application/octet-stream" });
 }
 
 function defaultSecretKey(encoded: string | undefined): string | undefined {
@@ -405,14 +431,20 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return reply(result.status, { accessToken, expiresAt: result.expiresAt });
     }
 
-    async function privateAccount(action: Action, request: Request, signal: AbortSignal): Promise<Response> {
+    async function privateAccount(
+        action: Action,
+        request: Request,
+        signal: AbortSignal,
+        includeAvatar: boolean,
+    ): Promise<Response> {
         const token = /^Bearer +([0-9a-f]{64})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
         if (token === undefined) return error(401, "invalid_session");
         const scope = await admission(request);
         if (!scope) return error(503, "unavailable");
         const command: Command = { action, ...scope, sessionDigest: await tokenDigest(token) };
+        if (includeAvatar) command.includeAvatar = true;
         if (action === "patch") {
-            const body = await readJson(request, 32 * 1024, signal);
+            const body = await readJson(request, profileBodyLimit, signal);
             Object.assign(command, patchFields(request, body));
         }
 
@@ -420,7 +452,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (action === "revoke") {
             return result.status === 204 ? reply(204) : rpcRejection(result, "invalid_session");
         }
-        return profileReply(result);
+        return includeAvatar ? avatarReply(result) : profileReply(result);
     }
 
     let inFlight = 0;
@@ -436,7 +468,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
             const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]);
             return await (action === "reserve" || action === "activate" || action === "signin"
                 ? credentials(action, request, signal)
-                : privateAccount(action, request, signal));
+                : privateAccount(action, request, signal, path === "/v1/me/avatar"));
         } catch {
             // Errors can contain credentials and profile contents. Send a fixed response without logging them.
             return error(503, "unavailable");
