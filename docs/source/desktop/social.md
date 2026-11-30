@@ -1,0 +1,50 @@
+# Social Tools
+
+[Desktop source index](README.md) · [Account design](../../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.cs`
+
+**Settings → Social** places **Enable Social** in an **Account** panel using the same section style as Transfer Manager. **Enable Social** starts on. Turning it off saves the preference, hides the titlebar account button, clears the local session and its presence and alerts, and requests session revocation. Turning it back on restores the **Sign in** button. The default HTTPS endpoint is Loosey Accounts. Developers can override it through `LG_LAUNCHER_SOCIAL_URL`. [Hosted service and development configuration](../social-service.md)
+
+The titlebar **Sign in** button opens the account form. It explains that signing in or creating an account solves a proof-of-work challenge and that the wait depends on the player's CPU. The service stays idle until the player selects **Create account** or **Sign in**. The launcher shows the progress of the local solve and submission. Closing the form cancels the operation. Account creation solves before requesting a number, activates the resulting enrollment offer, and displays the number with a **Copy** action. If the activation response is interrupted, the launcher tries signing in with the new number before showing it. The Profile view edits the username, bio, and avatar with the latest revision. A local avatar preview becomes part of the profile when the player saves.
+
+Copy places the original grouped number on the clipboard, including leading zeroes. On Windows the launcher supplies the format that excludes it from clipboard history and cloud sync. [Windows clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats)
+
+The launcher holds the bearer session in memory. Closing the form cancels pending enrollment and profile requests and clears the private number. Explicit sign-out clears the local session and attempts service-side revocation even if the form closes. A stale edit or an interrupted save response refetches the current profile so the player can review it before submitting again. Account activity leaves the saved local library untouched.
+
+- **Depends on** the shared modal controls, the main window lifetime, and the [HTTPS account client](../core.md#srcsocialaccountsclientcs).
+- **Used by** Settings and the isolated desktop fixture.
+
+[Social Tools source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs`
+
+Shows **Sign in** while signed out and the account beside the Windows caption controls while signed in. The username is optically centred against the avatar and menu chevron. The drop-down opens Profile or Friends and separates the sign-out action. Signing out clears the avatar, brings back **Sign in**, and requests session revocation. A saved profile updates the widget in the same session.
+
+[Titlebar and Friends source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs) · [Shared avatar view](../components.md#avalonialglaunchercomponentssocialavatarviewcs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs`
+
+Displays the player's shareable code and an input for sending a request by friend code. Incoming requests can be accepted or declined. Sent requests can be cancelled. All three lists span the dialog content width under their headings. Pending and accepted rows use the corresponding profile avatar when available. Accepted friends also show their current Online, Away, Offline, or Playing status. Removing a friend opens the shared confirmation dialog. **Share activity with friends** is enabled by default and can be turned off here. The private avatar cache follows the snapshot's relationship IDs and avatar revisions. The dialog discards it when it closes or the session ends.
+
+[Friends dialog](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.Presence.cs`
+
+Synchronises the signed-in session with the Friends service every 30 seconds and after changes to the active game or activity preference. A separate session lifetime keeps this request independent of the launcher's paused game-time background work. Requests run in order and honour the service's retry delay. A bounded 20-second launch queue lets short games publish a start before the launcher sends its current status. Signing out or turning off sharing clears the queue. The initial snapshot establishes the game-start notification baseline. Request alerts can arrive on any successful sync, including the first, so recent requests and acceptances can show up after sign-in.
+
+Activity sharing starts on for accepted friends and can be turned off for the current launcher profile in Friends. The launcher sends the latest tracked game title while playing, Away after five minutes without input, and Online during active use. Windows supplies idle duration for the current desktop session. Other platforms use input in the launcher window. The service expires stale presence after 90 seconds. [Notification history](notifications.md) · [Windows platform bridge](app.md#avalonialglauncherdesktopwindowsdesktopcs)
+
+[Presence source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Presence.cs)
+
+## `avalonia/LGLauncher.Desktop/SocialAvatarImage.cs`
+
+Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a square source and the importer centre-crops, honours orientation, and resamples to a 128-pixel square. It sends only raw colour and alpha values, which carry no original metadata. Both the profile preview and titlebar draw those fixed pixels through the shared avatar view.
+
+[Avatar importer](../../../avalonia/LGLauncher.Desktop/SocialAvatarImage.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs`
+
+Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch in its shared settings panel. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. The proof fixture checks the CPU notice and holds verified submissions to inspect progress during new UIN creation and sign-in. It captures the account views and both switch states at 730, 1230, and up to 1600 DIPs within the current display's work area. Run the harness with `-SocialOnly`.
+
+[Desktop fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs) · [Build and test guide](../build-and-tests.md)

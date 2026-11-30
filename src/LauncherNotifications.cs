@@ -15,11 +15,21 @@ internal enum LauncherNotificationKind
     Transfer,
     Discovery,
     Update,
-    Rss
+    Rss,
+    FriendGameStarted,
+    FriendRequestReceived,
+    FriendRequestAccepted
 }
 
 internal sealed record LauncherNotification(LauncherNotificationKind Kind, string Key, string Title, string Detail,
-    string? Target = null, DateTimeOffset Created = default, bool Read = false);
+    string? Target = null, DateTimeOffset Created = default, bool Read = false, string? SocialRecipient = null)
+{
+    internal bool IsSocial => Kind is LauncherNotificationKind.FriendGameStarted or
+        LauncherNotificationKind.FriendRequestReceived or LauncherNotificationKind.FriendRequestAccepted;
+
+    internal bool IsVisibleTo(string? socialRecipient) =>
+        !IsSocial || (socialRecipient != null && SocialRecipient == socialRecipient);
+}
 
 internal sealed class LauncherNotifications
 {
@@ -73,13 +83,16 @@ internal sealed class LauncherNotifications
         return added;
     }
 
-    internal void MarkRead(string? key = null)
+    internal void MarkRead(string? key = null, string? socialRecipient = null)
     {
-        if (!_state.Items.Any(item => !item.Read && (key == null || item.Key == key))) return;
+        if (!_state.Items.Any(Matches)) return;
         Save(_state with
         {
-            Items = _state.Items.Select(item => key == null || item.Key == key ? item with { Read = true } : item).ToArray()
+            Items = _state.Items.Select(item => Matches(item) ? item with { Read = true } : item).ToArray()
         });
+
+        bool Matches(LauncherNotification item) =>
+            !item.Read && (key == null || item.Key == key) && item.IsVisibleTo(socialRecipient);
     }
 
     internal void ForgetRss(Guid id)
@@ -92,6 +105,18 @@ internal sealed class LauncherNotifications
 
     internal static string Key(LauncherNotificationKind kind, params string?[] parts) =>
         kind + ":" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)));
+
+    internal static LauncherNotification FriendRequest(string recipient, SocialFriendRequestEvent request)
+    {
+        var username = String.IsNullOrWhiteSpace(request.Username) ? "A player" : request.Username;
+        var (kind, title, detail) = request.Kind switch
+        {
+            "incoming" => (LauncherNotificationKind.FriendRequestReceived, "New friend request", $"{username} sent you a friend request."),
+            "accepted" => (LauncherNotificationKind.FriendRequestAccepted, "Friend request accepted", $"{username} accepted your friend request."),
+            _ => throw new ArgumentException("Unknown friend request event.", nameof(request))
+        };
+        return new(kind, Key(kind, recipient, request.Id.ToString("N")), title, detail, SocialRecipient: recipient);
+    }
 
     internal static string[] MatchGameTitles(string text, IEnumerable<string> titles)
     {

@@ -71,17 +71,17 @@ The Library settings fixture checks that Theme music starts off and saves both s
 
 The game tile layout fixture captures both layout settings at those widths, checks setting and restoring both values, and exercises the width boundary for each column. It checks that collection members and Home use the selected settings.
 
-The Appearance fixture switches among all five colourways, checks palette changes independently of the accent, and captures the alternatives. It checks the shared widget radius and shadow resources and captures Widget Customisation at 730, 1230, and 1600 pixels wide. The Library fixture also checks that disabling playtime persists and hides the details statistic and playtime sort.
+The Appearance fixture checks the Tokyo Night, blue accent, 4 px radius, and full shadow defaults. It switches among all five colourways, checks palette changes independently of the accent, and captures the alternatives. It checks saved custom and per-component radii and captures Widget Customisation at three widths. The Library fixture also checks that disabling playtime persists and hides the details statistic and playtime sort.
 
-The artwork accent fixture checks the default-on switch, saved opt-out, distinct dominant colours, light and dark foreground contrast, and the purple fallback on Home and for games with no usable artwork colour. It checks that switching games holds the previous accent while artwork loads and that leaving game details restores purple immediately. It captures Appearance and Game Details at three widths and verifies the selected Library row keeps its red tint and text contrast with either translucent or solid chrome.
+The artwork accent fixture checks the default-on switch, saved opt-out, distinct dominant colours, light and dark foreground contrast, and the blue fallback on Home and for games with no usable artwork colour. It checks that switching games holds the previous accent while artwork loads and that leaving game details restores the default immediately. It captures Appearance and Game Details at three widths and verifies the selected Library row keeps its red tint and text contrast with either translucent or solid chrome.
 
 The fixture samples intermediate palette frames at three widths and checks that the Play button uses a readable foreground on each frame.
 
-The default accent fixture captures the colour picker at three widths and exercises invalid hex, cancellation, saving a custom colour, and restoring the original purple palette. It checks the splash, switch, and text selection colours, then verifies that Home and artwork fallbacks use the saved custom colour, that artwork can override it, and that disabling artwork accents restores it on Game Details.
+The default accent fixture captures the colour picker at three widths and exercises invalid hex, cancellation, saving a custom colour, and restoring the blue accent. It checks the splash, switch, and text selection colours, then verifies that Home and artwork fallbacks use the saved custom colour, that artwork can override it, and that disabling artwork accents restores it on Game Details.
 
-The Appearance fixture opens all three pickers and checks the shared frosted backdrop and inset, selected option, font search and saved values, reveal and dismissal, and the opaque and reduced-motion settings. A wider font menu exercises right alignment at the window edge. The custom scale dialog check covers the preset boundaries, invalid typed values, saving an intermediate percentage, and cancellation. The About fixture checks regular body weight and semibold headings with and without release tabs.
+The Appearance fixture opens all three pickers and checks the shared frosted backdrop and inset, selected option, font search and saved values, and reveal and dismissal. It verifies menu glass can be turned off separately and that global translucency disables the menu switch and restores the saved choice when turned back on. A wider font menu exercises right alignment at the window edge. Picker placement and Web resize checks fit the fixture to the display work area. The custom scale dialog check covers the preset boundaries, invalid typed values, saving an intermediate percentage, and cancellation. The About fixture checks regular body weight and semibold headings with and without release tabs.
 
-The accent picker fixture checks equal treatment of the default purple swatch and a square preview matched to the hex field at each window width.
+The accent picker fixture checks equal treatment of the default blue swatch and a square preview matched to the hex field at each window width.
 
 - **Depends on** the desktop settings builders, isolation and screenshot helpers, real profile persistence, artwork state, and shared theme resources.
 - **Used by** `Launcher.Verification.cs` during the migration smoke pass.
@@ -97,6 +97,8 @@ Playtime coverage checks that untouched fields retain the exact saved seconds. I
 The fixture opens Manage metadata from Edit game and captures its four file controls at 730, 1230, and 1600 pixels wide. At each width it checks the game title’s alignment with the modal heading and the vertical centring of the recommendations beside their field labels. It checks that pending Edit game fields survive dismissal.
 
 The game save fixture locks the profile’s temporary save file to exercise a failed Add game and Edit game. It checks the draft, the stored and in-memory library, discovery and Steam retry state, and the successful Edit game retry after release of the lock. It captures the error at all three widths.
+
+The notification history fixture checks that previously read rows remain visible when new unread events arrive. It also verifies the unread count and the mark-all-as-read action.
 
 - **Depends on** `ShowGameEditor`, `Confirm`, the shared modal host, test event dispatch, and the fixture game and preview helpers.
 - **Used by** the main migration verifier to protect the modal and game editor flow.
@@ -144,7 +146,7 @@ The theme playback fixture uses a silent WAV to check the selection delay, inter
 
 Tests RSS settings, file and OPML import, enablement, automatic refresh-interval saves, persisted browser and transfer routing, offline reuse, the Home shelf, article history, rendering, and image viewport loading. Local data and injected HTTP responses exercise Atom and RSS parsing, conditional requests, restricted web links, and bounded markup.
 
-The RSS identity fixture migrates a previous cache and cursor to publisher IDs. It covers a changed permalink, a new entry at a previously observed URL, an edited body, distinct notifications for articles sharing a URL, and navigation from older history. The body limit fixture places an emoji across the text cutoff and verifies matching on the retained text. Core fixtures verify matching with old malformed text and retention of history after an oversized RSS baseline.
+The RSS identity fixture migrates a previous cache and cursor to publisher IDs. It covers a changed permalink, a new entry at a previously observed URL, an edited body, distinct notifications for articles sharing a URL, and navigation from older history. Opening an article from the RSS list or Home clears its matching unread notification and preserves notices for the same headline in another feed or for another entry at the same URL. The history fixture verifies that Mouse Forward also marks the restored article as read. The body limit fixture places an emoji across the text cutoff and verifies matching on the retained text. Core fixtures verify matching with old malformed text and retention of history after an oversized RSS baseline.
 
 The transfer fixture covers HTML and Atom XHTML anchors, primary links, deduplicated enclosures, offline cache compatibility, and cancellation of the existing destination picker. It validates safe redirects, the descriptor size limit, and the temporary .torrent file provided to an injected association handler. No torrent app is launched.
 

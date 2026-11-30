@@ -24,6 +24,12 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 - **Depends on** — Avalonia styled properties, rendering types, and `ICommand`. Visual templates live in `Theme/Components.axaml`.
 - **Used by** — The Desktop window and its home, collections, search, artwork, and status views. Gallery also demonstrates the shared controls.
 
+## `avalonia/LGLauncher.Components/SocialAvatarView.cs`
+
+Displays a square account image clipped to the user's widget corner radius. When the account has no image, the same frame holds the existing user icon. Profile and titlebar callers supply their display size and share the same clipping and surface style.
+
+[Avatar view](../../avalonia/LGLauncher.Components/SocialAvatarView.cs)
+
 ## `avalonia/LGLauncher.Components/MediaFileField.cs`
 
 [Source](../../avalonia/LGLauncher.Components/MediaFileField.cs)
@@ -69,7 +75,7 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 [Source](../../avalonia/LGLauncher.Components/FrostedContextMenu.cs)
 
 - **Purpose** — Owns backdrop sampling and the reveal/collapse lifecycle for the launcher menu. Captures a small image of the owning window for frosted glass and releases its snapshot on close. Clips the presenter from the bottom when the popup is placed above its pointer or trigger, and from the top otherwise.
-- **Depends on** — Avalonia popup and bitmap APIs and the shared easing in `ViewMotion.cs`. Its theme in `Inputs.axaml` supplies named template parts. Host classes `lg-motion` and `lg-opaque` control motion and translucency.
+- **Depends on** — Avalonia popup and bitmap APIs and the shared easing in `ViewMotion.cs`. Its theme in `Inputs.axaml` supplies named template parts. `lg-motion` controls reveal motion. The host's `lg-opaque` or `lg-opaque-context-menus` class turns off the sampled backdrop.
 - **Used by** — `LauncherMenus.Create`, Desktop artwork pointer handling, and menu smoke checks. Hosts should construct it through the shared factory.
 
 ## `avalonia/LGLauncher.Components/ModalHost.cs`
@@ -84,7 +90,7 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 [Source](../../avalonia/LGLauncher.Components/ColourPicker.cs)
 
-- **Purpose** — Edits an opaque RGB colour using icon-only preset swatches or a hex field with a square live preview sized to the field. The caller supplies the built-in and current colours. Preset names remain available to assistive technology and in tooltips. The picker accepts six hex digits with an optional leading `#`, reports invalid input on submission, and formats saved values as `#RRGGBB`.
+- **Purpose** — Edits an opaque RGB colour using icon-only preset swatches or a hex field with a square live preview sized to the field. The caller supplies the built-in and current colours. When blue is the default, the preset row offers Lavender alongside its single blue swatch. Preset names remain available to assistive technology and in tooltips. The picker accepts six hex digits with an optional leading `#`, reports invalid input on submission, and formats saved values as `#RRGGBB`.
 - **Depends on** — Avalonia buttons, text entry, automation metadata, and the shared swatch and preset styles in `Theme/Inputs.axaml`.
 - **Used by** — Appearance's Default accent colour modal. Desktop owns the dialog actions, persistence, and contrast adjustments.
 
@@ -140,7 +146,7 @@ Classic provides the directional gradient through `LG.MainBackground`. Other Des
 
 [Source](../../avalonia/LGLauncher.Components/Theme/Tokens.axaml)
 
-- **Purpose** — Centralises shared colours, typography sizes, corner radii, padding, and common motion resources. `LG.DefaultAccentColor` is the built-in purple value for the initial palette and the default colour preset. `LG.Modified` supplies the blue foreground for in-place configuration edits in mod file previews.
+- **Purpose** — Centralises shared colours, typography sizes, corner radii, padding, and common motion resources. `LG.DefaultAccentColor` is the built-in blue `#7BA2F1` for the initial palette and the default colour preset. `LG.Modified` supplies the blue foreground for in-place configuration edits in mod file previews.
 - **Depends on** — Avalonia resource and primitive types. Desktop may replace runtime typography and motion resources to honour preferences.
 - **Used by** — The other style files and feature XAML/code in Desktop and Gallery through dynamic resources.
 

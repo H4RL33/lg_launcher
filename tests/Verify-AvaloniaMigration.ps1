@@ -4,7 +4,8 @@ param(
     [string]$PortraitSample,
     [switch]$ModsOnly,
     [switch]$WebOnly,
-    [switch]$TransfersOnly
+    [switch]$TransfersOnly,
+    [switch]$SocialOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,6 +65,12 @@ function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
     if ($Mode -eq '--verify-existing' -and $before -ne (Get-FileHash -LiteralPath (Join-Path $Data 'library.json')).Hash) {
         throw 'Opening the legacy data changed the library file.'
     }
+}
+
+if ($SocialOnly) {
+    Test-Library $fixture '--verify-social' (Join-Path $run 'social.png')
+    Write-Output "Social Tools verification passed. $run"
+    return
 }
 
 if ($TransfersOnly) {

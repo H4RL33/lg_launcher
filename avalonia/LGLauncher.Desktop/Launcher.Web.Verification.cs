@@ -375,6 +375,8 @@ internal sealed partial class Launcher
 
     private async Task VerifyWebSettings(string captures)
     {
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1600, Height: 900), (Width: 1230, Height: 805) }
+            .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
         await VerifySection("Browser", "Privacy & Security", "Search & Home",
             "Enable uBO Lite", "Enable pop-up blocking", "Show single tab");
         await VerifySection("Transfer Manager", "Torrent", null, "Enable DHT");
@@ -459,7 +461,7 @@ internal sealed partial class Launcher
                 Require(_store.Load().Preferences.WebTorrentStopRatio == 1.5, "Changing the stop ratio did not autosave.");
                 ratio.Value = 1;
             }
-            foreach (var (width, height) in new[] { (730, 510), (1600, 900), (1230, 805) })
+            foreach (var (width, height) in sizes)
             {
                 Width = width;
                 Height = height;
@@ -491,12 +493,13 @@ internal sealed partial class Launcher
         _ = DialogHost.Show(dialog);
         try
         {
-            foreach (int? radius in new int?[] { null, 0, 4, 8, 12, 16, 20 })
+            foreach (int? radius in new int?[] { null, ThemeWidgetRadii, 0, 4, 8, 12, 16, 20 })
             {
                 preferences.WidgetRadius = radius;
                 ApplyWidgetTheme();
-                var setting = radius?.ToString() ?? "default";
-                Require(dialog.CornerRadius == new CornerRadius(radius ?? 12), $"The dialog did not use radius {setting}.");
+                var setting = radius == ThemeWidgetRadii ? "theme" : radius?.ToString() ?? "default";
+                var expected = radius == ThemeWidgetRadii ? 12 : radius ?? DefaultWidgetRadius;
+                Require(dialog.CornerRadius == new CornerRadius(expected), $"The dialog did not use radius {setting}.");
                 var path = Path.Combine(captures, $"modal-corners-{setting}.png");
                 content.Opacity = footer.Opacity = 0;
                 CaptureControl(dialog, path);
@@ -1110,7 +1113,9 @@ internal sealed partial class Launcher
         Launch(pendingGame);
         Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
         var initialSize = ClientSize;
-        foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+            .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
+        foreach (var (width, height) in sizes)
         {
             Width = width;
             Height = height;

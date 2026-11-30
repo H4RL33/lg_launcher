@@ -112,6 +112,16 @@ internal static class WindowsDesktop
             ? new Rect(window.ClientSize).Contains(window.PointToClient(new PixelPoint(cursor.X, cursor.Y)))
             : window.IsPointerOver;
 
+    internal static TimeSpan? InputIdleTime()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (!GetLastInputInfo(ref input)) return null;
+        var elapsed = unchecked((uint)Environment.TickCount - input.TickCount);
+        // Input and desktop clocks can briefly differ, while unsigned arithmetic handles tick rollover.
+        return TimeSpan.FromMilliseconds(elapsed > UInt32.MaxValue - 1000 ? 0 : elapsed);
+    }
+
     internal static bool HasNativeCaption(Window window)
     {
         const int styleIndex = -16;
@@ -173,6 +183,12 @@ internal static class WindowsDesktop
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size, TickCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct CursorPosition
     {
         public int X, Y;
@@ -206,6 +222,9 @@ internal static class WindowsDesktop
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out CursorPosition position);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LastInput input);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern uint ExtractIconEx(string path, int index, out IntPtr largeIcon, IntPtr smallIcons, uint count);
     [DllImport("user32.dll")]
