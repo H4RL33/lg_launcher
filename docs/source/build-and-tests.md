@@ -11,6 +11,8 @@ Run commands from the repository root. The default Windows product is `build/Loo
 | Windows desktop behaviour, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
 | Library editor, Home shelves, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
+| Social Tools accounts | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -SocialOnly` with the in-memory account service fixture. |
+| Hosted Social Tools service | Run the [Deno handler and disposable database checks](social-service.md#supabasetestsaccountsts). |
 | Windows Mods UI only | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -Launcher './build/Loosey Launcher.exe' -ModsOnly` |
 | Windows mod package and transaction fixtures | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMods.ps1 -Launcher './build/Loosey Launcher.exe'` |
 | OptiScaler catalog importer | `python -B -m unittest discover -s tests -p 'test_import_optiscaler_catalog.py'` |
@@ -126,7 +128,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 [Source](../../tests/LGLauncher.CoreTests.csproj)
 
 - **Purpose** — Builds the Windows core fixture runner as a .NET 10 console application. It links the model and services that the Desktop project uses.
-- **Depends on** — The .NET 10 SDK, `CoreTests.cs`, and the linked C# files from `src/`.
+- **Depends on** — The .NET 10 SDK, `CoreTests.cs`, `QbittorrentConnectionTests.cs`, and the linked C# files from `src/`.
 - **Used by** — `build.ps1 -Test` and the pull-request workflow.
 
 ## `tests/CoreTests.cs`
@@ -136,6 +138,36 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 - **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
+
+## `tests/QbittorrentConnectionTests.cs`
+
+Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, and cancellation. Run with the core fixtures.
+
+[qBittorrent fixture source](../../tests/QbittorrentConnectionTests.cs) · [Connection service](core.md#srcqbittorrentconnectioncs)
+
+## `tests/SocialAccountsFixture.cs`
+
+Implements the account wire contract as an in-memory HTTP message handler for the core and desktop fixtures. It generates private numbers, friend codes, and session tokens and tracks verifiers, token digests, admission limits, deadlines, and profile revisions in one process. It serves fixture requests without opening a socket. Its local counters exercise throttling and expiry. Production shared admission, persistent storage, and avatar handling are specified separately in the [account design](../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md).
+
+[Fixture source](../../tests/SocialAccountsFixture.cs)
+
+## `tests/SocialAccountsFixture.Friends.cs`
+
+Extends the in-memory account transport with friend requests, participant avatars, accepted-friend presence and game starts, and recent incoming or accepted request events. The core and Windows fixture suites use separate disposable accounts to exercise the relationship and sharing rules.
+
+[Friends fixture](../../tests/SocialAccountsFixture.Friends.cs)
+
+## `tests/SocialAccountsFixture.Proof.cs`
+
+Adds opt-in proof challenges to the in-memory account transport. The fixture verifies the chained hashes and enforces one submission per challenge. Its held submission lets the Windows fixture capture the verification state before the account request completes.
+
+[Proof fixture](../../tests/SocialAccountsFixture.Proof.cs)
+
+## `tests/SocialAccountsClientTests.cs`
+
+Exercises the account wire contract against the in-memory service. Checks HTTPS validation, both UIN formats, activation, throttling, profile edits, authenticated avatar reads, and sign-out. Proof-of-work checks cover the shared hash vector, both protected operations, cancellation, validation and compatibility. Friends checks cover pending avatar access and revocation, request event recipients and expiry, accepted presence, and compatibility with older snapshots. The core fixture runner invokes these checks.
+
+[Account contract checks](../../tests/SocialAccountsClientTests.cs)
 
 ## `tests/Verify-AvaloniaMigration.ps1`
 

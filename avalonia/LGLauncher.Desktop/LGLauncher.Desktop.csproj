@@ -4,7 +4,7 @@
     <AssemblyName>Loosey Launcher</AssemblyName>
     <RootNamespace>LGLauncher</RootNamespace>
     <Nullable>annotations</Nullable>
-    <Version>0.1.20</Version>
+    <Version>0.2.0</Version>
     <SkiaSharpVersion>4.157.1</SkiaSharpVersion>
     <ApplicationIcon>../../assets/launcher.ico</ApplicationIcon>
     <ApplicationManifest>../../src/app.manifest</ApplicationManifest>
@@ -39,6 +39,8 @@
     <EmbeddedResource Include="Web.LICENSE.txt" />
     <EmbeddedResource Include="Assets/SearchProviders/*.png" LogicalName="LGLauncher.SearchProviders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="uBOLite.edge.zip" LogicalName="LGLauncher.uBOLite.edge.zip" />
-    <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs" LinkBase="Core" />
+    <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs;../../src/SocialAccountsClient.cs;../../src/SocialAccountsClient.Friends.cs;../../src/SocialAccountsClient.Proof.cs" LinkBase="Core" />
+    <Compile Include="../../src/QbittorrentConnection.cs" LinkBase="Core" />
+    <Compile Include="../../tests/SocialAccountsFixture.cs;../../tests/SocialAccountsFixture.Friends.cs;../../tests/SocialAccountsFixture.Proof.cs" LinkBase="Verification" />
   </ItemGroup>
 </Project>

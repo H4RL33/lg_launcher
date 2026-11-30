@@ -10,11 +10,12 @@ internal sealed class WindowsNotifications : IDisposable
     private const uint AddIcon = 0, ModifyIcon = 1, DeleteIcon = 2;
     private const uint MessageFlag = 1, IconFlag = 2, TipFlag = 4, InfoFlag = 16;
     private const long BalloonHide = 0x0403, BalloonTimeout = 0x0404, BalloonClick = 0x0405;
-    private readonly Queue<(string Title, string Detail, Action Activate)> _pending = new();
+    private readonly Queue<(string Title, string Detail, Action Activate, Func<bool>? CanShow)> _pending = new();
     private readonly DispatcherTimer _expiry = new() { Interval = TimeSpan.FromSeconds(35) };
     private readonly Window _window;
     private NotifyIcon _current;
     private Action? _activate;
+    private Func<bool>? _currentCanShow;
     private uint _nextId;
     private bool _disposed;
 
@@ -26,12 +27,17 @@ internal sealed class WindowsNotifications : IDisposable
         _expiry.Tick += (_, _) => CloseCurrent(activate: false);
     }
 
-    internal void Notify(string title, string detail, Action activate)
+    internal void Notify(string title, string detail, Action activate, Func<bool>? canShow = null)
     {
         if (_disposed) return;
         if (_pending.Count == 8) _pending.Dequeue();
-        _pending.Enqueue((title, detail, activate));
+        _pending.Enqueue((title, detail, activate, canShow));
         if (_activate == null) ShowNext();
+    }
+
+    internal void RefreshVisibility()
+    {
+        if (_currentCanShow?.Invoke() == false) CloseCurrent(activate: false);
     }
 
     internal async Task VerifyShellDelivery(Action activate)
@@ -52,6 +58,7 @@ internal sealed class WindowsNotifications : IDisposable
         if (_disposed || _window.TryGetPlatformHandle()?.Handle is not { } handle) return;
         while (_pending.TryDequeue(out var notice))
         {
+            if (notice.CanShow?.Invoke() == false) continue;
             var icon = SendMessage(handle, 0x007F, (nint)2, 0); // WM_GETICON, ICON_SMALL2
             if (icon == 0) icon = LoadIcon(0, (nint)32512);
             var item = new NotifyIcon
@@ -73,6 +80,7 @@ internal sealed class WindowsNotifications : IDisposable
             item.InfoFlags = 0x1 | 0x10 | 0x80; // Information, respect quiet time, suppress sound.
             _current = item;
             _activate = notice.Activate;
+            _currentCanShow = notice.CanShow;
             if (ShellNotifyIcon(ModifyIcon, ref item))
             {
                 _expiry.Start();
@@ -80,6 +88,7 @@ internal sealed class WindowsNotifications : IDisposable
             }
             ShellNotifyIcon(DeleteIcon, ref _current);
             _activate = null;
+            _currentCanShow = null;
         }
     }
 
@@ -107,9 +116,11 @@ internal sealed class WindowsNotifications : IDisposable
     {
         _expiry.Stop();
         var action = _activate;
+        var allowed = _currentCanShow?.Invoke() != false;
         _activate = null;
+        _currentCanShow = null;
         if (action != null) ShellNotifyIcon(DeleteIcon, ref _current);
-        if (activate) action?.Invoke();
+        if (activate && allowed) action?.Invoke();
         ShowNext();
     }
 

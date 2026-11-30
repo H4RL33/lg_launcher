@@ -125,6 +125,7 @@ internal sealed partial class Launcher
         CloseSearch();
         ContentScroll.Offset = default;
         Render();
+        if (_page == Page.RssArticle && _rssOpenArticle is { } article) MarkRssArticleRead(article);
         _ = RefreshSelectedModStatus();
         if (entry.Scroll != default && ContentScroll.IsVisible)
         {

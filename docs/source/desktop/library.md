@@ -6,14 +6,16 @@
 
 Keeps up to 64 in-process view entries for games, collections, and RSS articles. It drops the oldest entry when adding a view at the limit. It records the outer page scroll position and pagination offset, discards forward history on a new route, skips removed entries, and restores focus-related UI state by closing search and cancelling artwork edits or animation as appropriate. Opening game details from an article detaches the reader so its image requests and decoded bitmaps are released. The history entry keeps the article data for a return visit. Navigation refreshes the selected game's [mod status](mods.md). When Browser or Files is active, the same mouse handler directs Back and Forward to the current tab’s or folder view’s history. The folder view also records jumps from Downloads, so Back returns to the transfer list and Forward reopens the destination. [Web navigation](web.md)
 
-- **Depends on** the main window's page and profile state, `Game`, `GameCollection`, RSS article and subscription types, Avalonia mouse buttons, the shared renderer, and search and artwork helpers.
+Opening an RSS article through navigation or history updates its unread notification after the reader renders.
+
+- **Depends on** the main window's page and profile state, `Game`, `GameCollection`, RSS article and subscription types, Avalonia mouse buttons, the shared renderer, and search, artwork, and RSS notification helpers.
 - **Used by** the main window and page actions, search results, settings navigation, RSS reader, and collections. Desktop history checks exercise mouse Back and Forward and restoration of the saved position.
 
 [Navigation history source](../../../avalonia/LGLauncher.Desktop/Launcher.Navigation.cs) · [RSS](rss.md) · [Verification](verification.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Home.cs`
 
-Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. New rows use the configured column limit and minimum width to size portraits before measurement.
+Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
 
 Recently played lists every game whose launch timestamp falls within the saved month window, newest first. Its 16:9 cards use up to 268 DIP of the available width and show the artwork at full brightness. The left-aligned logo honours Use Game Logos and the position saved in Manage metadata. The fallback title stays centred vertically. The shelf requests and retains bounded artwork near the horizontal viewport, cancels requests when a card leaves that range, and releases artwork when the shelf closes. All three shelves hide horizontal scrollbars and support scrolling with accessible arrows or a horizontal input gesture when a row overflows. RSS supplies header settings and refresh actions.
 
@@ -35,7 +37,7 @@ Home and the collection browser draw up to four mosaic tiles from the collection
 
 The collapsible Library and Collections lists have separate sort controls and Add new actions. Home’s Library, Collections, and collection members use the shared choice picker. Games support title in either direction, playtime, last launched, newest added, and newest released. Collections support name in either direction, cumulative playtime, newest created, and quantity of games. Unknown dates sort after known dates. The Home library and collection browser share their sort choices with the corresponding sidebar list. Discoveries remains available through the status bar.
 
-Both sidebar headings use the same semibold title style and a smaller, light-weight sort label on the same vertical centre. Opening or closing a heading animates the clipped list and its Add new button with the Mods warning panel’s easing. Reduced Motion changes the height immediately.
+Both sidebar headings use the same semibold title style and a smaller, light-weight sort label on the same vertical centre. An open section takes the height of its complete list and Add new button. Opening or closing animates that height with the Mods warning panel’s easing. Reduced Motion applies it immediately. The shared scroll area follows the resulting height, including when both sections are collapsed.
 
 With motion enabled, games on a collection member page that were also visible on the previous page move from their former positions. Changing the sort order still returns to page one. Reduce Motion applies the new order immediately.
 

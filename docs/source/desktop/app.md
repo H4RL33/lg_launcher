@@ -68,7 +68,9 @@ Owns the application lifetime so the splash can hand off to the launcher after s
 
 ## `avalonia/LGLauncher.Desktop/Launcher.axaml`
 
-Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. The sidebar uses the original 32-dip game-row height for game and collection rows and buttons. Both sidebar lists can scroll when space runs out. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
+The Windows titlebar places the Social account button immediately before the caption buttons. It opens the sign-in form or the signed-in account menu. **Settings → Social** controls whether the button appears. Its interactive area uses the titlebar's user role. [Social Tools](social.md)
+
+Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, fully expanded sections, and Settings together. The list template uses the shared viewport to virtualize rows. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
 
 On game details, a matched Steam App ID appears beside Playtime and Last Launched in the wrapping stats row. `RenderDetails` hides the whole item for unmatched games. Last Launched uses the Library date-format preference. The tooltip and other date displays keep the standard local date format.
 
@@ -91,7 +93,7 @@ When the window opens minimised after an update, it acknowledges the restart bef
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
-`Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable.
+`Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable. Successful launches and exits update social presence. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 
@@ -129,7 +131,7 @@ Loads the splash artwork and updates the operation label and progress bar. It ap
 
 ## `avalonia/LGLauncher.Desktop/WindowsDesktop.cs`
 
-Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup.
+Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup. It reports the desktop session's input idle duration to Social Tools for the Away status. [GetLastInputInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)
 
 - **Depends on** Avalonia's window, compositor, and imaging APIs, `LG.CustomWindowDecorations` from `App.axaml`, the current-user registry, and the Win32/DWM/GDI/Shell interop APIs.
 - **Used by** the main and splash windows for chrome, `Launcher.Behaviour.cs` for the startup registration, `Launcher.Settings.cs` for motion preferences, `Launcher.Artwork.cs` for pointer tracking and icon fallback, and the smoke tests for native captions.
