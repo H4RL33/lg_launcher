@@ -30,11 +30,11 @@
         <GradientStop Color="#151929" Offset=".55"/>
         <GradientStop Color="#0E111C" Offset="1"/>
     </RadialGradientBrush>
-    <LinearGradientBrush x:Key="LG.DetailShade" StartPoint="0%,100%" EndPoint="23%,0%">
-        <GradientStop Color="#FF0E111C" Offset="0"/>
-        <GradientStop Color="#C00E111C" Offset=".32"/>
-        <GradientStop Color="#4D0E111C" Offset=".70"/>
-        <GradientStop Color="#030E111C" Offset="1"/>
+    <LinearGradientBrush x:Key="LG.DetailShade" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#030E111C" Offset="0"/>
+        <GradientStop Color="#4D0E111C" Offset=".30"/>
+        <GradientStop Color="#C00E111C" Offset=".68"/>
+        <GradientStop Color="#FF0E111C" Offset="1"/>
     </LinearGradientBrush>
     <BoxShadows x:Key="LG.SmallShadow">0 2 8 #55000000</BoxShadows>
     <BoxShadows x:Key="LG.PopupShadow">0 7 20 #55000000</BoxShadows>

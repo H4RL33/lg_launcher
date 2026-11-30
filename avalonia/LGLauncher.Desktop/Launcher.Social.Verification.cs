@@ -106,8 +106,8 @@ internal sealed partial class Launcher
         await WaitFor(() => FieldNamed("Username") != null && _socialProfile?.FriendCode is { Length: > 0 },
             "Social Tools did not display the activated profile.");
         var code = _socialProfile!.FriendCode;
-        Require(code != "0027-4183-0049-5310" && EnrollmentNumber() == null,
-            "The profile revealed the private number or used it as the friend code.");
+        Require(code is { Length: 9 } && code.All(char.IsAsciiDigit) && EnrollmentNumber() == null,
+            "The profile must use a nine-digit friend code and keep the private number hidden.");
         FieldNamed("Username")!.Text = "Fixture Player";
         FieldNamed("Bio")!.Text = "A local Social Tools fixture.";
         Press(AvatarAction("Choose avatar…"));
@@ -277,6 +277,8 @@ internal sealed partial class Launcher
         dialog.Close();
         await proofDialog;
         _socialAccounts = previousClient;
+        await VerifySocialGameDetails(captures, sizes);
+        await VerifyCommunityHub(captures, sizes);
         Capture(preview);
 
         Button? SocialSettingsRow() => PageBody.Children.OfType<Button>()

@@ -218,7 +218,8 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
 
         for (var attempt = 0; attempt < AllocationAttempts; attempt++)
         {
-            var friendCode = "F-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+            var friendCode = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
             var identity = Guid.NewGuid();
             if (_friendCodes.Contains(friendCode) || _accounts.ContainsKey(identity))
                 continue;
@@ -337,7 +338,14 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
         }
 
         var response = Json(HttpStatusCode.OK,
-            new { username = account.Username, bio = account.Bio, hasAvatar = account.Avatar != null, friendCode = account.FriendCode });
+            new
+            {
+                username = account.Username,
+                bio = account.Bio,
+                hasAvatar = account.Avatar != null,
+                friendCode = account.FriendCode,
+                notificationIdentity = account.NotificationIdentity
+            });
         response.Headers.ETag = account.Revision;
         return response;
     }
@@ -494,6 +502,7 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
     private sealed class Account(string friendCode)
     {
         internal string FriendCode { get; } = friendCode;
+        internal string NotificationIdentity { get; } = "L-" + Guid.NewGuid().ToString("N");
         internal string Username { get; set; } = "";
         internal string Bio { get; set; } = "";
         internal byte[]? Avatar { get; set; }

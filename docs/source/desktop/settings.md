@@ -12,6 +12,8 @@ Per-user Setup and portable installations support the **Automatic updates** opt-
 
 Performance contains the Windows hardware rendering and process priority preferences. A saved hardware rendering change opens a restart prompt with Later and Restart now. Restart now requires games and busy operations to finish before handing off to a replacement process. **Set process priority** is off by default and takes effect on subsequent launches. It asks Windows for High CPU priority on the tracked game process.
 
+**Loosey Overlay** contains the **Capture screenshots** switch on Windows 10 version 1903 and later. The switch is off by default and applies immediately after the profile saves. [Loosey Overlay](capture.md)
+
 Miscellaneous contains Reset first-usage prompts, which clears the usage acknowledgement and automatic-update opt-in in the same save. The running launcher updates the Automatic updates switch and cancels any automatic update download before handoff. The reset row uses the shared disabled preference style while both prompts are pending.
 
 Miscellaneous also contains **Always open Magnet links**, off by default. The Magnet confirmation’s **Always open** checkbox enables the same preference after adding the transfer. Turning the setting off restores the confirmation for Magnet links opened in the browser. [Web workspace](web.md)
@@ -98,6 +100,8 @@ Loads installed release notes when their About section attaches. It reuses succe
 Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 
 When a game save fails, Add game and Edit game keep the draft open and show a retry message in the form. The previous library and ignored paths are restored, and the discovery list and Steam retry state change only after a successful save.
+
+While signed in with activity sharing enabled, Add game saves a pending Social milestone alongside the new game. Failed saves restore the outbox with the previous library. [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 Edit game shows total playtime as whole hours and minutes. An unchanged duration preserves the exact saved seconds, including any partial minute. An edited duration replaces the total in the same save as the other fields. Failed saves restore the previous total and keep the entered values available for retry. The edit leaves the last launch timestamp and session tracking state intact. Later tracked sessions add to the edited total.
 

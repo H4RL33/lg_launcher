@@ -28,9 +28,11 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
+The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. [Loosey Overlay](desktop/capture.md)
+
 An omitted `Colourway`, `WidgetRadius`, or `WidgetShadowStrength` uses Tokyo Night, 4 px, or 100% respectively. A radius of `-1` selects the original per-component theme radii. The optional `DisableContextMenuTranslucency` flag records the user's menu preference independently from `DisableTranslucency`. With both fields absent, glass is enabled globally and for menus. [Appearance settings](desktop/settings.md#avalonialglauncherdesktoplaunchersettingscs)
 
-The optional `DisableSocialTools` preference records when the player turns off Social in Settings. `DisableSocialActivitySharing` records when they turn off presence sharing from Friends. Fresh and existing profiles start with Social enabled and share activity with accepted friends after sign-in. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
+The optional `DisableSocialTools` preference records when the player turns off Social in Settings. `DisableSocialActivitySharing` records when they turn off presence and per-game activity sharing from Friends. Fresh and existing profiles start with Social enabled and share activity with accepted friends after sign-in. The optional `SocialGameOutbox` stores unsent game milestones scoped to the signed-in account. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs) · [Game activity publisher](desktop/social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 ## `src/ProfileStorage.cs`
 
@@ -65,7 +67,7 @@ Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client an
 
 ## `src/SocialAccountsClient.cs`
 
-Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It obtains proof of work before requesting a new UIN or signing in. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
+Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It obtains proof of work before requesting a new UIN or signing in. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. It requests the nine-digit shareable friend-code format and can still read legacy profiles. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
 
 [Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
 
@@ -77,9 +79,19 @@ Requests an action-bound challenge from `POST /v1/challenges`, validates the wir
 
 ## `src/SocialAccountsClient.Friends.cs`
 
-Sends, accepts, and removes friend requests and relations with the account's current bearer session. The synchronized snapshot carries accepted friends, pending requests, accepted-friend presence and game starts, and recent incoming or accepted request events. Its body limit accommodates a full Unicode roster and event list. Pending participants and accepted friends can read each other's avatars with the same fixed-size RGBA validation as the owner's avatar. Older snapshots default to an empty request event list and omit pending avatar metadata.
+Sends, accepts, and removes friend requests and relations with the account's current bearer session. The request field accepts nine ASCII digits and previously shared codes. The synchronized snapshot carries accepted friends, pending requests, accepted-friend presence and game starts, and recent incoming or accepted request events. Its body limit accommodates a full Unicode roster and event list. Pending participants and accepted friends can read each other's avatars with the same fixed-size RGBA validation as the owner's avatar. Older snapshots default to an empty request event list and omit pending avatar metadata.
 
 [Friends client](../../src/SocialAccountsClient.Friends.cs)
+
+## `src/SocialAccountsClient.Community.cs`
+
+Lists, publishes and manages screenshot posts for a Steam App ID using the existing bearer session. Bounds JSON and image responses, validates identifiers and response media types, and preserves private image access through the account endpoint. Reads friend screenshot notifications separately from presence. [Community client](../../src/SocialAccountsClient.Community.cs) · [Hosted routes](social-service.md#supabasefunctionssocialscreenshotsts)
+
+## `src/SocialAccountsClient.GameActivity.cs`
+
+Reads the selected Steam App ID's private roster and activity feed, verifies the response and avatar revisions, and submits bounded batches with the current account session. The client sends the Steam App ID and milestone kind. It keeps local game titles, paths, and existing play history out of the per-game activity request.
+
+[Game activity client](../../src/SocialAccountsClient.GameActivity.cs) · [Edge route](social-service.md#supabasefunctionssocialgame_activityts)
 
 ## `src/GameSessions.cs`
 
@@ -92,6 +104,8 @@ Sends, accepts, and removes friend requests and relations with the account's cur
 On Windows, Desktop can opt in to setting `ProcessPriorityClass.High` on the process started and tracked by `GameSessions.Launch`. The library stores the opt-in as `LauncherPreferences.SetProcessPriority`, with existing and fresh profiles defaulting to off. The priority change is best effort so short-lived processes and Windows access restrictions do not interrupt session tracking. High is the highest non-realtime Windows process priority class. [Windows scheduling priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)
 
 Sessions started with tracking off still report process exit. Disabling tracking discards active and pending durations. The next launch uses the saved preference. Clearing playtime resets pending durations and restarts any active timers.
+
+`RunningGameId` resolves a process ID to a live tracked game independently of playtime recording. Loosey Overlay uses it to validate the foreground window before capture. [Loosey Overlay](desktop/capture.md)
 
 ## `src/ArtworkFraming.cs`
 

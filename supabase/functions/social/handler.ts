@@ -1,7 +1,9 @@
 import { defaultProofThreshold, issueChallenge, type ProofAction, verifyProof } from "./proof.ts";
+import { gameActivityFields } from "./game_activity.ts";
+import { createScreenshotHandler } from "./screenshots.ts";
 
 type FriendAction = "request" | "accept" | "remove" | "sync" | "avatar";
-type Action = ProofAction | "challenge" | "verify_proof" | "activate" | "get" | "patch" | "revoke" | FriendAction;
+type Action = ProofAction | "challenge" | "verify_proof" | "activate" | "get" | "patch" | "revoke" | "game_activity" | FriendAction;
 
 interface HandlerOptions {
     projectUrl?: string;
@@ -48,19 +50,26 @@ interface ParsedBody {
     tooLarge?: boolean;
 }
 
+interface RpcFriend {
+    friendCode: string;
+    numericFriendCode?: string;
+}
+
 interface RpcResult {
     status: number;
     error?: string;
     expiresAt?: string;
     retryAfter?: number;
     revision?: string;
-    profile?: { username: string; bio: string; friendCode: string; hasAvatar: boolean };
+    profile?: RpcFriend & { username: string; bio: string; hasAvatar: boolean };
     avatar?: string;
-    friends?: unknown[];
-    incoming?: unknown[];
-    outgoing?: unknown[];
+    friends?: RpcFriend[];
+    incoming?: RpcFriend[];
+    outgoing?: RpcFriend[];
     events?: unknown[];
     requestEvents?: unknown[];
+    players?: unknown[];
+    activities?: unknown[];
 }
 
 const routes = new Map<string, Action>([
@@ -76,6 +85,7 @@ const routes = new Map<string, Action>([
     ["POST /v1/friends/accept", "accept"],
     ["POST /v1/friends/remove", "remove"],
     ["POST /v1/friends/sync", "sync"],
+    ["POST /v1/games/activity", "game_activity"],
 ]);
 
 const tokenPattern = /^[a-f0-9]{64}$/i;
@@ -83,6 +93,7 @@ const revisionPattern = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const matchRevision = new RegExp(`^"(${revisionPattern})"$`);
 const bareRevision = new RegExp(`^${revisionPattern}$`);
 const friendAvatarPath = new RegExp(`^/v1/friends/(${revisionPattern})/avatar$`, "i");
+const numericFriendCodePattern = /^[0-9]{9}$/;
 const controlPattern = /\p{Cc}/u;
 const encoder = new TextEncoder();
 const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
@@ -294,6 +305,7 @@ function friendFields(
     if (action === "request") {
         if (!hasAllowedFields(body, "friendCode")) return invalidFriend;
         const code = (body.fields?.friendCode as string | undefined)?.trim();
+        if (code && numericFriendCodePattern.test(code)) return { friendCode: code };
         return code && /^L-[a-f0-9]{32}$/i.test(code)
             ? { friendCode: `L-${code.slice(2).toLowerCase()}` }
             : invalidFriend;
@@ -370,7 +382,18 @@ function patchFields(request: Request, body: ParsedBody): Partial<Command> {
     return { revision, username: normalizedName, bio: normalizedBio, avatar };
 }
 
-function profileReply(result: RpcResult): Response {
+function wantsNumericFriendCodes(request: Request): boolean {
+    return request.headers.get("x-loosey-friend-code") === "9-digit";
+}
+
+function rosterCodes(roster: RpcFriend[], preferNumeric: boolean): RpcFriend[] {
+    return roster.map(({ numericFriendCode, ...peer }) => ({
+        ...peer,
+        friendCode: preferNumeric && numericFriendCode ? numericFriendCode : peer.friendCode,
+    }));
+}
+
+function profileReply(result: RpcResult, preferNumeric: boolean): Response {
     if (result.status !== 200) {
         return rpcRejection(result, result.status === 401 ? "invalid_session" : "invalid_profile");
     }
@@ -380,8 +403,11 @@ function profileReply(result: RpcResult): Response {
         typeof profile.hasAvatar !== "boolean" || typeof profile.friendCode !== "string" ||
         typeof revision !== "string" || !bareRevision.test(revision)
     ) return error(503, "unavailable");
-    const { username, bio, hasAvatar, friendCode } = profile;
-    return reply(200, { username, bio, hasAvatar, friendCode }, { ETag: `"${revision}"` });
+    const { username, bio, hasAvatar, friendCode, numericFriendCode } = profile;
+    const codeFields = preferNumeric && numericFriendCode
+        ? { friendCode: numericFriendCode, notificationIdentity: friendCode }
+        : { friendCode };
+    return reply(200, { username, bio, hasAvatar, ...codeFields }, { ETag: `"${revision}"` });
 }
 
 function avatarReply(result: RpcResult): Response {
@@ -416,8 +442,10 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
 
     const rpcUrl = new URL("/rest/v1/rpc/loosey_social_v1", projectUrl).href;
     const friendsRpcUrl = new URL("/rest/v1/rpc/loosey_friends_v1", projectUrl).href;
+    const gameActivityRpcUrl = new URL("/rest/v1/rpc/loosey_game_activity_v1", projectUrl).href;
     const rpcHeaders = new Headers({ "Content-Type": "application/json", apikey: serviceKey });
     if (!modernKey) rpcHeaders.set("Authorization", `Bearer ${serviceKey}`);
+    const screenshots = createScreenshotHandler({ projectUrl, headers: rpcHeaders, fetch: send });
     const keys = (async () => {
         const root = await importHmac(fromHex(verifierKey));
         const [candidate, network, proof] = await Promise.all([
@@ -552,17 +580,23 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return reply(result.status, { accessToken, expiresAt: result.expiresAt });
     }
 
+    async function privateSession(request: Request) {
+        const token = /^Bearer +([0-9a-f]{64})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+        if (token === undefined) return error(401, "invalid_session");
+        const scope = await admission(request);
+        if (!scope) return error(503, "unavailable");
+        return { ...scope, sessionDigest: await tokenDigest(token) };
+    }
+
     async function privateAccount(
         action: Action,
         request: Request,
         signal: AbortSignal,
         includeAvatar: boolean,
     ): Promise<Response> {
-        const token = /^Bearer +([0-9a-f]{64})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
-        if (token === undefined) return error(401, "invalid_session");
-        const scope = await admission(request);
-        if (!scope) return error(503, "unavailable");
-        const command: Command = { action, ...scope, sessionDigest: await tokenDigest(token) };
+        const session = await privateSession(request);
+        if (session instanceof Response) return session;
+        const command: Command = { action, ...session };
         if (includeAvatar) command.includeAvatar = true;
         if (action === "patch") {
             const body = await readJson(request, profileBodyLimit, signal);
@@ -573,7 +607,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (action === "revoke") {
             return result.status === 204 ? reply(204) : rpcRejection(result, "invalid_session");
         }
-        return includeAvatar ? avatarReply(result) : profileReply(result);
+        return includeAvatar ? avatarReply(result) : profileReply(result, wantsNumericFriendCodes(request));
     }
 
     async function privateFriends(
@@ -582,17 +616,9 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         signal: AbortSignal,
         relationshipId?: string,
     ): Promise<Response> {
-        const token = /^Bearer +([0-9a-f]{64})$/i.exec(
-            request.headers.get("authorization") ?? "",
-        )?.[1];
-        if (token === undefined) return error(401, "invalid_session");
-        const scope = await admission(request);
-        if (!scope) return error(503, "unavailable");
-        const command: Command = {
-            action,
-            ...scope,
-            sessionDigest: await tokenDigest(token),
-        };
+        const session = await privateSession(request);
+        if (session instanceof Response) return session;
+        const command: Command = { action, ...session };
         if (action === "avatar") command.id = relationshipId;
         else {Object.assign(
                 command,
@@ -604,8 +630,16 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (result.status === 204 && action !== "sync") return reply(204);
         if (result.status === 200 && action === "sync") {
             const { friends, incoming, outgoing, events, requestEvents = [] } = result;
-            if ([friends, incoming, outgoing, events, requestEvents].every(Array.isArray)) {
-                return reply(200, { friends, incoming, outgoing, events, requestEvents });
+            if (Array.isArray(friends) && Array.isArray(incoming) && Array.isArray(outgoing) &&
+                Array.isArray(events) && Array.isArray(requestEvents)) {
+                const preferNumeric = wantsNumericFriendCodes(request);
+                return reply(200, {
+                    friends: rosterCodes(friends, preferNumeric),
+                    incoming: rosterCodes(incoming, preferNumeric),
+                    outgoing: rosterCodes(outgoing, preferNumeric),
+                    events,
+                    requestEvents,
+                });
             }
         }
         if (result.status === 404) return error(404, "friend_unavailable");
@@ -616,20 +650,42 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         );
     }
 
+    async function privateGameActivity(request: Request, signal: AbortSignal): Promise<Response> {
+        const session = await privateSession(request);
+        if (session instanceof Response) return session;
+        const command: Command = {
+            action: "game_activity",
+            ...session,
+            ...gameActivityFields(await readJson(request, 4096, signal)),
+        };
+        const result = await rpc(command, signal, gameActivityRpcUrl);
+        if (result.status === 204) return reply(204);
+        if (result.status === 200 && Array.isArray(result.players) && Array.isArray(result.activities)) {
+            return reply(200, { players: result.players, activities: result.activities });
+        }
+        return rpcRejection(result, result.status === 401 ? "invalid_session" : "invalid_game_activity");
+    }
+
     let inFlight = 0;
     return async (request) => {
         const url = new URL(request.url);
         const path = url.pathname.replace(/^\/(?:functions\/v1\/)?social(?=\/)/, "");
         const relationshipId = request.method === "GET" ? friendAvatarPath.exec(path)?.[1]?.toLowerCase() : undefined;
         const action = routes.get(`${request.method} ${path}`) ?? (relationshipId ? "avatar" : undefined);
-        if (!action || path === url.pathname || url.search || url.hash) return error(404, "unknown_route");
+        const community = path.startsWith("/v1/community/");
+        if (path === url.pathname || url.hash || (!community && (!action || url.search))) return error(404, "unknown_route");
         if (action === "challenge" && !proofEnabled) return error(404, "unknown_route");
         if (inFlight >= maxInFlight) return reply(429, { code: "rate_limited" }, { "Retry-After": "1" });
 
         inFlight++;
         try {
+            if (community) {
+                return await screenshots(request, path, () => privateSession(request)) ?? error(404, "unknown_route");
+            }
             const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]);
             if (action === "challenge") return await requestChallenge(request, signal);
+            if (action === "game_activity") return await privateGameActivity(request, signal);
+            if (!action) return error(404, "unknown_route");
             if (isFriendAction(action)) return await privateFriends(action, request, signal, relationshipId);
             return await (action === "reserve" || action === "activate" || action === "signin"
                 ? credentials(action, request, signal)

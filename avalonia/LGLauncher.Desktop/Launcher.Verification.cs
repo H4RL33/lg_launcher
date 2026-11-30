@@ -483,8 +483,9 @@ internal sealed partial class Launcher
             "App Behaviour did not enable contribution reminders by default.");
         Require(switches.Any(toggle => AutomationProperties.GetName(toggle) == "Always open Magnet links" && toggle.IsChecked == false),
             "App Behaviour did not default to confirming Magnet links.");
-        var count = OperatingSystem.IsWindows() ? 9 : 7;
-        var uncheckedCount = OperatingSystem.IsWindows() ? 4 : 3;
+        var overlayOptionCount = WindowsGameCapture.IsAvailable ? 1 : 0;
+        var count = (OperatingSystem.IsWindows() ? 9 : 7) + overlayOptionCount;
+        var uncheckedCount = (OperatingSystem.IsWindows() ? 4 : 3) + overlayOptionCount;
         Require(switches.Length == count && switches.Count(toggle => toggle.IsChecked != true) == uncheckedCount && !_library.Preferences.AutomaticUpdates,
             "App Behaviour did not display its persisted options or enable updates by opt-in.");
         Require(PageBody.GetVisualDescendants().OfType<Button>().All(button => button.Content as string != "Check for new updates"),
@@ -1568,6 +1569,13 @@ internal sealed partial class Launcher
             .Single(control => AutomationProperties.GetName(control) == "Hardware rendering");
         var priority = section.GetVisualDescendants().OfType<ToggleSwitch>()
             .Single(control => AutomationProperties.GetName(control) == "Set process priority");
+        var overlay = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+            .SingleOrDefault(control => Equals(control.Header, "Loosey Overlay"));
+        var screenshots = overlay?.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(control => AutomationProperties.GetName(control) == "Capture screenshots");
+        Require(WindowsGameCapture.IsAvailable == (screenshots != null),
+            "Loosey Overlay availability did not match Windows Graphics Capture support.");
+        Require(screenshots == null || screenshots.IsChecked == false, "Loosey Overlay did not start off.");
         Require(priority.IsChecked == false, "Set process priority did not default to off under Performance.");
         Require(toggle.IsChecked == true && section.GetVisualDescendants().Contains(toggle),
             "Hardware rendering did not default to on under Performance.");
@@ -1596,6 +1604,32 @@ internal sealed partial class Launcher
                     CaptureControl(section, Path.Combine(reports, "app-behaviour-performance-enabled.png"));
                     priority.IsChecked = false;
                     Require(!_store.Load().Preferences.SetProcessPriority, "Set process priority could not be turned off.");
+                }
+                if (overlay != null && screenshots != null)
+                {
+                    overlay.BringIntoView();
+                    await Task.Delay(85);
+                    Capture(Path.Combine(reports, $"app-behaviour-loosey-overlay-{size.Width}.png"));
+                    if (size.Width == 1230)
+                    {
+                        screenshots.IsChecked = true;
+                        Require(_store.Load().Preferences.EnableLooseyOverlay && _captureShortcut == null,
+                            "The screenshot opt-in did not save, or installed a hook without a game.");
+                        CaptureControl(overlay, Path.Combine(reports, "app-behaviour-loosey-overlay-enabled.png"));
+                        var center = this.PointToScreen(new Point(Bounds.Width / 2, Bounds.Height / 2));
+                        ShowCaptureNotice(new CaptureWindow(0, Environment.ProcessId, center), "Active · F12 to capture");
+                        try
+                        {
+                            await Task.Delay(85);
+                            Require(_captureNotice is { IsVisible: true, IsActive: false, ShowInTaskbar: false },
+                                "The overlay notice did not appear without taking focus.");
+                            CaptureControl(_captureNotice!, Path.Combine(reports, "loosey-overlay-notice.png"));
+                        }
+                        finally { CloseCaptureNotice(); }
+                        screenshots.IsChecked = false;
+                        Require(!_store.Load().Preferences.EnableLooseyOverlay, "Turning off screenshots did not save.");
+                    }
+                    if (size.Width == 730) section.BringIntoView();
                 }
                 toggle.IsChecked = false;
                 Require(_store.Load().Preferences.DisableHardwareRendering, "Turning off hardware rendering was not saved.");

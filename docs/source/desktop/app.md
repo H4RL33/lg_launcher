@@ -8,6 +8,8 @@ Defines the desktop executable, assembly version, linked core sources, and embed
 
 The project embeds its MIT license as `LGLauncher.LICENSE.txt`, so the portable executable and the executable installed by Windows Setup carry the notice. [Project license](../../../LICENSE)
 
+The project enables unsafe blocks for the Windows Graphics Capture and Windows Imaging Component ABI calls. It links the Community Hub HTTPS client and pins Magick.NET for AVIF publication and previews. [Loosey Overlay](capture.md) · [Community Hub](community.md)
+
 - **Depends on** `avalonia/Directory.Build.props` for target framework and Avalonia version, the shared component project, Avalonia Desktop and Fluent packages, `Library.cs`, `GameSessions.cs`, `SteamCatalog.cs`, `ArtworkFraming.cs`, the app manifest, and the icon and splash artwork.
 - **Used by** the root build script, desktop executable and smoke checks, Windows installer packaging, and update code that reads the bundle marker and assembly version.
 
@@ -74,6 +76,8 @@ Declares the main-window visual tree shared by the feature partials. It owns the
 
 On game details, a matched Steam App ID appears beside Playtime and Last Launched in the wrapping stats row. `RenderDetails` hides the whole item for unmatched games. Last Launched uses the Library date-format preference. The tooltip and other date displays keep the standard local date format.
 
+Game Details uses its own vertical viewport. The hero artwork fades into the canvas above the signed-in friend panels. The existing game actions and Windows **My captures** stay available for unmatched titles. [Game Details social activity](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
+
 The collection list wires realized rows to the shared context menu so users can open the icon picker directly from the sidebar.
 
 - **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, and the generated `Launcher` partial.
@@ -93,7 +97,7 @@ When the window opens minimised after an update, it acknowledges the restart bef
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
-`Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable. Successful launches and exits update social presence. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
+`Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable. Successful launches and exits update Social presence. Successful launches stage a game milestone when the account is sharing activity. An exact asynchronous Steam match wakes publication for a game that was previously unmatched. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs) · [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 

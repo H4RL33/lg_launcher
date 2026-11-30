@@ -22,6 +22,21 @@ namespace LGLauncher
         public int Count { get { lock (gate) return active.Count; } }
         public bool IsRunning(string id) { lock (gate) return active.ContainsKey(id); }
 
+        public string RunningGameId(int processId)
+        {
+            lock (gate)
+            {
+                foreach (var pair in active)
+                {
+                    var process = pair.Value.Process;
+                    if (process.Id != processId) continue;
+                    try { return process.HasExited ? null : pair.Key; }
+                    catch (Win32Exception) { return null; }
+                }
+                return null;
+            }
+        }
+
         public void Launch(string id, string path, string arguments, bool setProcessPriority = false, bool trackPlaytime = true)
         {
             if (!File.Exists(path)) throw new FileNotFoundException("The executable could not be found. Edit the game to update its location.", path);

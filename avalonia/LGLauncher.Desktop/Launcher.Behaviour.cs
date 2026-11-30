@@ -100,6 +100,12 @@ internal sealed partial class Launcher
                 prefs.SetProcessPriority, value => prefs.SetProcessPriority = value);
             sections.Children.Add(Section("Performance", new StackPanel { Spacing = 10, Children = { rendering, priority } }));
         }
+        if (WindowsGameCapture.IsAvailable)
+        {
+            sections.Children.Add(Section("Loosey Overlay", PreferenceToggle("Capture screenshots",
+                "Press F12 while a game launched through Loosey Launcher is in the foreground. Originals are saved in Pictures/Loosey Captures.",
+                prefs.EnableLooseyOverlay, value => prefs.EnableLooseyOverlay = value, UpdateCaptureTracking)));
+        }
 
         var reset = ActionButton("Reset", () =>
         {

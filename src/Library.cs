@@ -229,6 +229,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool CloseWhenGameLaunched { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableHardwareRendering { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool SetProcessPriority { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool EnableLooseyOverlay { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AutomaticUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool UsePreviewUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableContributionReminders { get; set; }
@@ -278,6 +279,7 @@ namespace LGLauncher
     {
         [DataMember] public bool UsageNoticeAccepted;
         [DataMember(EmitDefaultValue = false)] public long GameReturns { get; set; }
+        [DataMember(EmitDefaultValue = false)] public List<SocialGameOutboxEntry> SocialGameOutbox { get; set; }
         [DataMember] public LauncherPreferences Preferences = new LauncherPreferences();
         [DataMember] public string Folder;
         [DataMember] public List<Game> Games = new List<Game>();
@@ -290,6 +292,16 @@ namespace LGLauncher
             return Games.Where(game => game.LastPlayedUtc >= cutoff && game.LastPlayedUtc <= nowUtc)
                 .OrderByDescending(game => game.LastPlayedUtc).ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase);
         }
+    }
+
+    [DataContract]
+    internal sealed class SocialGameOutboxEntry
+    {
+        [DataMember] public string Recipient { get; set; }
+        [DataMember] public string GameId { get; set; }
+        [DataMember] public string Kind { get; set; }
+        [DataMember] public int SteamAppId { get; set; }
+        [DataMember] public DateTime CreatedUtc { get; set; }
     }
 
     internal sealed class LibraryStore

@@ -666,7 +666,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Behaviour.cs",
-      "summary": "Builds startup and window behaviour switches, the Performance rendering and process priority preferences, and the Miscellaneous contribution reminder and first-usage reset. Per-user Setup and portable copies support the Automatic updates switch. Manages window restore and tray actions.",
+      "summary": "Builds startup and window behaviour switches, Performance preferences, the Loosey Overlay screenshot opt-in, and Miscellaneous preferences and first-usage reset. Per-user Setup and portable copies support the Automatic updates switch. Manages window restore and tray actions.",
       "symbols": [
         "BuildBehaviour",
         "ShowRenderingRestart",
@@ -679,8 +679,18 @@
         "pattern.desktop.preference-controls",
         "style.section",
         "component.modal-dialog",
-        "pattern.desktop.contribution-reminder"
+        "pattern.desktop.contribution-reminder",
+        "pattern.desktop.loosey-overlay"
       ]
+    },
+    {
+      "id": "pattern.desktop.loosey-overlay",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Capture.cs",
+      "summary": "Shows the active screenshot shortcut and capture result in a short-lived desktop notice without taking focus from the tracked game. App Behaviour controls the opt-in.",
+      "symbols": ["UpdateCaptureTracking", "ShowCaptureNotice", "CloseCaptureNotice"],
+      "related": ["pattern.desktop.app-behaviour", "style.section", "pattern.desktop.common-builders"]
     },
     {
       "id": "pattern.desktop.appearance",
@@ -1004,9 +1014,11 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Layers the game backdrop and dark gradient behind the title, optional logo, metadata, history, and wrapping actions that include a wrench for the game's Mods list.",
+      "summary": "Scrolls the game hero and its wrapping local, Community hub, and captures actions above the friend sections. The hero artwork fades vertically into the solid canvas.",
       "symbols": [
         "Details",
+        "GameDetailsScroll",
+        "GameDetailsHero",
         "ArtworkHost",
         "GameInfo",
         "GameTitle",
@@ -1021,11 +1033,17 @@
         "EditGameButton",
         "RefreshSteamButton",
         "GameModsButton",
-        "GameOptions"
+        "GameOptions",
+        "CommunityHubButton",
+        "MyCapturesButton",
+        "GameSocialColumns",
+        "GameSocialPlayers",
+        "GameSocialFeed"
       ],
       "related": [
         "pattern.desktop.artwork-renderer",
         "pattern.desktop.game-details-id",
+        "pattern.desktop.game-friend-activity",
         "pattern.desktop.genre-chips",
         "pattern.desktop.store-tags",
         "pattern.desktop.game-menu",
@@ -1315,6 +1333,33 @@
       "summary": "Uses full-width, borderless groups for incoming requests, sent requests, and accepted friends. Pending and accepted rows use the same avatar control.",
       "symbols": ["ShowSocialFriends", "FriendRow", "FriendStatus"],
       "related": ["component.modal-dialog", "component.social-avatar", "style.preference-row", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "pattern.desktop.game-friend-activity",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs",
+      "summary": "Groups matching accepted-friend avatars and recent per-game milestones in shared sections beneath the hero. The avatar grid and feed sit side by side when space permits and stack at narrow widths.",
+      "symbols": ["RenderSocialGameDetails", "PositionGameActivityColumns", "ApplyGameActivitySnapshot"],
+      "related": ["pattern.desktop.game-details", "component.social-avatar", "style.section"]
+    },
+    {
+      "id": "pattern.desktop.community-hub",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.cs",
+      "summary": "Shows a game's screenshot posts in the modal section style with viewing, pagination, visibility changes, and deletion.",
+      "symbols": ["ShowCommunityHub", "ViewScreenshot"],
+      "related": ["pattern.desktop.game-details", "component.modal-dialog", "style.section", "pattern.desktop.capture-manager"]
+    },
+    {
+      "id": "pattern.desktop.capture-manager",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Captures.cs",
+      "summary": "Uses the shared picker, numeric field, switches, and dialog buttons to browse originals and prepare screenshots for sharing.",
+      "symbols": ["ShowCaptureManager", "OpenGameCaptureManager"],
+      "related": ["pattern.desktop.community-hub", "component.modal-dialog", "style.number-input", "style.choice-picker", "style.toggle-switch"]
     },
     {
       "id": "pattern.desktop.preference-controls",

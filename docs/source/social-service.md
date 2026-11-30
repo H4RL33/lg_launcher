@@ -85,6 +85,14 @@ Challenge issuance and proof verification each have independent limits of 80 per
 
 [Proof admission migration](../../supabase/migrations/20261130091436_loosey_social_proof_admission.sql)
 
+## `supabase/migrations/20261130104604_loosey_numeric_friend_codes.sql`
+
+Assigns a unique nine-digit shareable code to every present and future account. The database uses a non-cycling sequence mapped across the nine-digit range and checks uniqueness. Existing codes continue to resolve to the same accounts. Numeric lookup runs after session authentication and the existing per-account friend-request rate limit.
+
+Apply the migration before deploying the updated Edge Function. The client requests the numeric response with `X-Loosey-Friend-Code: 9-digit`. The Edge Function uses that format for the signed-in profile and all three roster lists. Earlier clients receive the format they understand. The signed-in profile also receives its original notification identity to preserve local alerts during the upgrade.
+
+[Numeric friend-code migration](../../supabase/migrations/20261130104604_loosey_numeric_friend_codes.sql)
+
 ## `supabase/tests/accounts.ts`
 
 Drives the Edge Function against an ephemeral PostgreSQL database using PGlite. It checks public role isolation, enrollment and sign-in, per-account profile ownership, strong revisions, atomic avatar updates, revocation, and the distributed candidate allowance. Run it from the repository root with Deno.
@@ -99,7 +107,7 @@ For a hosted smoke test, confirm unauthenticated profile access returns `401`. U
 
 ## `supabase/tests/friends.ts`
 
-Runs the real Friends Edge routes and migrations against disposable PostgreSQL. It covers pending and accepted avatar permissions, request-alert delivery, migration compatibility, status expiry, game-start deduplication, and revocation. Run `deno test --allow-read --no-lock supabase/tests/friends.ts` from the worktree root.
+Runs the real Friends Edge routes and migrations against disposable PostgreSQL. It covers pending and accepted avatar permissions, request-alert delivery, migration compatibility, status expiry, game-start deduplication, and revocation. It migrates populated accounts and checks both friend-code formats, notification identity, and mixed-version rosters. Run `deno test --allow-read --no-lock supabase/tests/friends.ts` from the worktree root.
 
 [Friends datastore integration](../../supabase/tests/friends.ts)
 
@@ -108,3 +116,54 @@ Runs the real Friends Edge routes and migrations against disposable PostgreSQL. 
 Exercises proof admission on disposable PostgreSQL with both legacy and verified requests. It checks the expanded allowance, shared global and candidate ceilings, one-use proofs across handled failures, expiry, proof-backed activation, and row permissions. Run `deno test --allow-read --no-lock supabase/tests/proof_admission.ts` from the worktree root.
 
 [Proof admission checks](../../supabase/tests/proof_admission.ts)
+
+## `supabase/functions/social/game_activity.ts`
+
+`POST /v1/games/activity` with `steamAppId` returns the selected game's `players` and `activities`. A write supplies up to 32 `events` as App ID and milestone pairs, a boolean `sharing`, or both when enabling sharing. The Edge Function bounds the JSON and validates App IDs and milestone kinds before forwarding the authenticated command. Responses have the same private cache policy as other friend data.
+
+[Game activity request validation](../../supabase/functions/social/game_activity.ts)
+
+## `supabase/migrations/20261130104838_loosey_game_activity.sql`
+
+Grants the service role a dedicated RPC for matching game activity to the signed-in player's current accepted relationships. A peer who shared play appears in the roster while that relationship remains accepted. The feed displays up to 16 milestones posted since the current relationship was accepted. The database stores one addition and one play milestone per account and App ID, with timestamps set by the service. Session revocation ends the sender's access. Ordinary sign-out preserves the already shared milestones for current friends.
+
+Disabling sharing removes stored activity and blocks uploads from other sessions of the account until an explicit enable. The RPC serializes an account's writes with its opt-out and checks session validity and admission limits. The underlying tables stay private with RLS enabled. [Game activity migration](../../supabase/migrations/20261130104838_loosey_game_activity.sql) · [Database permissions](https://supabase.com/docs/guides/api/securing-your-api)
+
+## `supabase/tests/game_activity.ts`
+
+Exercises the real Edge route and datastore on disposable PostgreSQL. It checks Steam App ID isolation, pending and accepted friends, deduplication, opt-out and re-enable, revocation, and private function grants. Run `deno test --allow-read --no-lock supabase/tests/game_activity.ts` from the worktree root.
+
+[Game activity integration](../../supabase/tests/game_activity.ts)
+
+## `supabase/functions/social/screenshots.ts`
+
+The Community Hub groups posts by positive Steam App ID. Screenshot routes use the same opaque session bearer as the rest of Social Tools. The service returns metadata and streams authorized image downloads with `no-store, no-transform` headers. The launcher receives the screenshot ID and media type. The Storage bucket and its credentials are server-managed.
+
+| Method and path | Result |
+| --- | --- |
+| `GET /v1/community/games/{steamAppId}/screenshots` | Up to 40 visible posts in newest-first order and a `nextBefore` cursor. Pass the cursor as the `before` query parameter to continue. |
+| `POST /v1/community/games/{steamAppId}/screenshots` | Shares a bounded raw `image/avif` or `image/jxr` body. Optional `visibility` defaults to `friends` and optional `notifyFriends` defaults to `false`. Returns the published screenshot. |
+| `GET /v1/community/games/{steamAppId}/screenshots/{id}/image` | Reads the encoded bytes of a visible screenshot. |
+| `PATCH /v1/community/games/{steamAppId}/screenshots/{id}` | The owner changes the `visibility` field to `friends` or `public`. |
+| `DELETE /v1/community/games/{steamAppId}/screenshots/{id}` | The owner removes the screenshot from the hub and releases its bytes after Storage confirms deletion. |
+| `GET /v1/community/screenshot-notifications` | Lists up to 40 requested screenshot notifications from current friends who were already friends at publication, for seven days. |
+
+The response identifies screenshot posts with `kind: "screenshot"`. `friends` posts require ownership or a currently accepted friendship. `public` posts are visible to signed-in Community Hub users. Friend removal immediately drops access on the next friends-only image or notification request. The image upload accepts still AVIF and JPEG XR containers. JPEG XR bytes pass through unchanged so a Windows HDR capture keeps its original encoding. The server applies no tone mapping or transcoding. [Screenshot handler](../../supabase/functions/social/screenshots.ts) · [Microsoft HDR capture guidance](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/high-dynamic-range)
+
+Upload clients can send a UUID in `Idempotency-Key` and keep it across retries of the same share. A repeated key for the same account returns the original post while it exists. Changing the image bytes, game, format, or original share settings for that key returns `409` with `screenshot_upload_conflict`. If the original request reserved space and Storage has yet to confirm the complete object, the repeat returns `409` with `screenshot_upload_pending`. Once the object exists with the expected size and media type, the retry can publish it. Each object path receives at most one upload.
+
+## `supabase/migrations/20261130104821_loosey_community_screenshots.sql`
+
+Creates the private `loosey-screenshots` bucket and screenshot metadata. The Edge Function reserves measured bytes through a server-only RPC before writing a new object. The transaction serializes quota reservations across accounts. An account can reserve up to 1,000,000,000 bytes. The Free preview additionally caps its screenshot bucket at 900,000,000 bytes and 10,000 records. The 6,000,000 byte per-object limit suits standard Storage uploads. Supabase's Free allowance includes 1 GB of file storage shared across the organization and a project-wide 50 MB maximum per upload. [Storage usage](https://supabase.com/docs/guides/platform/manage-your-usage/storage-size) · [Upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits) · [Standard uploads](https://supabase.com/docs/guides/storage/uploads/standard-uploads)
+
+An upload stays hidden until Storage records the reserved size and media type and the service publishes the post. Deletion hides the post before removing the object. The RPC reads Storage object metadata to confirm removal before releasing the reservation. Failed and interrupted writes stay charged until a later valid upload reclaims them after a ten-minute staging window. The same bounded cleanup retries interrupted deletions. When operating a preview with very little upload traffic, operators can examine old staging or deleting rows through the database and remove corresponding objects through the Storage API before releasing the metadata. Keep bucket versioning disabled so object deletion releases its bytes. [Screenshot migration](../../supabase/migrations/20261130104821_loosey_community_screenshots.sql) · [Storage deletion](https://supabase.com/docs/reference/javascript/storage-from-remove)
+
+## `supabase/tests/community_screenshots.ts`
+
+Exercises the screenshot handler against a disposable PGlite database and a fixture Storage transport. It checks bucket and RPC role isolation, Steam App ID scoping, moderation by the owner, acceptance and revocation, notification timing, same-timestamp pagination, byte measurement, shared quota, interruption recovery, and idempotent uploads. Run it from the repository root.
+
+```powershell
+deno test --allow-read --no-lock supabase/tests/community_screenshots.ts
+```
+
+For a hosted verification, apply the migration to the disposable or explicitly authorized Supabase project and confirm that its global limit accommodates the bucket. Share a real AVIF and a Windows HDR JPEG XR using disposable accounts. Change visibility and remove the friendship while testing image reads as the other account. Confirm the object disappears from the bucket after the owner deletes the share. [Screenshot integration fixture](../../supabase/tests/community_screenshots.ts)

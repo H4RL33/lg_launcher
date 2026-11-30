@@ -97,7 +97,7 @@ internal sealed partial class Launcher
             var code = SocialAccountsClient.NormalizeFriendCode(field.Text);
             if (code == null)
             {
-                ShowMessage("Enter a valid friend code.");
+                ShowMessage("Enter a 9-digit friend code or an older Loosey friend code.");
                 return Task.CompletedTask;
             }
             return Update(() => client.SendFriendRequest(session, code, token), "Friend request sent.",

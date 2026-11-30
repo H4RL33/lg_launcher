@@ -29,6 +29,7 @@ internal sealed class SocialSession
 internal sealed record SocialProfile(string Username, string Bio, string FriendCode, EntityTagHeaderValue Revision)
 {
     internal bool HasAvatar { get; init; }
+    internal string? NotificationIdentity { get; init; }
 }
 
 internal sealed record SocialAvatarUpdate(byte[]? Pixels);
@@ -45,6 +46,8 @@ internal sealed partial class SocialAccountsClient : IDisposable
     internal const int AvatarPixelBytes = AvatarSideLength * AvatarSideLength * 4;
     internal const int AvatarFileLimit = 100_000;
     private const string AvatarMediaType = "application/octet-stream";
+    internal const string FriendCodeFormatHeader = "X-Loosey-Friend-Code";
+    internal const string NumericFriendCodeFormat = "9-digit";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;
 
@@ -58,6 +61,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
             MaxResponseContentBufferSize = 16 * 1024,
             Timeout = TimeSpan.FromSeconds(12)
         };
+        _http.DefaultRequestHeaders.Add(FriendCodeFormatHeader, NumericFriendCodeFormat);
     }
 
     internal static Uri? ParseEndpoint(string? value)
@@ -178,21 +182,26 @@ internal sealed partial class SocialAccountsClient : IDisposable
     private static async Task<SocialProfile> ReadProfile(HttpResponseMessage response, CancellationToken token)
     {
         var profile = await Read<ProfileResponse>(response, token).ConfigureAwait(false);
-        if (profile.Username == null || profile.Bio == null || string.IsNullOrWhiteSpace(profile.FriendCode) ||
-            NormalizeUin(profile.FriendCode) != null ||
+        if (profile.Username == null || profile.Bio == null || NormalizeFriendCode(profile.FriendCode) is not { } friendCode ||
+            (profile.NotificationIdentity != null && NormalizeFriendCode(profile.NotificationIdentity) is not { Length: 18 or 34 }) ||
             response.Headers.ETag is not { IsWeak: false } revision || revision == EntityTagHeaderValue.Any)
             throw new InvalidDataException("The service returned an invalid profile.");
-        return new SocialProfile(profile.Username, profile.Bio, profile.FriendCode, revision) { HasAvatar = profile.HasAvatar };
+        return new SocialProfile(profile.Username, profile.Bio, friendCode, revision)
+        {
+            HasAvatar = profile.HasAvatar,
+            NotificationIdentity = profile.NotificationIdentity
+        };
     }
 
     private async Task<HttpResponseMessage> Send(HttpMethod method, string path, HttpStatusCode expected, CancellationToken token,
         SocialSession? session = null, object? body = null, EntityTagHeaderValue? revision = null,
-        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead, Guid? idempotencyKey = null)
     {
         using var request = new HttpRequestMessage(method, path);
-        if (body != null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
+        if (body != null) request.Content = body as HttpContent ?? JsonContent.Create(body, body.GetType(), options: Json);
         if (session != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         if (revision != null) request.Headers.IfMatch.Add(revision);
+        if (idempotencyKey is { } key) request.Headers.Add("Idempotency-Key", key.ToString("D"));
         var response = await _http.SendAsync(request, completion, token).ConfigureAwait(false);
         if (response.StatusCode == expected) return response;
         using (response)
@@ -217,6 +226,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
         public required string Username { get; init; }
         public required string Bio { get; init; }
         public required string FriendCode { get; init; }
+        public string? NotificationIdentity { get; init; }
         public bool HasAvatar { get; init; }
     }
 }

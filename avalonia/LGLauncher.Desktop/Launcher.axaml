@@ -152,51 +152,68 @@
             </Border>
             <Grid Grid.Column="1" x:Name="MainArea" ClipToBounds="True" Background="{DynamicResource LG.MainBackground}">
                 <Grid x:Name="Details" IsVisible="False" Background="Transparent" ClipToBounds="True">
-                    <ContentControl x:Name="ArtworkHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                    RenderTransformOrigin="50%,50%" IsHitTestVisible="False"/>
-                    <Border IsHitTestVisible="False" Background="{DynamicResource LG.DetailShade}"/>
-                    <StackPanel x:Name="GameInfo" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                                MaxWidth="510" Margin="32,70,32,36" Spacing="11">
-                        <Image x:Name="GameLogo" IsVisible="False" MaxHeight="96" MaxWidth="360" Stretch="Uniform"
-                               StretchDirection="DownOnly" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-                        <TextBlock x:Name="GameTitle" FontSize="{DynamicResource LG.Font.41}" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-                        <WrapPanel x:Name="GenreChips" ItemSpacing="6" LineSpacing="5" IsVisible="False"/>
-                        <WrapPanel x:Name="StoreTags" ItemSpacing="12" LineSpacing="5" IsVisible="False"
-                                   AutomationProperties.Name="Steam store tags"/>
-                        <WrapPanel ItemSpacing="23" LineSpacing="5" Margin="0,3,0,6">
-                            <StackPanel x:Name="PlaytimeDetail" Spacing="4"><TextBlock Text="PLAYTIME" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="Playtime" FontWeight="SemiBold"/></StackPanel>
-                            <StackPanel Spacing="4"><TextBlock Text="LAST LAUNCHED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="LastPlayed" FontWeight="SemiBold"/></StackPanel>
-                            <StackPanel x:Name="SteamAppId" Spacing="4" IsVisible="False" IsHitTestVisible="False">
-                                <TextBlock Text="STEAM APP ID" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
-                                <TextBlock x:Name="SteamLabel" FontWeight="SemiBold"/>
-                            </StackPanel>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="MODDED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
-                                <TextBlock x:Name="ModdedStatus" FontWeight="SemiBold"/>
-                            </StackPanel>
-                        </WrapPanel>
-                        <WrapPanel ItemSpacing="8" LineSpacing="6">
-                            <Button x:Name="PlayGame" Classes="lg primary" MinWidth="98" AutomationProperties.Name="Play">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <lg:SymbolIcon Data="{DynamicResource LG.Icon.Play}" Width="14" Height="14" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="PlayActionLabel" Text="Play" VerticalAlignment="Center"/>
+                    <ScrollViewer x:Name="GameDetailsScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Background="{DynamicResource LG.Canvas}">
+                            <Grid x:Name="GameDetailsHero" ClipToBounds="True">
+                                <Grid ClipToBounds="True" Margin="0,0,0,2" IsHitTestVisible="False">
+                                    <ContentControl x:Name="ArtworkHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                                    RenderTransformOrigin="50%,50%"/>
+                                </Grid>
+                                <Border IsHitTestVisible="False" Background="{DynamicResource LG.DetailShade}"/>
+                                <StackPanel x:Name="GameInfo" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                            MaxWidth="510" Margin="32,70,32,36" Spacing="11">
+                                    <Image x:Name="GameLogo" IsVisible="False" MaxHeight="96" MaxWidth="360" Stretch="Uniform"
+                                           StretchDirection="DownOnly" HorizontalAlignment="Left" IsHitTestVisible="False"/>
+                                    <TextBlock x:Name="GameTitle" FontSize="{DynamicResource LG.Font.41}" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                    <WrapPanel x:Name="GenreChips" ItemSpacing="6" LineSpacing="5" IsVisible="False"/>
+                                    <WrapPanel x:Name="StoreTags" ItemSpacing="12" LineSpacing="5" IsVisible="False"
+                                               AutomationProperties.Name="Steam store tags"/>
+                                    <WrapPanel ItemSpacing="23" LineSpacing="5" Margin="0,3,0,6">
+                                        <StackPanel x:Name="PlaytimeDetail" Spacing="4"><TextBlock Text="PLAYTIME" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="Playtime" FontWeight="SemiBold"/></StackPanel>
+                                        <StackPanel Spacing="4"><TextBlock Text="LAST LAUNCHED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="LastPlayed" FontWeight="SemiBold"/></StackPanel>
+                                        <StackPanel x:Name="SteamAppId" Spacing="4" IsVisible="False" IsHitTestVisible="False">
+                                            <TextBlock Text="STEAM APP ID" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
+                                            <TextBlock x:Name="SteamLabel" FontWeight="SemiBold"/>
+                                        </StackPanel>
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="MODDED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
+                                            <TextBlock x:Name="ModdedStatus" FontWeight="SemiBold"/>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                        <Button x:Name="PlayGame" Classes="lg primary" MinWidth="98" AutomationProperties.Name="Play">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <lg:SymbolIcon Data="{DynamicResource LG.Icon.Play}" Width="14" Height="14" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="PlayActionLabel" Text="Play" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="EditGameButton" Content="Edit game" Classes="lg"/>
+                                        <Button x:Name="RefreshSteamButton" Classes="lg" ToolTip.Tip="Refresh Steam metadata and artwork"
+                                                AutomationProperties.Name="Refresh Steam metadata and artwork">
+                                            <lg:SymbolIcon Data="{DynamicResource LG.Icon.Refresh}" Width="17" Height="17"/>
+                                        </Button>
+                                        <Button x:Name="GameModsButton" Classes="lg" ToolTip.Tip="Mods" AutomationProperties.Name="Mods" IsVisible="False">
+                                            <lg:SymbolIcon Data="{DynamicResource LG.Icon.Wrench}" Width="17" Height="17"/>
+                                        </Button>
+                                        <Button x:Name="GameOptions" Classes="lg" ToolTip.Tip="Game options" AutomationProperties.Name="Game options">
+                                            <lg:SymbolIcon Data="{DynamicResource LG.Icon.More}" Width="17" Height="17"/>
+                                        </Button>
+                                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                            <Button x:Name="CommunityHubButton" Content="Community hub" Classes="lg" IsVisible="False"/>
+                                            <Button x:Name="MyCapturesButton" Content="My captures" Classes="lg" IsVisible="False"/>
+                                        </WrapPanel>
+                                    </WrapPanel>
                                 </StackPanel>
-                            </Button>
-                            <Button x:Name="EditGameButton" Content="Edit game" Classes="lg"/>
-                            <Button x:Name="RefreshSteamButton" Classes="lg" ToolTip.Tip="Refresh Steam metadata and artwork"
-                                    AutomationProperties.Name="Refresh Steam metadata and artwork">
-                                <lg:SymbolIcon Data="{DynamicResource LG.Icon.Refresh}" Width="17" Height="17"/>
-                            </Button>
-                            <Button x:Name="GameModsButton" Classes="lg" ToolTip.Tip="Mods" AutomationProperties.Name="Mods" IsVisible="False">
-                                <lg:SymbolIcon Data="{DynamicResource LG.Icon.Wrench}" Width="17" Height="17"/>
-                            </Button>
-                            <Button x:Name="GameOptions" Classes="lg" ToolTip.Tip="Game options" AutomationProperties.Name="Game options">
-                                <lg:SymbolIcon Data="{DynamicResource LG.Icon.More}" Width="17" Height="17"/>
-                            </Button>
-                        </WrapPanel>
-                    </StackPanel>
-                    <Border x:Name="PanSurface" Background="Transparent" Cursor="SizeAll" IsVisible="False" Focusable="True"/>
-                    <lg:ArtworkToolbar x:Name="ArtworkTools" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="27,21"/>
+                                <Border x:Name="PanSurface" Background="Transparent" Cursor="SizeAll" IsVisible="False" Focusable="True"/>
+                                <lg:ArtworkToolbar x:Name="ArtworkTools" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="27,21"/>
+                            </Grid>
+                            <Grid x:Name="GameSocialColumns" IsVisible="False" Margin="32,16,32,30"
+                                  RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="24" RowSpacing="22">
+                                <StackPanel x:Name="GameSocialPlayers" Spacing="10"/>
+                                <StackPanel x:Name="GameSocialFeed" Grid.Column="1" Spacing="10"/>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
                 <ScrollViewer x:Name="ContentScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="27,20,27,25" Spacing="16">
