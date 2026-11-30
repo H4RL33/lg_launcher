@@ -5,10 +5,12 @@ param(
     [switch]$ModsOnly,
     [switch]$WebOnly,
     [switch]$TransfersOnly,
-    [switch]$SocialOnly
+    [switch]$SocialOnly,
+    [string]$CaptureOriginal
 )
 
 $ErrorActionPreference = 'Stop'
+if ($CaptureOriginal -and !$SocialOnly) { throw '-CaptureOriginal requires -SocialOnly.' }
 $reports = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot '..\.build-work\smoke') -Force
 $run = Join-Path $reports.FullName ([Guid]::NewGuid().ToString('N'))
 $fixture = Join-Path $run 'legacy-library'
@@ -41,6 +43,12 @@ $legacy = @{
         @{ Id = 'manual'; Title = 'Legacy Game'; Path = (Join-Path $fixture 'Legacy.exe'); Arguments = '--windowed'; SteamId = 2380050; PlaySeconds = 4199; LastPlayedUtc = "/Date($lastPlayed)/"; CollectionIds = @('retro'); CustomArtworkId = $artworkId; ArtworkPosition = @{ X = 0.71; Y = 0.39; Zoom = 2.4 }; Genres = @('Racing', 'Simulation'); ManualGenres = $true },
         @{ Id = 'prezoom'; Title = 'Before Zoom'; Path = (Join-Path $fixture 'Before.exe'); ArtworkPosition = @{ X = 0.67; Y = 0.29 } }
     )
+}
+if ($CaptureOriginal) {
+    $source = Get-Item -LiteralPath $CaptureOriginal
+    if ($source.PSIsContainer -or $source.Extension -ine '.png') { throw 'Use the PNG original from the game capture fixture.' }
+    Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $run 'capture-original.png')
+    $legacy.Games[0].Title = 'Orbit Range'
 }
 Set-Content -LiteralPath (Join-Path $fixture 'library.json') -Value (ConvertTo-Json -InputObject $legacy -Depth 8) -Encoding Ascii
 

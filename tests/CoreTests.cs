@@ -156,6 +156,7 @@ internal static class CoreTests
         if (args.Length == 2 && args[0] == "--write-priority")
         {
             var resultFile = args[1];
+            File.WriteAllText(resultFile + ".pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (!SpinWait.SpinUntil(() => File.Exists(resultFile + ".ready"), TimeSpan.FromSeconds(8))) return;
             using (var process = Process.GetCurrentProcess())
                 File.WriteAllText(resultFile, process.PriorityClass.ToString());
@@ -270,6 +271,8 @@ internal static class CoreTests
                 "Existing and new profiles enable global and context menu translucency by default");
             Check(!oldLibrary.Preferences.SetProcessPriority && !library.Preferences.SetProcessPriority,
                 "Existing and new profiles leave game process priority unchanged by default");
+            Check(!oldLibrary.Preferences.EnableLooseyOverlay && !library.Preferences.EnableLooseyOverlay,
+                "Existing and new profiles leave Loosey Overlay disabled by default");
             Check(!oldLibrary.Preferences.PlayThemeMusic && !library.Preferences.PlayThemeMusic,
                 "Existing and new profiles leave theme music off by default");
             Check(!oldLibrary.Preferences.DisableSocialActivitySharing && !library.Preferences.DisableSocialActivitySharing,
@@ -435,9 +438,16 @@ internal static class CoreTests
                     var arguments = "--write-priority \"" + resultFile + "\"";
                     var executablePath = Environment.ProcessPath ?? throw new InvalidOperationException("Could not locate the fixture executable.");
                     sessions.Launch("priority", executablePath, arguments, setProcessPriority);
-                    // Let the child read its own priority after Launch has returned.
+                    var processFile = resultFile + ".pid";
+                    Check(SpinWait.SpinUntil(() => File.Exists(processFile) && new FileInfo(processFile).Length > 0, TimeSpan.FromSeconds(8)),
+                        "The session fixture reported its process ID");
+                    var processId = int.Parse(File.ReadAllText(processFile), System.Globalization.CultureInfo.InvariantCulture);
+                    Check(sessions.RunningGameId(processId) == "priority" && sessions.RunningGameId(Environment.ProcessId) == null,
+                        "Only the live tracked process maps to the running game");
+                    // Let the child read its own priority after checking the running session.
                     File.WriteAllText(resultFile + ".ready", "");
                     Check(finished.Wait(TimeSpan.FromSeconds(8)) && File.Exists(resultFile), "The launch priority probe completed");
+                    Check(sessions.RunningGameId(processId) == null, "The tracked process stops mapping to a game after exit");
                     Check((File.ReadAllText(resultFile) == "High") == setProcessPriority,
                         setProcessPriority ? "The opted-in executable receives High process priority" :
                             "The opted-out executable does not receive High process priority");

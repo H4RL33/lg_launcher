@@ -121,6 +121,7 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
                     ("POST", "/v1/registrations/activate") => Authenticate(document, now, activate: true),
                     ("POST", "/v1/sessions") => Authenticate(document, now, activate: false),
                     ("DELETE", "/v1/session") => Revoke(request),
+                    ("GET", "/v1/me/storage") => AccountStorage(request, now),
                     ("GET", "/v1/me/avatar") => Profile(request, document, now, getAvatar: true),
                     ("GET" or "PATCH", "/v1/me") => Profile(request, document, now),
                     _ when friendPost => HandleFriendPost(request, uri.AbsolutePath, document, now),
@@ -218,7 +219,8 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
 
         for (var attempt = 0; attempt < AllocationAttempts; attempt++)
         {
-            var friendCode = "F-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+            var friendCode = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
             var identity = Guid.NewGuid();
             if (_friendCodes.Contains(friendCode) || _accounts.ContainsKey(identity))
                 continue;
@@ -285,6 +287,18 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
         return NoStore(new HttpResponseMessage(HttpStatusCode.NoContent));
     }
 
+    private HttpResponseMessage AccountStorage(HttpRequestMessage request, DateTimeOffset now)
+    {
+        if (RefreshSession(request, now) is not { } session) return InvalidSession();
+        var account = _accounts[session.AccountId];
+        var profileBytes = Encoding.UTF8.GetByteCount(account.Username) + Encoding.UTF8.GetByteCount(account.Bio);
+        return Json(HttpStatusCode.OK, new
+        {
+            usedBytes = profileBytes + (account.Avatar?.Length ?? 0),
+            limitBytes = SocialAccountsClient.AccountStorageLimitBytes
+        });
+    }
+
     private HttpResponseMessage Profile(HttpRequestMessage request, JsonDocument? document, DateTimeOffset now, bool getAvatar = false)
     {
         if (RefreshSession(request, now) is not { } session)
@@ -337,7 +351,14 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
         }
 
         var response = Json(HttpStatusCode.OK,
-            new { username = account.Username, bio = account.Bio, hasAvatar = account.Avatar != null, friendCode = account.FriendCode });
+            new
+            {
+                username = account.Username,
+                bio = account.Bio,
+                hasAvatar = account.Avatar != null,
+                friendCode = account.FriendCode,
+                notificationIdentity = account.NotificationIdentity
+            });
         response.Headers.ETag = account.Revision;
         return response;
     }
@@ -494,6 +515,7 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
     private sealed class Account(string friendCode)
     {
         internal string FriendCode { get; } = friendCode;
+        internal string NotificationIdentity { get; } = "L-" + Guid.NewGuid().ToString("N");
         internal string Username { get; set; } = "";
         internal string Bio { get; set; } = "";
         internal byte[]? Avatar { get; set; }

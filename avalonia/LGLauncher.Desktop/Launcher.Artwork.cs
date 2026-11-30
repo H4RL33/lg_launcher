@@ -193,6 +193,8 @@ internal sealed partial class Launcher
         if (_editingArtwork || _artwork.Picture == null || _game == null || _replacingArtwork) return;
         _detailsRequest?.Cancel();
         _editingArtwork = true;
+        ResetGameDetailsScroll();
+        UpdateGameDetailsScrollLayout();
         ResetArtworkParallax(immediate: true);
         var position = _game.ArtworkPosition;
         _draftCenter = position == null ? _artwork.Crop.Center : new Point(position.X, position.Y);
@@ -223,6 +225,7 @@ internal sealed partial class Launcher
             Status("Artwork position saved.");
         }
         _editingArtwork = false;
+        UpdateGameDetailsScrollLayout();
         _dragPointer?.Capture(null);
         PanSurface.IsVisible = ArtworkTools.IsVisible = false;
         GameInfo.IsEnabled = SearchSurface.IsVisible = true;

@@ -35,6 +35,11 @@ internal sealed partial class SocialAccountsClient
     internal static string? NormalizeFriendCode(string? value)
     {
         var code = value?.Trim();
+        if (code is { Length: 9 } && code.All(char.IsAsciiDigit))
+        {
+            return code;
+        }
+
         if (code is not { Length: 18 or 34 } || code[1] != '-')
         {
             return null;

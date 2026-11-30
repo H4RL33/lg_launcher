@@ -12,6 +12,8 @@ Run commands from the repository root. The default Windows product is `build/Loo
 | Library editor, Home shelves, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
 | Social Tools accounts | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -SocialOnly` with the in-memory account service fixture. |
+| Loosey Overlay native screenshots | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaCapture.ps1` on an interactive Windows desktop with Graphics Capture. |
+| Community Hub and screenshot sharing | Run the Social-only desktop fixture for AVIF encoding, local original preservation, and hub viewing and moderation. Run [disposable service checks](social-service.md#supabasetestscommunity_screenshotsts) for visibility, quotas, and notification permissions. |
 | Hosted Social Tools service | Run the [Deno handler and disposable database checks](social-service.md#supabasetestsaccountsts). |
 | Windows Mods UI only | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -Launcher './build/Loosey Launcher.exe' -ModsOnly` |
 | Windows mod package and transaction fixtures | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMods.ps1 -Launcher './build/Loosey Launcher.exe'` |
@@ -169,11 +171,19 @@ Exercises the account wire contract against the in-memory service. Checks HTTPS 
 
 [Account contract checks](../../tests/SocialAccountsClientTests.cs)
 
+## `tests/Verify-AvaloniaCapture.ps1`
+
+Creates a fresh profile and Pictures directory under `.build-work/capture-smoke/<run>/` and runs the built launcher with `--verify-capture`. The fixture opens the launcher and a separate native windowed test game. Keep them free to change foreground focus during the run. A timeout stops the fixture launcher, and the test game closes when its parent leaves. The run folder contains numbered UI and game PNGs, actual originals, a synthetic HDR sample, and `capture-report.txt`.
+
+[Capture smoke script](../../tests/Verify-AvaloniaCapture.ps1) · [Fixture behaviour](desktop/capture.md#avalonialglauncherdesktoplaunchercaptureverificationcs)
+
 ## `tests/Verify-AvaloniaMigration.ps1`
 
 [Source](../../tests/Verify-AvaloniaMigration.ps1)
 
 - **Purpose** — Drives the Windows launcher with an isolated legacy-format library. Verifies a read-only open, runs the integrated UI/migration suite including Storage and resumable artwork optimization, captures screenshots, checks what the library saves, and reopens the fixture with software rendering selected. The full migration run allows 120 seconds for timed music and UI checks on Windows CI. A timeout reports the verification mode and the most recent captures. `-ModsOnly` runs the Mods UI fixture alone. The optional existing library input is copied into a test folder first. Reports and screenshots go under `.build-work/smoke/`.
+
+`-SocialOnly` exercises the account and friend flows and captures the top and scrolled Game Details at narrow, typical, and wide sizes supported by the current display. [Game Details fixture](desktop/social.md#avalonialglauncherdesktoplaunchersocialgamedetailsverificationcs)
 - **Depends on** — A built Avalonia executable, the Desktop verification entrypoints, and sample artwork.
 - **Used by** — `build.ps1 -Smoke` and direct smoke runs against a specific portable executable.
 

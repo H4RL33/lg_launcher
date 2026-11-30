@@ -12,6 +12,8 @@ Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 3
 
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
+Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
+
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
 
 The artwork sample supplies an optional accent alongside framing and glass. On Game Details the main window applies it to the accent and selection resources when the preference is enabled. A game-to-game switch holds the previous palette until the next artwork supplies an accent or its load finishes without one. The configured default accent applies everywhere else and returns immediately when leaving Game Details. The built-in blue, custom and artwork accents tint input focus and enabled switches. Without a custom or artwork accent, selection uses the active colourway's selection colour. The switch knob and track adapt to each palette and use paired contrast colours in each interactive state.

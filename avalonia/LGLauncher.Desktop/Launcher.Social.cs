@@ -266,6 +266,9 @@ internal sealed partial class Launcher
             };
             Grid.SetColumn(avatarSettings, 1);
             dialog.Body.Children.Add(avatarRow);
+            (Control View, Action Refresh)? storage = _socialSession is { } activeSession
+                ? BuildAccountStorage(client, activeSession, token) : null;
+            if (storage is { } accountStorage) dialog.Body.Children.Add(accountStorage.View);
             var username = ModalTextField(profile.Username, "Username");
             username.MaxLength = 256;
             var bio = ModalTextField(profile.Bio, "Bio");
@@ -294,6 +297,11 @@ internal sealed partial class Launcher
                 {
                     await LoadProfile();
                     if (!token.IsCancellationRequested) Message("Your profile changed elsewhere. Review the latest values and try again.", error: true);
+                }
+                catch (SocialAccountException error) when (error.IsStorageQuotaExceeded && !token.IsCancellationRequested)
+                {
+                    storage?.Refresh();
+                    Message("This profile change would exceed your 1 GB account storage allowance.", error: true);
                 }
                 catch (Exception error) when (!token.IsCancellationRequested && UnconfirmedResponse(error))
                 {

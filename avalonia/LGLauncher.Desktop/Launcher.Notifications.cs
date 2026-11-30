@@ -286,6 +286,10 @@ internal sealed partial class Launcher
             case LauncherNotificationKind.FriendRequestAccepted:
                 if (!DialogHost.HasModal) _ = ShowSocialFriends();
                 break;
+            case LauncherNotificationKind.FriendScreenshotShared:
+                if (uint.TryParse(item.Target, out var appId))
+                    _ = ShowCommunityHub(appId, _library.Games.FirstOrDefault(game => game.SteamId == appId));
+                break;
             case LauncherNotificationKind.Rss:
                 var article = FindRssNotificationArticle(item);
                 if (article != null) Navigate(new ViewLocation(Page.RssArticle, Article: article));
