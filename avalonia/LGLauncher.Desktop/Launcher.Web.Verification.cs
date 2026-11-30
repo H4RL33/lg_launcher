@@ -528,7 +528,9 @@ internal sealed partial class Launcher
             await WaitFor(() => test.IsEnabled && status.IsEffectivelyVisible &&
                 status.Text == "Connected to qBittorrent 5.3.0. Web API 2.16.2.",
                 "The connection dialog did not show both authenticated version values.");
-            foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
+            var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+                .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
+            foreach (var (width, height) in sizes)
             {
                 (Width, Height) = (width, height);
                 await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The qBittorrent connection dialog window did not resize.");
