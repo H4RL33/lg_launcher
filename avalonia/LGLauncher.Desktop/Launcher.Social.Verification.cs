@@ -175,6 +175,12 @@ internal sealed partial class Launcher
             AutomationProperties.GetName(field) == "Friend code to add"), "Friends did not provide a request field.");
         await VerifyFriends(ActiveModDialog!, client, peer, peerProfile.FriendCode, code);
         ActiveModDialog!.Close();
+        Navigate(Page.Notifications);
+        await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+            label.IsEffectivelyVisible && label.Text == "Fixture Friend started playing"),
+            "The friend's game alert did not appear in the notification view.");
+        Capture(Path.Combine(captures, "social-notification-history.png"));
+        Navigate(Page.SocialSettings);
         SelectMenu(OpenMenu(), "View profile");
         await WaitFor(() => ActiveModDialog is { } shown &&
             shown.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
@@ -273,6 +279,7 @@ internal sealed partial class Launcher
         {
             await WaitFor(ProofIsSubmitting, "Sign-in did not solve and display proof progress.");
             Require(_socialSession == null, "Sign-in completed before the service accepted proof.");
+            Capture(Path.Combine(captures, "social-proof-sign-in-progress.png"));
         }
         finally { signInProof.TrySetResult(); }
         await WaitFor(() => FieldNamed("Username") != null && _socialSession != null,
@@ -360,6 +367,7 @@ internal sealed partial class Launcher
             }
             Press(FindAction("Accept"));
             await WaitFor(() => ContainsText("Online"), "Accepting the request did not show the online friend.");
+            Capture(Path.Combine(captures, "social-friends-online.png"));
             var shortGame = _library.Games[0];
             SocialGameStarted(shortGame);
             SocialGameEnded(shortGame.Id);
@@ -374,14 +382,15 @@ internal sealed partial class Launcher
             await accounts.SyncFriends(friend, new SocialPresence("away"), CancellationToken.None);
             await RefreshSocialFriends(CancellationToken.None);
             await WaitFor(() => ContainsText("Away (Inactive)"), "The friend did not become away.");
-            var play = new SocialPresence("playing", "Fixture Game", Guid.NewGuid());
+            Capture(Path.Combine(captures, "social-friends-away.png"));
+            var play = new SocialPresence("playing", shortGame.Title, Guid.NewGuid());
             var beforeAlerts = _notifications.Items.Count(item => item.Kind == LauncherNotificationKind.FriendGameStarted);
             await accounts.SyncFriends(friend, play, CancellationToken.None);
             await RefreshSocialFriends(CancellationToken.None);
-            await WaitFor(() => ContainsText("Playing: Fixture Game"), "The friend's game was not displayed.");
+            await WaitFor(() => ContainsText($"Playing: {shortGame.Title}"), "The friend's game was not displayed.");
             Require(_notifications.Items.Count(item => item.Kind == LauncherNotificationKind.FriendGameStarted) == beforeAlerts + 1 &&
                 _notifications.Items.Any(item => item.Kind == LauncherNotificationKind.FriendGameStarted &&
-                    item.Title == "Fixture Friend started playing" && item.Detail == "Fixture Game"),
+                    item.Title == "Fixture Friend started playing" && item.Detail == shortGame.Title),
                 "A friend's game start did not reach notification history.");
             await accounts.SyncFriends(friend, play, CancellationToken.None);
             await RefreshSocialFriends(CancellationToken.None);
@@ -397,11 +406,14 @@ internal sealed partial class Launcher
             await accounts.SyncFriends(friend, new SocialPresence("offline"), CancellationToken.None);
             await RefreshSocialFriends(CancellationToken.None);
             await WaitFor(() => ContainsText("Offline"), "The friend did not become offline.");
+            Capture(Path.Combine(captures, "social-friends-offline.png"));
             Press(FindAction("Remove"));
             await WaitFor(() => ActiveModDialog != null && !ReferenceEquals(ActiveModDialog, view),
                 "Removing a friend did not open confirmation.");
+            Capture(Path.Combine(captures, "social-friends-remove-confirmation.png"));
             Press(ActiveModDialog!.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove")));
             await WaitFor(() => ContainsText("No friends yet."), "Removing a friend did not clear the roster.");
+            Capture(Path.Combine(captures, "social-friends-removed.png"));
             await accounts.SignOut(friend, CancellationToken.None);
 
             bool ContainsText(string text) => view.GetVisualDescendants().OfType<TextBlock>()

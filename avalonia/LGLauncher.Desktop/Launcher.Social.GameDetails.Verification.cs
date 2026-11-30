@@ -100,12 +100,23 @@ internal sealed partial class Launcher
             Require(!GameSocialColumns.IsVisible && !CommunityHubButton.IsVisible &&
                 MyCapturesButton.IsVisible == OperatingSystem.IsWindows(),
                 "An unmatched game exposed account activity or lost the capture manager.");
+            Capture(Path.Combine(captures, "game-details-social-unmatched.png"));
+            fixture.ShowActivity = false;
             SelectGame(game);
+            await WaitFor(() => _gameActivitySnapshot is { Players.Length: 0, Activities.Length: 0 } &&
+                _artwork.Picture != null, "The matched game did not load its artwork and empty friend snapshot.");
+            GameDetailsScroll.Offset = new Vector(0, GameDetailsScroll.Extent.Height);
+            UpdateLayout();
+            Require(GameSocialPlayers.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.IsEffectivelyVisible && label.Text == "No friends have shared a play yet."),
+                "The empty friend grid did not explain its state.");
+            Capture(Path.Combine(captures, "game-details-social-empty.png"));
             SetSocialSession(null);
             UpdateLayout();
             Require(!GameSocialColumns.IsVisible && !CommunityHubButton.IsVisible && _gameActivityAvatars.Count == 0 &&
                 MyCapturesButton.IsVisible == OperatingSystem.IsWindows(),
                 "Ending the account session left friends’ private activity in the view.");
+            Capture(Path.Combine(captures, "game-details-social-signed-out.png"));
         }
         finally
         {
@@ -125,6 +136,7 @@ internal sealed partial class Launcher
         private readonly Guid _jules = Guid.NewGuid();
         private readonly Guid _revision = Guid.NewGuid();
         internal bool FailNextWrite { get; set; }
+        internal bool ShowActivity { get; set; } = true;
         internal JsonElement? LastWrite { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -159,7 +171,7 @@ internal sealed partial class Launcher
             if (body.TryGetProperty("steamAppId", out var id))
             {
                 var today = DateTimeOffset.UtcNow;
-                var result = id.GetInt32() == appId
+                var result = ShowActivity && id.GetInt32() == appId
                     ? new SocialGameActivity(
                         [new(_alex, "Alex", true, _revision), new(_jules, "Jules", false, null), new(_sam, "Sam", true, _revision)],
                         [new(_alex, "Alex", "first_played", today), new(_sam, "Sam", "added", today.AddDays(-1)),

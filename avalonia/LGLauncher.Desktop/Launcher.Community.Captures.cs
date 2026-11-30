@@ -199,9 +199,10 @@ internal sealed partial class Launcher
                         preview.Source = bitmap = new Bitmap(stream);
                         preview.IsVisible = true;
                     }
-                    var mb = (double)encoded.Bytes.Length / 1_000_000;
-                    status.Text = mb > 6 ? $"{mb:0.##} MB. Choose a smaller image or lower quality to fit the 6 MB limit." :
-                        $"{mb:0.##} MB · {(mapHdr || !capture.IsHdr ? "AVIF" : "HDR JPEG XR")}";
+                    var encodedSize = FormatAccountBytes(encoded.Bytes.Length);
+                    status.Text = encoded.Bytes.Length > SocialAccountsClient.MaxSharedScreenshotBytes
+                        ? $"{encodedSize}. Choose a smaller image or lower quality to fit the 6 MB limit."
+                        : $"{encodedSize} · {(mapHdr || !capture.IsHdr ? "AVIF" : "HDR JPEG XR")}";
                 }
                 catch (Exception error) when (IsCommunityError(error))
                 {

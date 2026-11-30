@@ -19,15 +19,11 @@ internal sealed partial class Launcher
         var game = _library.Games.First(item => item.SteamId > 0);
         var folder = Directory.CreateDirectory(Path.Combine(captures, "community-originals")).FullName;
         var originalPath = Path.Combine(folder, "fixture.png");
-        byte[] original;
-        using (var artwork = typeof(Launcher).Assembly.GetManifestResourceStream("LGLauncher.Welcome.jpg"))
-        using (var screenshot = SKBitmap.Decode(artwork))
-        using (var png = screenshot.Encode(SKEncodedImageFormat.Png, 100))
-        {
-            original = png.ToArray();
-        }
+        var capturedOriginal = Path.Combine(captures, "capture-original.png");
+        var original = File.Exists(capturedOriginal) ? await File.ReadAllBytesAsync(capturedOriginal) : FixtureScreenshot();
         await File.WriteAllBytesAsync(originalPath, original);
-        await Task.Run(() => VerifyHdrDerivatives(Path.Combine(captures, "community-hdr-original.jxr")));
+        var hdrFolder = Directory.CreateDirectory(Path.Combine(captures, "community-hdr-originals")).FullName;
+        await Task.Run(() => VerifyHdrDerivatives(Path.Combine(hdrFolder, "fixture.jxr")));
 
         using var fixture = new CommunityFixture((uint)game.SteamId);
         using var client = new SocialAccountsClient(new Uri("https://community.fixture/"), fixture);
@@ -37,8 +33,14 @@ internal sealed partial class Launcher
         try
         {
             SetSocialSession(session);
+            SetSocialProfile(new SocialProfile("Local Player", "", "794835217", new EntityTagHeaderValue("\"fixture\"")), null);
+            Status("");
+            SelectGame(game);
+            await WaitFor(() => _artwork.Picture != null && CommunityHubButton.IsEffectivelyVisible,
+                "The fixture game did not load its Community hub entry and artwork.");
             var hub = ShowCommunityHub((uint)game.SteamId, game, folder);
             await WaitFor(() => TextVisible("No screenshots have been shared here yet."), "The empty hub did not load.");
+            Capture(Path.Combine(captures, "community-hub-empty.png"));
             PressButton("My captures");
             await WaitFor(() => FindCommunityButton("Prepare preview") is { IsEnabled: true },
                 "The screenshot manager did not find the isolated original.");
@@ -47,6 +49,7 @@ internal sealed partial class Launcher
                 AutomationProperties.GetName(bar) == "Account storage usage"),
                 "The screenshot manager did not display the account's shared 1 GB allowance.");
             Require(FindCommunityButton("Post screenshot")?.IsEnabled == false, "A post was available before preparing the derivative.");
+            Capture(Path.Combine(captures, "community-capture-manager-initial.png"));
             var notify = ActiveModDialog!.GetVisualDescendants().OfType<ToggleSwitch>()
                 .Single(toggle => AutomationProperties.GetName(toggle) == "Notify friends");
             notify.IsChecked = true;
@@ -58,17 +61,17 @@ internal sealed partial class Launcher
                 (Width, Height) = (width, height);
                 await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The Community Hub fixture did not resize.");
                 UpdateLayout();
-                Require(FindCommunityButton("Post screenshot") is { IsEffectivelyVisible: true } &&
-                    ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Any(label =>
-                        label.IsEffectivelyVisible && label.Text?.EndsWith("MB · AVIF", StringComparison.Ordinal) == true),
+                Require(FindCommunityButton("Post screenshot") is { IsEffectivelyVisible: true } && HasOutputFormat("AVIF"),
                     "The screenshot manager's output size or post button fell outside the viewport.");
                 Capture(Path.Combine(captures, $"community-capture-manager-{width}.png"));
             }
+            CapturePreparedPreview("community-capture-manager-preview.png");
             fixture.RejectUploadForQuota = true;
             PressButton("Post screenshot");
             await WaitFor(() => TextVisible("This screenshot would exceed your 1 GB account storage allowance.") &&
                 TextVisible("Account storage · 1 GB of 1 GB used"),
                 "The upload form did not show the quota rejection and refreshed storage usage.");
+            Capture(Path.Combine(captures, "community-capture-manager-quota-full.png"));
             fixture.RejectUploadForQuota = false;
             PressButton("Post screenshot");
             await WaitFor(() => FindCommunityButton("View screenshot") != null, "The posted screenshot did not appear in the hub.");
@@ -79,6 +82,7 @@ internal sealed partial class Launcher
             await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<ProgressBar>().Any(bar =>
                 bar.Value == CommunityFixture.ProfileBytes + fixture.Uploaded!.Length &&
                 bar.Maximum == 1_000_000_000), "The account's used space did not reflect the published screenshot.");
+            Capture(Path.Combine(captures, "community-capture-manager-used-storage.png"));
             ActiveModDialog!.Close();
 
             foreach (var (width, height) in sizes)
@@ -97,10 +101,30 @@ internal sealed partial class Launcher
 
             PressButton("Make public");
             await WaitFor(() => FindCommunityButton("Make friends only") != null, "The hub did not display the changed visibility.");
+            Capture(Path.Combine(captures, "community-post-public.png"));
             PressButton("Delete post");
             await WaitFor(() => FindCommunityButton("Delete") != null, "The hub did not confirm deletion.");
+            Capture(Path.Combine(captures, "community-delete-confirmation.png"));
             PressButton("Delete");
             await WaitFor(() => TextVisible("No screenshots have been shared here yet."), "The deleted screenshot remained in the hub.");
+            Capture(Path.Combine(captures, "community-hub-after-deletion.png"));
+
+            var hdrManager = ShowCaptureManager(client, session, game, CancellationToken.None, hdrFolder);
+            await WaitFor(() => FindCommunityButton("Prepare preview") is { IsEnabled: true }, "The HDR capture manager did not load.");
+            Capture(Path.Combine(captures, "community-capture-hdr-options.png"));
+            PressButton("Prepare preview");
+            await WaitFor(() => HasOutputFormat("HDR JPEG XR"), "Preparing the HDR capture did not preserve its JPEG XR format.");
+            CapturePreparedPreview("community-capture-hdr-preserved.png");
+            var toneMap = ActiveModDialog!.GetVisualDescendants().OfType<ToggleSwitch>()
+                .Single(toggle => AutomationProperties.GetName(toggle) == "Convert HDR to SDR");
+            toneMap.IsChecked = true;
+            Require(FindCommunityButton("Post screenshot")?.IsEnabled == false, "Changing the HDR output kept the old derivative ready to post.");
+            PressButton("Prepare preview");
+            await WaitFor(() => HasOutputFormat("AVIF"), "The HDR to SDR control did not prepare an AVIF derivative.");
+            CapturePreparedPreview("community-capture-hdr-to-sdr.png");
+            ActiveModDialog!.Close();
+            await hdrManager;
+
             ActiveModDialog!.Close();
             await hub;
         }
@@ -109,13 +133,33 @@ internal sealed partial class Launcher
             DialogHost.CloseAll();
             SetSocialSession(null);
             _socialAccounts = previousClient;
+            Navigate(Page.SocialSettings);
         }
 
         Button? FindCommunityButton(string label) => ActiveModDialog?.GetVisualDescendants().OfType<Button>()
             .FirstOrDefault(button => Equals(button.Content, label));
         bool TextVisible(string text) => ActiveModDialog?.GetVisualDescendants().OfType<TextBlock>()
             .Any(label => label.IsEffectivelyVisible && label.Text == text) == true;
+        bool HasOutputFormat(string format) => ActiveModDialog?.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+            label.IsEffectivelyVisible && label.Text is { } value && !value.StartsWith("0 ", StringComparison.Ordinal) &&
+            value.EndsWith($" · {format}", StringComparison.Ordinal)) == true;
         void PressButton(string label) => FindCommunityButton(label)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void CapturePreparedPreview(string filename)
+        {
+            var image = ActiveModDialog!.GetVisualDescendants().OfType<Image>().Single(control =>
+                AutomationProperties.GetName(control) == "Screenshot upload preview");
+            image.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(captures, filename));
+        }
+    }
+
+    private static byte[] FixtureScreenshot()
+    {
+        using var artwork = typeof(Launcher).Assembly.GetManifestResourceStream("LGLauncher.Welcome.jpg");
+        using var screenshot = SKBitmap.Decode(artwork);
+        using var png = screenshot.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
     }
 
     private static void VerifyHdrDerivatives(string path)
@@ -163,6 +207,10 @@ internal sealed partial class Launcher
                         limitBytes = 1_000_000_000
                     })
                 };
+            }
+            if (request.Method == HttpMethod.Post && uri.AbsolutePath == "/v1/games/activity")
+            {
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new SocialGameActivity([], [])) };
             }
 
             var path = $"/v1/community/games/{appId}/screenshots";

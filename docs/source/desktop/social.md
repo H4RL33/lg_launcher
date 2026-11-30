@@ -71,10 +71,14 @@ Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a 
 
 Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch in its shared settings panel. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. The proof fixture checks the CPU notice and holds verified submissions to inspect progress during new UIN creation and sign-in. It captures the account views and both switch states at 730, 1230, and up to 1600 DIPs within the current display's work area. Run the harness with `-SocialOnly`.
 
+Review images include the friend request states, accepted-friend presence changes, removal confirmation and empty roster, and the launcher notification history.
+
 [Desktop fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.Verification.cs`
 
 Uses the isolated Social fixture to verify selected-game activity, two fetched avatars and a placeholder, the artwork-to-feed scroll, wrapping at narrow widths, local retry and match resolution, the sharing switch, and cleanup on sign-out. It captures the top and scrolled Game Details at the same window sizes as the sign-in and profile checks.
+
+The fixture also captures a matched game with an empty activity feed, a game without a Steam match, and the matched game after sign-out.
 
 [Game Details fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.Verification.cs)
