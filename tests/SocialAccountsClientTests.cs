@@ -25,6 +25,8 @@ internal static class SocialAccountsClientTests
         check(fixture.RequestCount == 0, "Social account client construction does not contact the service");
         var offer = await client.BeginEnrollment(token);
         check(offer.Uin == "0027-4183-0049-5310", "Social enrollment displays four groups with leading zeroes");
+        await Reject(() => client.SignIn(offer.Uin, token), HttpStatusCode.Unauthorized,
+            "An issued number cannot sign in before activation");
         var session = await client.Activate(offer, token);
         var profile = await client.GetProfile(session, token);
         check(profile.FriendCode != offer.Uin && SocialAccountsClient.NormalizeUin(profile.FriendCode) == null,
@@ -44,6 +46,9 @@ internal static class SocialAccountsClientTests
         var reopened = await client.GetProfile(recovered, token);
         check(reopened.FriendCode == profile.FriendCode && reopened.Username == edited.Username && reopened.Bio == edited.Bio,
             "Signing in again returns the same account and profile");
+        var grouped = await client.SignIn(offer.Uin, token);
+        check((await client.GetProfile(grouped, token)).FriendCode == profile.FriendCode,
+            "The copied grouped number signs in to the same account");
         await Reject(() => client.Activate(offer, token), HttpStatusCode.Unauthorized, "A consumed enrollment offer cannot create another session");
         for (var attempt = 0; attempt < 5; attempt++)
         {

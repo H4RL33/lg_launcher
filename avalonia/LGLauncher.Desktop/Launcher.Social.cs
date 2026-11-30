@@ -1,6 +1,8 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -12,6 +14,7 @@ internal sealed partial class Launcher
 {
     private const string SocialServiceEnvironment = "LG_LAUNCHER_SOCIAL_URL";
     private const string SocialServiceDefault = "https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/";
+    private const string PrivateClipboardFormat = "ExcludeClipboardContentFromMonitorProcessing";
     private SocialAccountsClient? _socialAccounts;
     private SocialSession? _socialSession;
 
@@ -21,7 +24,7 @@ internal sealed partial class Launcher
         ? SocialAccountsClient.ParseEndpoint(Environment.GetEnvironmentVariable(SocialServiceEnvironment) ?? SocialServiceDefault)
         : null;
 
-    private async Task ShowSocialTools()
+    private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null)
     {
         if (_socialAccounts == null && ConfiguredSocialService() is { } endpoint)
             _socialAccounts = new SocialAccountsClient(endpoint);
@@ -81,7 +84,17 @@ internal sealed partial class Launcher
             Action("Create account", async () =>
             {
                 var offer = await client.BeginEnrollment(token);
-                if (!token.IsCancellationRequested) Enrollment(offer);
+                if (token.IsCancellationRequested) return;
+                SocialSession session;
+                try { session = await client.Activate(offer, token); }
+                catch (Exception error) when (!token.IsCancellationRequested && UnconfirmedResponse(error))
+                {
+                    // Activation can succeed even when its response is lost.
+                    session = await client.SignIn(offer.Uin, token);
+                }
+                if (token.IsCancellationRequested) return;
+                _socialSession = session;
+                Enrollment(offer.Uin);
             });
             dialog.DefaultButton = Action("Sign in", async () =>
             {
@@ -95,31 +108,51 @@ internal sealed partial class Launcher
             }, "primary");
         }
 
-        void Enrollment(SocialEnrollment offer)
+        void Enrollment(string uin)
         {
             Reset();
-            dialog.Body.Children.Add(Label("Record this private sign-in number somewhere safe. It’s your only way back into the account.", muted: true));
-            dialog.Body.Children.Add(Label("Your account is created after you confirm you saved the number.", muted: true));
-            enrollmentNumber = Heading(offer.Uin);
+            dialog.Body.Children.Add(Label("Your account is ready. Save this private number somewhere safe. You’ll need it to sign in again.", muted: true));
+            enrollmentNumber = Heading(uin);
             enrollmentNumber.Name = "SocialEnrollmentNumber";
-            Field(dialog.Body, "Private sign-in number", enrollmentNumber);
+            enrollmentNumber.VerticalAlignment = VerticalAlignment.Center;
+            var copy = ActionButton("Copy", () => _ = CopyNumber(uin), "quiet");
+            AutomationProperties.SetName(copy, "Copy private sign-in number");
+            var numberRow = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("Auto,Auto"),
+                ColumnSpacing = 8,
+                Children = { enrollmentNumber, copy }
+            };
+            Grid.SetColumn(copy, 1);
+            Field(dialog.Body, "Private sign-in number", numberRow);
             dialog.Body.Children.Add(status);
-            Action("Back to sign in", () =>
+            Action("Continue to profile", async () =>
             {
-                Welcome();
-                return Task.CompletedTask;
-            });
-            Action("I saved my number", async () =>
-            {
-                SocialSession session;
-                try { session = await client.Activate(offer, token); }
-                catch (Exception error) when (!token.IsCancellationRequested && UnconfirmedResponse(error))
-                {
-                    Message("Account creation could not be confirmed. Try signing in with the number you saved.", error: true);
-                    return;
-                }
-                if (!token.IsCancellationRequested) await SignedIn(session);
+                if (_socialSession is { } session) await SignedIn(session);
             }, "primary");
+            copy.Focus();
+        }
+
+        async Task CopyNumber(string uin)
+        {
+            if (busy || token.IsCancellationRequested) return;
+            try
+            {
+                var item = DataTransferItem.CreateText(uin);
+                if (OperatingSystem.IsWindows())
+                    item.Set(DataFormat.CreateBytesPlatformFormat(PrivateClipboardFormat), [0]);
+                var data = new DataTransfer();
+                data.Add(item);
+                if (writeClipboard != null) await writeClipboard(data);
+                else if (Clipboard is { } clipboard) await clipboard.SetDataAsync(data);
+                else throw new InvalidOperationException("The clipboard is unavailable.");
+                if (!token.IsCancellationRequested && enrollmentNumber != null) Message("Number copied.");
+            }
+            catch (Exception error) when (error is ExternalException or InvalidOperationException or IOException)
+            {
+                if (!token.IsCancellationRequested && enrollmentNumber != null)
+                    Message("Could not copy the number. Try again or record it manually.", error: true);
+            }
         }
 
         async Task SignedIn(SocialSession session)
@@ -223,6 +256,7 @@ internal sealed partial class Launcher
             if (busy || token.IsCancellationRequested) return;
             busy = true;
             var inputs = dialog.Body.GetVisualDescendants().OfType<TextBox>().Cast<Control>()
+                .Concat(dialog.Body.GetVisualDescendants().OfType<Button>())
                 .Concat(dialog.Footer.Children.Skip(1)).ToArray();
             foreach (var input in inputs) input.IsEnabled = false;
             Message("Contacting Social Tools…");

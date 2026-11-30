@@ -4,6 +4,8 @@
 
 The Loosey Accounts project hosts the v0.2 enrollment, sign-in, sign-out, and text profile routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default and contacts it when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
 
+The launcher runs reservation and activation in sequence when the player selects **Create account**. It displays the number after a session confirms that the account is active. An unactivated offer expires automatically.
+
 ## `supabase/functions/social/index.ts`
 
 Starts the Edge Function and supplies its server-only environment variables to the handler. [Edge Function entry point](../../supabase/functions/social/index.ts)

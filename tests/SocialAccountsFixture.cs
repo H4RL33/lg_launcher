@@ -52,6 +52,7 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
     private readonly AttemptWindow _activationAttempts = new();
     private int _requestCount;
     private int _inFlight;
+    private int _dropActivationResponse;
     private int _dropProfileResponse;
 
     internal SocialAccountsFixture(TimeProvider? clock = null) : this(clock, GenerateUin) { }
@@ -63,6 +64,8 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
     }
 
     internal int RequestCount => Volatile.Read(ref _requestCount);
+
+    internal void DropNextActivationResponse() => Interlocked.Exchange(ref _dropActivationResponse, 1);
 
     internal void DropNextProfileResponse() => Interlocked.Exchange(ref _dropProfileResponse, 1);
 
@@ -104,10 +107,14 @@ internal sealed class SocialAccountsFixture : HttpMessageHandler
                     ("GET" or "PATCH", "/v1/me") => Profile(request, document, now),
                     _ => Error(HttpStatusCode.NotFound, "unknown_route")
                 };
-                if (profilePatch && response.StatusCode == HttpStatusCode.OK && Interlocked.Exchange(ref _dropProfileResponse, 0) != 0)
+                var droppedActivation = route is ("POST", "/v1/registrations/activate") &&
+                    response.StatusCode == HttpStatusCode.Created && Interlocked.Exchange(ref _dropActivationResponse, 0) != 0;
+                var droppedProfileSave = profilePatch && response.StatusCode == HttpStatusCode.OK &&
+                    Interlocked.Exchange(ref _dropProfileResponse, 0) != 0;
+                if (droppedActivation || droppedProfileSave)
                 {
                     response.Dispose();
-                    throw new HttpRequestException("The profile fixture dropped a successful response.");
+                    throw new HttpRequestException("The account fixture dropped a successful response.");
                 }
                 return response;
             }

@@ -4,7 +4,9 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.cs`
 
-Displays the optional **Social Tools** action in Settings. The default HTTPS endpoint is Loosey Accounts. Developers can override it through `LG_LAUNCHER_SOCIAL_URL`. Opening the signed-out form leaves the service idle until the player requests enrollment or submits their sign-in number. Enrollment displays the private number before activation and asks the player to confirm they saved it. The signed-in form loads the profile, edits its username and bio with the latest revision, and displays a separate friend code. [Hosted service and development configuration](../social-service.md)
+Displays the optional **Social Tools** action in Settings. The default HTTPS endpoint is Loosey Accounts. Developers can override it through `LG_LAUNCHER_SOCIAL_URL`. Opening the signed-out form leaves the service idle until the player selects **Create account** or **Sign in**. Account creation reserves and activates the private number automatically, then displays it with a **Copy** action. If the activation response is interrupted, the launcher tries signing in with the new number before showing it. The signed-in form loads the profile, edits its username and bio with the latest revision, and displays a separate friend code. [Hosted service and development configuration](../social-service.md)
+
+Copy places the original grouped number on the clipboard, including leading zeroes. On Windows the launcher supplies the format that excludes it from clipboard history and cloud sync. [Windows clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats)
 
 The launcher holds the bearer session in memory. Closing the form cancels pending enrollment and profile requests and clears the private number. Explicit sign-out clears the local session and attempts service-side revocation even if the form closes. A stale edit or an interrupted save response refetches the current profile so the player can review it before submitting again. Account activity leaves the saved local library untouched.
 
@@ -15,6 +17,6 @@ The launcher holds the bearer session in memory. Closing the form cancels pendin
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs`
 
-Uses the in-memory HTTP contract fixture to exercise opt-in, number display and activation, profile editing, recovery after a lost save response, and sign-out followed by sign-in. It checks that the local library file stays byte-for-byte equivalent and captures sign-in, enrollment, and the profile at 730, 1230, and 1600 DIPs. Run the harness with `-SocialOnly`.
+Uses the in-memory HTTP contract fixture to exercise opt-in, automatic activation, copying the grouped number to a fixture clipboard, profile editing, recovery after lost activation and save responses, and sign-out followed by sign-in with the copied number. It checks that the local library file stays byte-for-byte equivalent and captures enrollment and profile layouts at 730, 1230, and 1600 DIPs. Run the harness with `-SocialOnly`.
 
 [Desktop fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs) · [Build and test guide](../build-and-tests.md)

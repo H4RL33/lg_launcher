@@ -147,7 +147,7 @@ Implements the account wire contract as an in-memory HTTP message handler for th
 
 ## `tests/SocialAccountsClientTests.cs`
 
-Exercises the account wire contract against the in-memory service. Checks HTTPS address validation, leading zeroes, two-step enrollment, private and shareable identifiers, throttling an unknown number across both spellings, username normalization, bio limits, stale edits, sign-out, and signing in again. The core fixture runner invokes these checks.
+Exercises the account wire contract against the in-memory service. Checks HTTPS address validation, leading zeroes, rejection of pending numbers, sign-in with grouped or ungrouped numbers after activation, private and shareable identifiers, throttling an unknown number across both spellings, username normalization, bio limits, stale edits, and sign-out. The core fixture runner invokes these checks.
 
 [Account contract checks](../../tests/SocialAccountsClientTests.cs)
 
