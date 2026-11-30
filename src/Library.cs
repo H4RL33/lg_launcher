@@ -202,6 +202,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableTranslucency { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableContextMenuTranslucency { get; set; }
         [DataMember(EmitDefaultValue = false)] public string DefaultAccentColour { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableArtworkAccent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ReduceMotion { get; set; }
@@ -209,6 +210,8 @@ namespace LGLauncher
         [DataMember] public bool UseGameLogos { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PlayThemeMusic { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisablePlaytimeTracking { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableSocialTools { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableSocialActivitySharing { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTilePlaytime { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTileModIndicator { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileColumns { get; set; }

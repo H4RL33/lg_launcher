@@ -538,4 +538,8 @@
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="CornerRadius" Value="{DynamicResource LG.PanelRadius}"/>
     </Style>
+    <Style Selector="Border.social-avatar">
+        <Setter Property="Background" Value="{DynamicResource LG.SurfaceRaised}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
+    </Style>
 </Styles>

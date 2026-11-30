@@ -47,6 +47,7 @@ internal sealed partial class App : Application
                             {
                                 if (Program.VerificationMode == "--verify-mods-ui") await launcher.VerifyModsOnly(preview);
                                 else if (Program.VerificationMode == "--verify-web") await launcher.VerifyWeb(preview);
+                                else if (Program.VerificationMode == "--verify-social") await launcher.VerifySocialTools(preview);
                                 else if (Program.VerificationMode == "--verify-transfers") await launcher.VerifyTransfersOnly(preview);
                                 else if (Program.VerificationMode == "--verify-transfer-reopen") launcher.VerifyTransferReopen(preview);
                                 else await launcher.VerifyMigration(preview, Program.VerificationMode == "--verify-migration");

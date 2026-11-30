@@ -5,7 +5,8 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="CoreTests.cs;QbittorrentConnectionTests.cs" />
-    <Compile Include="../src/Library.cs;../src/ProfileStorage.cs;../src/SteamCatalog.cs;../src/GameSessions.cs;../src/LauncherNotifications.cs;../src/QbittorrentConnection.cs" LinkBase="Core" />
+    <Compile Include="CoreTests.cs;QbittorrentConnectionTests.cs;SocialAccountsClientTests.cs;SocialAccountsFixture.cs;SocialAccountsFixture.Friends.cs;SocialAccountsFixture.Proof.cs" />
+    <Compile Include="../src/Library.cs;../src/ProfileStorage.cs;../src/SteamCatalog.cs;../src/GameSessions.cs;../src/LauncherNotifications.cs;../src/SocialAccountsClient.cs;../src/SocialAccountsClient.Friends.cs;../src/SocialAccountsClient.Proof.cs" LinkBase="Core" />
+    <Compile Include="../src/QbittorrentConnection.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

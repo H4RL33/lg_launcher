@@ -1,4 +1,5 @@
 /build/
 /.build-work/
+/supabase/.temp/
 **/bin/
 **/obj/

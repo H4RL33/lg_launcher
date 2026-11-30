@@ -27,7 +27,7 @@ internal sealed partial class Launcher
 
     private void RefreshNotificationCount()
     {
-        var unread = _notifications.Items.Count(item => !item.Read);
+        var unread = _notifications.Items.Count(item => !item.Read && item.IsVisibleTo(SocialNotificationRecipient));
         NotificationCount.Text = unread == 0 ? "" : unread.ToString();
         NotificationCount.IsVisible = unread > 0;
         var name = unread == 0 ? "Notifications" : $"Notifications, {unread} unread";
@@ -45,10 +45,14 @@ internal sealed partial class Launcher
             RefreshNotificationCount();
             if (_page == Page.Notifications) Render();
             if (_windowsNotifications is not { } windows) return true;
+            var recipientSession = _socialSession;
+            Func<bool>? canShow = added.Any(item => item.IsSocial)
+                ? () => ReferenceEquals(_socialSession, recipientSession) && added.All(item => item.IsVisibleTo(SocialNotificationRecipient))
+                : null;
             if (added.Count == 1)
             {
                 var item = added[0];
-                windows.Notify(item.Title, item.Detail, () => OpenNotification(item, restore: true));
+                windows.Notify(item.Title, item.Detail, () => OpenNotification(item, restore: true), canShow);
             }
             else
             {
@@ -57,7 +61,7 @@ internal sealed partial class Launcher
                     if (_closed) return;
                     RestoreWindow();
                     Navigate(Page.Notifications);
-                });
+                }, canShow);
             }
             return true;
         }
@@ -96,7 +100,7 @@ internal sealed partial class Launcher
         CancellationToken token)
     {
         if (_verification || _closed) return;
-        var feedTitle = RssName(source);
+        var feedTitle = RssName(source, current);
         var recorded = _notifications.ObservedRss(source.Id);
         var gameTitles = _library.Games.Select(game => game.Title).ToArray();
         var batch = await Task.Run(() =>
@@ -215,7 +219,8 @@ internal sealed partial class Launcher
     private void RenderNotifications()
     {
         PageTitle.Text = "Notifications";
-        if (_notifications.Items.Count == 0)
+        var items = _notifications.Items.Where(item => item.IsVisibleTo(SocialNotificationRecipient)).ToArray();
+        if (items.Length == 0)
         {
             PageBody.Children.Add(Label("No notifications yet.", muted: true));
             return;
@@ -223,9 +228,9 @@ internal sealed partial class Launcher
 
         var markRead = ActionButton("Mark all as read", () => MarkNotificationsRead(), "quiet");
         markRead.HorizontalAlignment = HorizontalAlignment.Left;
-        markRead.IsEnabled = _notifications.Items.Any(item => !item.Read);
+        markRead.IsEnabled = items.Any(item => !item.Read);
         PageBody.Children.Add(markRead);
-        foreach (var item in _notifications.Items)
+        foreach (var item in items)
         {
             var row = ActionButton(item.Title, () => OpenNotification(item), "settings-row");
             var title = Label(item.Title);
@@ -247,7 +252,7 @@ internal sealed partial class Launcher
     {
         try
         {
-            _notifications.MarkRead(key);
+            _notifications.MarkRead(key, SocialNotificationRecipient);
             RefreshNotificationCount();
             if (_page == Page.Notifications) Render();
         }
@@ -259,7 +264,7 @@ internal sealed partial class Launcher
 
     private void OpenNotification(LauncherNotification item, bool restore = false)
     {
-        if (_closed) return;
+        if (_closed || !item.IsVisibleTo(SocialNotificationRecipient)) return;
         if (restore) RestoreWindow();
         MarkNotificationsRead(item.Key);
         switch (item.Kind)
@@ -275,6 +280,11 @@ internal sealed partial class Launcher
                 break;
             case LauncherNotificationKind.Update:
                 Navigate(Page.About);
+                break;
+            case LauncherNotificationKind.FriendGameStarted:
+            case LauncherNotificationKind.FriendRequestReceived:
+            case LauncherNotificationKind.FriendRequestAccepted:
+                if (!DialogHost.HasModal) _ = ShowSocialFriends();
                 break;
             case LauncherNotificationKind.Rss:
                 var article = FindRssNotificationArticle(item);
