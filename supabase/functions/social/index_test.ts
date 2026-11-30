@@ -9,12 +9,15 @@ function assert(condition: unknown, description: string): asserts condition {
     if (!condition) throw new Error(description);
 }
 
-function fixture(results: Record<string, unknown>[]) {
+function fixture(results: Record<string, unknown>[], proofNow?: () => number) {
     const calls: Record<string, unknown>[] = [];
     const handle = createSocialHandler({
         projectUrl: "https://fixture.invalid",
         serviceKey: "fixture-server-only-key",
         verifierKey: testKey,
+        proofEnabled: proofNow !== undefined,
+        proofThreshold: 1n << 63n,
+        proofNow,
         fetch: (input, init) => {
             assert(input === "https://fixture.invalid/rest/v1/rpc/loosey_social_v1", "RPC destination");
             const headers = new Headers(init?.headers);
@@ -27,6 +30,104 @@ function fixture(results: Record<string, unknown>[]) {
         },
     });
     return { handle, calls };
+}
+
+Deno.test("binds sign-in work to the source and canonical number and rejects invalid work", async () => {
+    let clock = Date.now();
+    const { handle, calls } = fixture([
+        { status: 204 },
+        { status: 204 },
+        { status: 204 },
+        { status: 204 },
+        { status: 204 },
+        { status: 204 },
+        { status: 204 },
+        { status: 204 },
+        { status: 200, expiresAt },
+        { status: 204 },
+        { status: 409, error: "invalid_proof" },
+        { status: 204 },
+    ], () => clock);
+    const uin = "0027418300495310";
+    const challengeResponse = await send(handle, "challenges", "POST", JSON.stringify({ action: "signin", uin }));
+    assert(challengeResponse.status === 200, "sign-in challenge issued");
+    const challenge = await challengeResponse.json();
+    assert(challenge.version === 1 && challenge.stages === 32 && challenge.expiresIn === 120, "bounded challenge");
+    assert(!JSON.stringify(challenge).includes(uin), "challenge response does not contain UIN");
+    const proof = await solveChallenge(challenge);
+    const attempt = (path: string, payload: object, ip?: string) =>
+        send(handle, path, "POST", JSON.stringify(payload), ip ? { "cf-connecting-ip": ip } : undefined);
+    assert((await attempt("sessions", { uin, proof }, "192.0.2.18")).status === 409, "different source denied");
+    assert((await attempt("sessions", { uin: "0027418300495311", proof })).status === 409, "different UIN denied");
+    assert((await attempt("registrations", { proof })).status === 409, "different action denied");
+    const badStamps = [proof.stamps[0].slice(1), ...proof.stamps.slice(1)];
+    assert((await attempt("sessions", { uin, proof: { ...proof, stamps: badStamps } })).status === 409, "malformed work denied");
+    const failedStamp = await failingFirstStamp(challenge);
+    assert((await attempt("sessions", { uin, proof: { ...proof, stamps: [failedStamp, ...proof.stamps.slice(1)] } })).status === 409,
+        "validly encoded work with a failed hash denied");
+    const duplicatedProof = JSON.stringify({ uin, proof }).replace('"stamps":', '"stamp\\u0073":[],"stamps":');
+    assert((await send(handle, "sessions", "POST", duplicatedProof)).status === 409, "duplicate decoded proof keys denied");
+    assert((await attempt("sessions", { uin: "0027-4183-0049-5310", proof })).status === 200, "valid work signed in");
+    assert(calls[8].action === "signin" && calls[8].proofNonce === challenge.seed &&
+        typeof calls[8].proofExpiresAt === "string" && !Object.hasOwn(calls[8], "proof"), "RPC receives replay metadata only");
+    assert((await attempt("sessions", { uin, proof })).status === 409, "replayed work stays rejected");
+    clock += 120_001;
+    assert((await attempt("sessions", { uin, proof })).status === 409, "expired work denied before sign-in");
+    assert(calls.length === 12 && !JSON.stringify(calls).includes(uin), "no raw UIN or unexpected RPC");
+});
+
+Deno.test("proves enrollment before issuing a UIN and keeps proof throttling separate", async () => {
+    const { handle, calls } = fixture([
+        { status: 429, retryAfter: 20 },
+        { status: 204 },
+        { status: 429, retryAfter: 35 },
+        { status: 204 },
+        { status: 201, expiresAt },
+    ], Date.now);
+    const challenge = () => send(handle, "challenges", "POST", '{"action":"reserve"}');
+    const refused = await challenge();
+    assert(refused.status === 429 && refused.headers.get("retry-after") === "20", "issuance limit retained");
+    const offer = await (await challenge()).json();
+    const proof = await solveChallenge(offer);
+    const enroll = () => send(handle, "registrations", "POST", JSON.stringify({ proof }));
+    const verificationLimit = await enroll();
+    assert(verificationLimit.status === 429 && verificationLimit.headers.get("retry-after") === "35", "verification limit retained");
+    assert((await enroll()).status === 201, "approved work issues the UIN");
+    assert(calls.map((call) => call.action).join(",") === "challenge,challenge,verify_proof,verify_proof,reserve",
+        "admission occurs before verification and credential access");
+});
+
+async function solveChallenge(challenge: { seed: string; threshold: string; challenge: string }) {
+    const input = new Uint8Array(60);
+    const seed = challenge.seed.match(/../g)!;
+    input.set(seed.map((value) => Number.parseInt(value, 16)));
+    const fields = new DataView(input.buffer);
+    const stamps: string[] = [];
+    for (let stage = 0; stage < 32; stage++) {
+        fields.setUint32(16, stage, true);
+        for (let stamp = 0n;; stamp++) {
+            fields.setBigUint64(52, stamp, true);
+            const digest = await crypto.subtle.digest("SHA-256", input);
+            if (new DataView(digest).getBigUint64(0, true) >= BigInt(challenge.threshold)) continue;
+            stamps.push(stamp.toString(16).padStart(16, "0"));
+            input.set(new Uint8Array(digest), 20);
+            break;
+        }
+    }
+    return { challenge: challenge.challenge, stamps };
+}
+
+async function failingFirstStamp(challenge: { seed: string; threshold: string }) {
+    const input = new Uint8Array(60);
+    input.set(challenge.seed.match(/../g)!.map((value) => Number.parseInt(value, 16)));
+    const fields = new DataView(input.buffer);
+    for (let stamp = 0n;; stamp++) {
+        fields.setBigUint64(52, stamp, true);
+        const digest = await crypto.subtle.digest("SHA-256", input);
+        if (new DataView(digest).getBigUint64(0, true) >= BigInt(challenge.threshold)) {
+            return stamp.toString(16).padStart(16, "0");
+        }
+    }
 }
 
 function send(

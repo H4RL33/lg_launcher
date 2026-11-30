@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,6 +14,8 @@ namespace LGLauncher;
 
 internal static class SocialAccountsClientTests
 {
+    private const string ProofVectorChallenge = "ABEiM0RVZneImaq7zN3u_wCw5i6iAQAA.m-wpiB9wcE213-0ZRrGFJU5YE1fBqEoCsnVGsG7E7nM";
+
     internal static async Task Run(Action<bool, string> check)
     {
         check(SocialAccountsClient.NormalizeUin("0027-4183-0049-5310") == "0027418300495310" &&
@@ -63,6 +67,7 @@ internal static class SocialAccountsClientTests
         }
         await Reject(() => client.SignIn("8827-4183-0049-5310", token), HttpStatusCode.TooManyRequests,
             "The fixture throttles both spellings of the same unknown number under a single limit");
+        await CheckProofWork(check);
         await CheckAvatars(check);
         await CheckFriends(check);
 
@@ -77,6 +82,198 @@ internal static class SocialAccountsClientTests
             {
                 check(true, message);
             }
+        }
+    }
+
+    private static async Task CheckProofWork(Action<bool, string> check)
+    {
+        var endpoint = new Uri("https://social.fixture/");
+        var token = CancellationToken.None;
+        using var fixture = new ProofVectorFixture();
+        using var client = new SocialAccountsClient(endpoint, fixture);
+        var stages = new List<int>();
+        await client.BeginEnrollment(token, new InlineProgress(stages.Add));
+        check(fixture.ChallengeBody == "{\"action\":\"reserve\"}" && fixture.SubmittedBody is not null,
+            "Enrollment requests a proof challenge before making the reservation");
+        using var submitted = JsonDocument.Parse(fixture.SubmittedBody);
+        var proof = submitted.RootElement.GetProperty("proof");
+        // The Node crypto vector at a 2^62 threshold has one-digit counters.
+        var expectedStamps = "02024021600554252521215172000167".Select(counter => new string('0', 15) + counter);
+        check(proof.GetProperty("challenge").GetString() == ProofVectorChallenge &&
+            proof.GetProperty("stamps").EnumerateArray().Select(stamp => stamp.GetString()).SequenceEqual(expectedStamps),
+            "The complete chained proof matches the independent SHA-256 vector");
+        check(stages.SequenceEqual(Enumerable.Range(0, 33)), "The proof worker reports progress once for every completed stage");
+
+        using var enabled = new SocialAccountsFixture(null, () => "0027418300495310") { RequireProofOfWork = true };
+        using var enabledClient = new SocialAccountsClient(endpoint, enabled);
+        var proofCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var submissionGate = enabled.HoldNextProofSubmission();
+        var enrollment = enabledClient.BeginEnrollment(token, new InlineProgress(stage =>
+        {
+            if (stage == 32) proofCompleted.TrySetResult();
+        }));
+        try
+        {
+            await proofCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(!enrollment.IsCompleted, "The proof fixture can hold submission once the solver reports completion");
+        }
+        finally
+        {
+            submissionGate.TrySetResult();
+        }
+        var offer = await enrollment;
+        await enabledClient.Activate(offer, token);
+        await enabledClient.SignIn(offer.Uin, token);
+        check(enabled.RequestCount == 5 && offer.Uin == "0027-4183-0049-5310",
+            "Proof-backed reservation and grouped sign-in use one challenge each while activation stays unchanged");
+
+        using var legacy = new ProofVectorFixture(challengeStatus: HttpStatusCode.NotFound);
+        using var legacyClient = new SocialAccountsClient(endpoint, legacy);
+        stages.Clear();
+        await legacyClient.BeginEnrollment(token, new InlineProgress(stages.Add));
+        check(legacy.ChallengeBody is not null && legacy.SubmittedBody == "{}" && stages.Count == 0,
+            "A missing challenge endpoint preserves the legacy enrollment body");
+
+        await CheckProofFailures(endpoint, check);
+        await CheckProofCancellation(endpoint, check);
+    }
+
+    private static async Task CheckProofFailures(Uri endpoint, Action<bool, string> check)
+    {
+        var token = CancellationToken.None;
+        foreach (var status in new[] { HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
+        {
+            using var unavailable = new ProofVectorFixture(challengeStatus: status);
+            using var unavailableClient = new SocialAccountsClient(endpoint, unavailable);
+            try
+            {
+                await unavailableClient.BeginEnrollment(token);
+                check(false, "A failed challenge cannot submit credentials without a proof");
+            }
+            catch (SocialAccountException error) when (error.Status == status)
+            {
+                check(unavailable.SubmittedBody is null && error.RetryAfter == TimeSpan.FromSeconds(7),
+                    "Challenge failures preserve the status and retry delay without submitting credentials");
+            }
+        }
+
+        var valid = new FixtureChallenge();
+        var invalid = new object[]
+        {
+            valid with { Version = 2 }, valid with { Stages = 31 }, valid with { ExpiresIn = 121 },
+            valid with { Seed = valid.Seed.ToUpperInvariant() }, valid with { Threshold = "6999999999999" },
+            valid with { Threshold = "18446744073709551616" }, valid with { Threshold = "07000000000000" },
+            valid with { Challenge = "YQ.Yg.Yw" }, valid with { Challenge = "YQ." + new string('A', 512) },
+            valid with { Challenge = ProofVectorChallenge.Remove(5, 1) },
+            valid with { Challenge = ProofVectorChallenge[..^1] },
+            valid with { Challenge = "+" + ProofVectorChallenge[1..] },
+            valid with { Seed = "01112233445566778899aabbccddeeff" },
+            new { Version = "1", valid.Challenge, valid.Seed, valid.Threshold, valid.Stages, valid.ExpiresIn }
+        };
+        foreach (var challenge in invalid)
+        {
+            using var malformed = new ProofVectorFixture(challenge);
+            using var malformedClient = new SocialAccountsClient(endpoint, malformed);
+            try
+            {
+                await malformedClient.BeginEnrollment(token);
+                check(false, "The client must reject malformed or out-of-bounds proof challenges");
+            }
+            catch (InvalidDataException)
+            {
+                check(malformed.SubmittedBody is null, "A malformed or out-of-bounds challenge stops before proof submission");
+            }
+        }
+
+        using var stale = new ProofVectorFixture(valid with { ExpiresIn = 1 }, responseDelay: TimeSpan.FromMilliseconds(1100));
+        using var staleClient = new SocialAccountsClient(endpoint, stale);
+        try
+        {
+            await staleClient.BeginEnrollment(token);
+            check(false, "The client must reject a challenge that arrived too late");
+        }
+        catch (SocialAccountException error) when (error.Status == HttpStatusCode.Conflict)
+        {
+            check(stale.SubmittedBody is null, "Challenge lifetime includes the time spent receiving the challenge");
+        }
+
+        using var rejected = new ProofVectorFixture(submissionStatus: HttpStatusCode.Conflict);
+        using var rejectedClient = new SocialAccountsClient(endpoint, rejected);
+        try
+        {
+            await rejectedClient.BeginEnrollment(token);
+            check(false, "A proof rejection must be surfaced as a conflict");
+        }
+        catch (SocialAccountException error) when (error.Status == HttpStatusCode.Conflict)
+        {
+            check(rejected.SubmissionCount == 1 && rejected.SubmittedBody is not null,
+                "A rejected proof stops enrollment without a fallback submission");
+        }
+    }
+
+    private static async Task CheckProofCancellation(Uri endpoint, Action<bool, string> check)
+    {
+        using var canceled = new CancellationTokenSource();
+        using var cancelFixture = new ProofVectorFixture();
+        using var cancelClient = new SocialAccountsClient(endpoint, cancelFixture);
+        var stages = new List<int>();
+        try
+        {
+            await cancelClient.BeginEnrollment(canceled.Token, new InlineProgress(stage =>
+            {
+                stages.Add(stage);
+                if (stage == 1) canceled.Cancel();
+            }));
+            check(false, "Canceling the proof worker must interrupt enrollment");
+        }
+        catch (OperationCanceledException) when (canceled.IsCancellationRequested)
+        {
+            check(cancelFixture.SubmittedBody is null && stages.SequenceEqual([0, 1]),
+                "Cancellation interrupts proof work before a credential request is submitted");
+        }
+    }
+
+    private sealed class InlineProgress(Action<int> receive) : IProgress<int>
+    {
+        public void Report(int value) => receive(value);
+    }
+
+    private sealed record FixtureChallenge(int Version = 1, string Challenge = ProofVectorChallenge,
+        string Seed = "00112233445566778899aabbccddeeff", string Threshold = "4611686018427387904",
+        int Stages = 32, int ExpiresIn = 120);
+
+    private sealed class ProofVectorFixture(object challenge = null, HttpStatusCode challengeStatus = HttpStatusCode.OK,
+        TimeSpan responseDelay = default, HttpStatusCode submissionStatus = HttpStatusCode.Created) : HttpMessageHandler
+    {
+        internal string ChallengeBody { get; private set; }
+        internal string SubmittedBody { get; private set; }
+        internal int SubmissionCount { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content.ReadAsStringAsync(cancellationToken);
+            if (request.RequestUri.AbsolutePath == "/v1/challenges")
+            {
+                ChallengeBody = body;
+                if (responseDelay != default) await Task.Delay(responseDelay, cancellationToken);
+                var response = new HttpResponseMessage(challengeStatus)
+                {
+                    Content = JsonContent.Create(challenge ?? new FixtureChallenge())
+                };
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(7));
+                return response;
+            }
+            SubmittedBody = body;
+            SubmissionCount++;
+            return new HttpResponseMessage(submissionStatus)
+            {
+                Content = JsonContent.Create(new
+                {
+                    uin = "0027418300495310",
+                    enrollmentToken = new string('A', 64),
+                    expiresAt = DateTimeOffset.UtcNow.AddMinutes(5)
+                })
+            };
         }
     }
 

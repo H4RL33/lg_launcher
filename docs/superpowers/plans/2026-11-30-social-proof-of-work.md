@@ -1,6 +1,6 @@
 # Social proof-of-work benchmark and plan
 
-Aim for a roughly ten-second median on a representative gaming desktop before increasing the shared-IP allowance for successful proofs. Keep existing production limits during benchmarking.
+Aim for a roughly ten-second median on a representative gaming desktop. This document records the pilot benchmark and rollout decisions. The deployed protocol and current limits are documented with the [account service](../../source/social-service.md#supabasefunctionssocialproofts).
 
 ## Reference hardware
 
@@ -12,9 +12,11 @@ A single worker ran Release-mode .NET 10 on Windows with a Ryzen 9 5950X. Each a
 
 After warm-up, three three-second samples produced 4.26, 4.20, and 3.66 million hashes per second. The median throughput gives a prototype threshold of `14,066,934,892,226` for approximately 42 million expected hashes across all stages. Three complete solves at that threshold took 12.00, 13.79, and 7.61 seconds. This is a small sample. Measure full solves on both X3D models and a slower supported PC before selecting a production threshold. Report median and 95th percentile under normal use and while a game runs.
 
+The initial hosted trial uses the prototype threshold. The Windows launcher client measured 10.90 seconds for enrollment and 8.58 seconds for sign-in on the 5950X. These timings cover the local solve only. The other reference processors still need direct measurements.
+
 ## Rollout
 
 1. Prototype a versioned, short-lived server challenge with one required proof per protected request. Bind it to the action, source, and a server-keyed digest of the normalized request. Keep raw sign-in numbers and tokens out of challenge data and logs. Verify the server signature, expiry, fixed proof length, and all stage results before attempting the protected operation. Atomically consume a challenge nonce in the shared datastore so it can authorize the operation once.
 2. Start with enrollment issuance and sign-in on a development endpoint. Reuse the activation offer for the immediate activation step. Run the solver on a cancellable worker and show progress in the modal. Test cancellation, expiry, replay, concurrent submissions, invalid input and interruption. Routine presence updates, avatar reads and sign-out keep their existing paths.
 3. Compare client solve time and server verification cost across the reference PCs and optimized solvers. Keep hard endpoint, network, and candidate budgets because optimized hardware can process many challenges. Throttle issuance and verification independently and preserve `Retry-After`.
-4. Once the gated flow meets the timing and abuse tests, trial increasing the sign-in source allowance for verified proofs from 10 to 40 per 15 minutes. Keep the five per candidate and the current global allowance during the trial. Evaluate shared-network throttling, solve abandonment, server load and bad-proof volume before increasing other allowances. Keep rollback and compatibility for older launchers explicit in the rollout.
+4. Trial a verified allowance of 40 per source and 180 per network per 15 minutes, with 20 for each enrollment action per source. Keep the five per candidate and shared global limits. Legacy clients keep their original limits. Evaluate timing on the remaining reference CPUs and review solve abandonment, server load, and bad-proof volume before increasing the allowance or requiring proofs from all clients.

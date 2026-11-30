@@ -54,9 +54,15 @@ Steam images are staged beside the target cache entry and decoded before publica
 
 ## `src/SocialAccountsClient.cs`
 
-Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
+Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It obtains proof of work before requesting a new UIN or signing in. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
 
 [Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
+
+## `src/SocialAccountsClient.Proof.cs`
+
+Requests an action-bound challenge from `POST /v1/challenges`, validates the wire format and difficulty, and runs the 32-stage SHA-256 solve on one background worker. Completion reports the number of accepted stages to the caller. The worker checks cancellation between batches and stops when the challenge expires. A service that answers the challenge request with `404` uses the legacy request path. A malformed challenge, a throttled request, or a rejected proof returns the error to the caller.
+
+[Account proof client](../../src/SocialAccountsClient.Proof.cs) · [Hosted proof protocol](social-service.md#supabasefunctionssocialproofts)
 
 ## `src/SocialAccountsClient.Friends.cs`
 

@@ -151,9 +151,15 @@ Extends the in-memory account transport with friend requests, participant avatar
 
 [Friends fixture](../../tests/SocialAccountsFixture.Friends.cs)
 
+## `tests/SocialAccountsFixture.Proof.cs`
+
+Adds opt-in proof challenges to the in-memory account transport. The fixture verifies the chained hashes and enforces one submission per challenge. Its held submission lets the Windows fixture capture the verification state before the account request completes.
+
+[Proof fixture](../../tests/SocialAccountsFixture.Proof.cs)
+
 ## `tests/SocialAccountsClientTests.cs`
 
-Exercises the account wire contract against the in-memory service. Checks HTTPS validation, both UIN formats, activation, throttling, profile edits, authenticated avatar reads, and sign-out. Friends checks cover pending avatar access and revocation, request event recipients and expiry, accepted presence, and compatibility with older snapshots. The core fixture runner invokes these checks.
+Exercises the account wire contract against the in-memory service. Checks HTTPS validation, both UIN formats, activation, throttling, profile edits, authenticated avatar reads, and sign-out. Proof-of-work checks cover the shared hash vector, both protected operations, cancellation, validation and compatibility. Friends checks cover pending avatar access and revocation, request event recipients and expiry, accepted presence, and compatibility with older snapshots. The core fixture runner invokes these checks.
 
 [Account contract checks](../../tests/SocialAccountsClientTests.cs)
 

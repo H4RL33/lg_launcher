@@ -5,6 +5,7 @@ const configuration = {
     serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
     secretKeys: Deno.env.get("SUPABASE_SECRET_KEYS"),
     verifierKey: Deno.env.get("LOOSEY_UIN_HMAC_KEY")?.trim(),
+    proofEnabled: Deno.env.get("LOOSEY_SOCIAL_POW") !== "off",
 };
 
 if (!configuration.projectUrl) console.warn("Loosey Accounts: project URL is missing.");

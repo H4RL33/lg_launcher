@@ -45,7 +45,12 @@ internal sealed partial class Launcher
         Require(SocialProfileButton.IsVisible && _socialWidgetUsername?.Text == "Sign in" &&
             _socialWidgetChevron?.IsVisible == false && fixture.RequestCount == 0,
             "The signed-out widget did not offer sign-in without contacting the service.");
-        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) };
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var workArea = screen?.WorkingArea.Size.ToSize(screen.Scaling);
+        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => (Math.Min(size.Item1, (int)(workArea?.Width ?? 1616) - 16),
+                Math.Min(size.Item2, (int)(workArea?.Height ?? 916) - 16)))
+            .Distinct().ToArray();
         foreach (var (width, height) in sizes)
         {
             await ResizeWindow(width, height);
@@ -208,6 +213,59 @@ internal sealed partial class Launcher
         toggle.IsChecked = true;
         Require(SocialEnabled && SocialProfileButton.IsVisible && _socialSession == null,
             "Re-enabling Social did not restore titlebar sign-in.");
+        var previousClient = _socialAccounts;
+        using var proofFixture = new SocialAccountsFixture(null, () => "8174002084329140") { RequireProofOfWork = true };
+        using var proofClient = new SocialAccountsClient(new Uri("https://social.fixture/"), proofFixture);
+        _socialAccounts = proofClient;
+        var proofDialog = ShowSocialTools();
+        await WaitFor(() => ActiveModDialog is { } form && form.Body.Children.OfType<TextBlock>().Any(label =>
+            label.Text?.Contains("proof-of-work challenge", StringComparison.Ordinal) == true &&
+            label.Text.Contains("CPU", StringComparison.Ordinal)), "The sign-in prompt did not explain proof of work.");
+        dialog = ActiveModDialog!;
+        foreach (var (width, height) in sizes)
+        {
+            await Resize(width, height);
+            Require(ActionNamed("Create account").IsEffectivelyVisible && ActionNamed("Sign in").IsEffectivelyVisible,
+                "The proof-of-work explanation overflowed the sign-in form.");
+            Capture(Path.Combine(captures, $"social-proof-explanation-{width}.png"));
+        }
+        var reserveProof = proofFixture.HoldNextProofSubmission();
+        Press(ActionNamed("Create account"));
+        try
+        {
+            await WaitFor(ProofIsSubmitting, "The UIN enrollment did not solve and display proof progress.");
+            Require(EnrollmentNumber() == null && ActionNamed("Close").IsEnabled && !ActionNamed("Create account").IsEnabled,
+                "Enrollment exposed a number early or blocked cancellation while proving.");
+            foreach (var (width, height) in sizes)
+            {
+                await Resize(width, height);
+                Require(ProofIsSubmitting(), "Proof progress disappeared during resizing.");
+                Capture(Path.Combine(captures, $"social-proof-enrollment-{width}.png"));
+            }
+        }
+        finally { reserveProof.TrySetResult(); }
+        await WaitFor(() => EnrollmentNumber()?.Text == "8174-0020-8432-9140" && _socialSession != null,
+            "Enrollment did not issue and activate a UIN after verification.");
+        Press(ActionNamed("Continue to profile"));
+        await WaitFor(() => FieldNamed("Username") != null, "The proof-backed account did not open its profile.");
+        Press(ActionNamed("Sign out"));
+        await WaitFor(() => VisibleStatus("Signed out."), "The proof-backed account did not sign out.");
+        FieldNamed("Private sign-in number")!.Text = "8174-0020-8432-9140";
+        var signInProof = proofFixture.HoldNextProofSubmission();
+        Press(ActionNamed("Sign in"));
+        try
+        {
+            await WaitFor(ProofIsSubmitting, "Sign-in did not solve and display proof progress.");
+            Require(_socialSession == null, "Sign-in completed before the service accepted proof.");
+        }
+        finally { signInProof.TrySetResult(); }
+        await WaitFor(() => FieldNamed("Username") != null && _socialSession != null,
+            "Valid proof did not complete sign-in.");
+        Press(ActionNamed("Sign out"));
+        await WaitFor(() => VisibleStatus("Signed out."), "The second proof-backed session did not sign out.");
+        dialog.Close();
+        await proofDialog;
+        _socialAccounts = previousClient;
         Capture(preview);
 
         Button? SocialSettingsRow() => PageBody.Children.OfType<Button>()
@@ -222,6 +280,8 @@ internal sealed partial class Launcher
         Button AvatarAction(string text) => dialog.Body.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, text));
         bool VisibleStatus(string text) => dialog.Body.Children.OfType<TextBlock>()
             .Any(label => label.Text == text && label.IsEffectivelyVisible);
+        bool ProofIsSubmitting() => VisibleStatus("Submitting proof of work…") &&
+            dialog.Body.Children.OfType<ProgressBar>().Any(bar => bar.IsEffectivelyVisible && bar.Value == bar.Maximum);
         static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
         ContextMenu OpenMenu()

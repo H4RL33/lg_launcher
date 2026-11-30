@@ -1,11 +1,16 @@
+import { defaultProofThreshold, issueChallenge, type ProofAction, verifyProof } from "./proof.ts";
+
 type FriendAction = "request" | "accept" | "remove" | "sync" | "avatar";
-type Action = "reserve" | "activate" | "signin" | "get" | "patch" | "revoke" | FriendAction;
+type Action = ProofAction | "challenge" | "verify_proof" | "activate" | "get" | "patch" | "revoke" | FriendAction;
 
 interface HandlerOptions {
     projectUrl?: string;
     serviceKey?: string;
     secretKeys?: string;
     verifierKey?: string;
+    proofEnabled?: boolean;
+    proofThreshold?: bigint;
+    proofNow?: () => number;
     fetch?: typeof fetch;
 }
 
@@ -32,11 +37,14 @@ interface Command extends Partial<RequestError> {
     status?: string;
     game?: string;
     activityId?: string;
+    proofNonce?: string;
+    proofExpiresAt?: string;
 }
 
 interface ParsedBody {
     fields: Record<string, unknown> | null;
     unique: boolean;
+    byteLength?: number;
     tooLarge?: boolean;
 }
 
@@ -56,6 +64,7 @@ interface RpcResult {
 }
 
 const routes = new Map<string, Action>([
+    ["POST /v1/challenges", "challenge"],
     ["POST /v1/registrations", "reserve"],
     ["POST /v1/registrations/activate", "activate"],
     ["POST /v1/sessions", "signin"],
@@ -87,6 +96,8 @@ const maxAllocationAttempts = 4;
 const avatarBytes = 128 * 128 * 4;
 const avatarBase64Length = Math.ceil(avatarBytes / 3) * 4;
 const profileBodyLimit = 128 * 1024;
+const credentialBodyLimit = 512;
+const proofBodyLimit = 2048;
 
 function reply(status: number, body?: object, extra?: HeadersInit): Response {
     const headers = new Headers(extra);
@@ -105,6 +116,8 @@ function rpcRejection(result: RpcResult, publicRejection: string): Response {
     switch (result.status) {
         case 401:
             return error(401, publicRejection);
+        case 409:
+            return result.error === "invalid_proof" ? error(409, "invalid_proof") : error(503, "unavailable");
         case 412:
             return error(412, "revision_conflict");
         case 413:
@@ -138,7 +151,7 @@ function fromHex(value: string): Uint8Array<ArrayBuffer> {
 }
 
 function importHmac(secret: BufferSource): Promise<CryptoKey> {
-    return crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
 function hmac(key: CryptoKey, text: string): Promise<ArrayBuffer> {
@@ -206,7 +219,7 @@ function addressParts(header: string | null): { source: string; network: string 
     return { source: address, network: `${groups.slice(0, 4).join(":")}::/64` };
 }
 
-async function readJson(request: Request, limit: number, signal: AbortSignal): Promise<ParsedBody> {
+async function readJson(request: Request, limit: number, signal: AbortSignal, allowProof = false): Promise<ParsedBody> {
     const advertisedLength = request.headers.get("content-length");
     if (advertisedLength !== null && Number(advertisedLength) > limit) return { ...emptyBody, tooLarge: true };
     if (!request.body) return emptyBody;
@@ -236,23 +249,26 @@ async function readJson(request: Request, limit: number, signal: AbortSignal): P
         reader.releaseLock();
     }
 
+    const rejected = { ...emptyBody, byteLength: total };
     const mediaType = request.headers.get("content-type") ?? "";
-    if (!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(mediaType)) return emptyBody;
+    if (!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(mediaType)) return rejected;
 
     try {
         const json = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, total));
         const data = JSON.parse(json);
-        if (!data || typeof data !== "object" || Array.isArray(data)) return emptyBody;
+        if (!data || typeof data !== "object" || Array.isArray(data)) return rejected;
 
         // JSON.parse replaces duplicate keys. Count separators outside quoted strings to reject them.
-        // Accepted bodies are flat, so each field contributes one colon.
+        // The proof object is the only accepted nested object. Its stamps are a flat array.
+        const proof = allowProof ? data.proof : undefined;
+        const proofFields = proof && typeof proof === "object" && !Array.isArray(proof) ? Object.keys(proof).length : 0;
         let separators = 0;
         for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"|:/gs)) {
             if (token === ":") separators++;
         }
-        return { fields: data, unique: separators === Object.keys(data).length };
+        return { fields: data, unique: separators === Object.keys(data).length + proofFields, byteLength: total };
     } catch {
-        return emptyBody;
+        return rejected;
     }
 }
 
@@ -260,6 +276,7 @@ function hasAllowedFields(body: ParsedBody, ...allowed: string[]): boolean {
     return body.fields !== null && body.unique &&
         Object.entries(body.fields).every(([name, value]) =>
             allowed.includes(name) && (typeof value === "string" ||
+                (name === "proof" && value !== null && typeof value === "object" && !Array.isArray(value)) ||
                 (value === null && (name === "avatar" || name === "game" || name === "activityId")))
         );
 }
@@ -388,6 +405,9 @@ function defaultSecretKey(encoded: string | undefined): string | undefined {
 
 export function createSocialHandler(options: HandlerOptions): (request: Request) => Promise<Response> {
     const { projectUrl, verifierKey, fetch: send = fetch } = options;
+    const proofEnabled = options.proofEnabled === true;
+    const threshold = options.proofThreshold ?? defaultProofThreshold;
+    const proofNow = options.proofNow ?? Date.now;
     const modernKey = defaultSecretKey(options.secretKeys);
     const serviceKey = modernKey ?? options.serviceKey;
     if (!projectUrl || !serviceKey || !verifierKey || !tokenPattern.test(verifierKey)) {
@@ -400,11 +420,12 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
     if (!modernKey) rpcHeaders.set("Authorization", `Bearer ${serviceKey}`);
     const keys = (async () => {
         const root = await importHmac(fromHex(verifierKey));
-        const [candidate, network] = await Promise.all([
+        const [candidate, network, proof] = await Promise.all([
             hmac(root, "loosey-social/v1:admission-candidate-key").then(importHmac),
             hmac(root, "loosey-social/v1:admission-network-key").then(importHmac),
+            hmac(root, "loosey-social/v1:proof-token-key").then(importHmac),
         ]);
-        return { root, candidate, network };
+        return { root, candidate, network, proof };
     })();
 
     const rpc = async (command: Command, signal: AbortSignal, endpoint = rpcUrl): Promise<RpcResult> => {
@@ -434,24 +455,59 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return { source: sourceDigest, network: networkDigest };
     }
 
-    async function credentials(action: Action, request: Request, signal: AbortSignal): Promise<Response> {
+    async function requestChallenge(request: Request, signal: AbortSignal): Promise<Response> {
+        const scope = await admission(request);
+        if (!scope) return error(503, "unavailable");
+        const admissionResult = await rpc({ action: "challenge", ...scope }, signal);
+        if (admissionResult.status !== 204) return rpcRejection(admissionResult, "invalid_proof_request");
+        const body = await readJson(request, credentialBodyLimit, signal);
+        if (body.tooLarge) return error(413, "body_too_large");
+        const action = body.fields?.action;
+        const digits = canonicalUin(body.fields?.uin);
+        if (action === "reserve" && hasAllowedFields(body, "action") ||
+            action === "signin" && digits !== undefined && hasAllowedFields(body, "action", "uin")) {
+            const { proof } = await keys;
+            return reply(200, await issueChallenge(proof, { action, source: scope.source, digits, threshold }, proofNow()));
+        }
+        return error(422, "invalid_proof_request");
+    }
+
+    async function credentials(action: ProofAction | "activate", request: Request, signal: AbortSignal): Promise<Response> {
         const scope = await admission(request);
         if (!scope) return error(503, "unavailable");
 
-        const body = await readJson(request, 512, signal);
-        const { root, candidate } = await keys;
+        const allowsProof = proofEnabled && action !== "activate";
+        const body = await readJson(request, allowsProof ? proofBodyLimit : credentialBodyLimit, signal, allowsProof);
+        const hasProof = allowsProof && body.fields !== null && Object.hasOwn(body.fields, "proof");
+        const { root, candidate, proof: proofKey } = await keys;
         const command: Command = { action, ...scope };
-        if (body.tooLarge) {
+        if (body.tooLarge || (!hasProof && (body.byteLength ?? 0) > credentialBodyLimit)) {
             return rpcRejection(await rpc({ ...command, ...bodyTooLarge }, signal), "invalid_credentials");
         }
 
+        const digits = canonicalUin(body.fields?.uin);
+        if (hasProof) {
+            const admissionResult = await rpc({ action: "verify_proof", ...scope }, signal);
+            if (admissionResult.status !== 204) return rpcRejection(admissionResult, "invalid_proof");
+            const allowed = action === "reserve" ? ["proof"] : ["uin", "proof"];
+            if (!hasAllowedFields(body, ...allowed) || (action === "signin" && digits === undefined)) {
+                return error(409, "invalid_proof");
+            }
+            const verified = await verifyProof(
+                proofKey, { action, source: scope.source, digits, threshold }, body.fields?.proof, proofNow(), signal,
+            );
+            if (!verified) return error(409, "invalid_proof");
+            Object.assign(command, verified);
+        }
+
         if (action === "reserve") {
-            if (!hasAllowedFields(body)) {
+            if (!hasProof && !hasAllowedFields(body)) {
                 const result = await rpc({ ...command, error: "invalid_registration", errorStatus: 422 }, signal);
                 return rpcRejection(result, "invalid_registration");
             }
 
-            for (let attempt = 0; attempt < maxAllocationAttempts; attempt++) {
+            const attempts = hasProof ? 1 : maxAllocationAttempts;
+            for (let attempt = 0; attempt < attempts; attempt++) {
                 const digits = newUin();
                 const enrollmentToken = randomHex(32);
                 const [verifier, enrollmentDigest] = await Promise.all([
@@ -469,10 +525,9 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
             return error(503, "unavailable");
         }
 
-        const digits = canonicalUin(body.fields?.uin);
         if (digits !== undefined) command.candidate = await keyedDigest(candidate, digits);
         const activate = action === "activate";
-        const allowed = activate ? ["uin", "enrollmentToken"] : ["uin"];
+        const allowed = activate ? ["uin", "enrollmentToken"] : hasProof ? ["uin", "proof"] : ["uin"];
         const enrollmentToken = activate ? body.fields?.enrollmentToken : undefined;
         if (
             digits === undefined || !hasAllowedFields(body, ...allowed) ||
@@ -568,11 +623,13 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         const relationshipId = request.method === "GET" ? friendAvatarPath.exec(path)?.[1]?.toLowerCase() : undefined;
         const action = routes.get(`${request.method} ${path}`) ?? (relationshipId ? "avatar" : undefined);
         if (!action || path === url.pathname || url.search || url.hash) return error(404, "unknown_route");
+        if (action === "challenge" && !proofEnabled) return error(404, "unknown_route");
         if (inFlight >= maxInFlight) return reply(429, { code: "rate_limited" }, { "Retry-After": "1" });
 
         inFlight++;
         try {
             const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]);
+            if (action === "challenge") return await requestChallenge(request, signal);
             if (isFriendAction(action)) return await privateFriends(action, request, signal, relationshipId);
             return await (action === "reserve" || action === "activate" || action === "signin"
                 ? credentials(action, request, signal)

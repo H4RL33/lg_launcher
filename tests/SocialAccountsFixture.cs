@@ -72,6 +72,13 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!RequireProofOfWork && request.Method == HttpMethod.Post && request.RequestUri is
+            { Scheme: "https", Query.Length: 0, Fragment.Length: 0, AbsolutePath: "/v1/challenges" })
+        {
+            // Treat an unsupported discovery probe as outside the legacy fixture's account request count.
+            return Error(HttpStatusCode.NotFound, "unknown_route");
+        }
+
         Interlocked.Increment(ref _requestCount);
         var inFlight = Interlocked.Increment(ref _inFlight);
         try
@@ -83,15 +90,22 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
 
             var route = (request.Method.Method, uri.AbsolutePath);
             var credentialRequest = route is ("POST", "/v1/registrations" or "/v1/registrations/activate" or "/v1/sessions");
+            var challengeRequest = route is ("POST", "/v1/challenges");
+            var proofSubmission = RequireProofOfWork && route is ("POST", "/v1/registrations" or "/v1/sessions");
             var profilePatch = route is ("PATCH", "/v1/me");
             var friendPost = route is ("POST", "/v1/friends/requests" or "/v1/friends/accept" or "/v1/friends/remove" or "/v1/friends/sync");
-            var hasBody = credentialRequest || profilePatch || friendPost;
-            var maxBytes = profilePatch ? MaxProfileBodyBytes : friendPost ? 4096 : MaxCredentialBodyBytes;
+            var hasBody = credentialRequest || challengeRequest || profilePatch || friendPost;
+            var maxBytes = profilePatch ? MaxProfileBodyBytes : friendPost ? 4096 : proofSubmission ? 2048 : MaxCredentialBodyBytes;
             if (hasBody && request.Content?.Headers.ContentLength > maxBytes)
                 return Error(HttpStatusCode.RequestEntityTooLarge, "body_too_large");
             using var document = hasBody
                 ? await ReadJsonAsync(request.Content, maxBytes, cancellationToken).ConfigureAwait(false)
                 : null;
+            if (proofSubmission && document?.RootElement is { ValueKind: JsonValueKind.Object } body &&
+                body.TryGetProperty("proof", out _) && Interlocked.Exchange(ref _proofSubmissionGate, null) is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
 
             lock (_gate)
             {
@@ -102,6 +116,7 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
 
                 var response = route switch
                 {
+                    ("POST", "/v1/challenges") => IssueProofChallenge(document, now),
                     ("POST", "/v1/registrations") => Reserve(document, now),
                     ("POST", "/v1/registrations/activate") => Authenticate(document, now, activate: true),
                     ("POST", "/v1/sessions") => Authenticate(document, now, activate: false),
@@ -139,8 +154,10 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
     {
         if (!_issuanceAttempts.TrySpend(now, EnrollmentAttempts))
             return Throttled(_issuanceAttempts.ExpiresAt - now);
-        if (ReadFields(document) is null)
+        if ((RequireProofOfWork ? ReadFields(document, "proof") : ReadFields(document)) is null)
             return Error(HttpStatusCode.UnprocessableEntity, "invalid_registration");
+        if (RequireProofOfWork && !VerifyProof(document, "reserve", uin: null, now))
+            return Error(HttpStatusCode.Conflict, "invalid_proof");
 
         foreach (var entry in _reservations)
             if (entry.Value.ExpiresAt <= now)
@@ -172,10 +189,13 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
         if (activate && !_activationAttempts.TrySpend(now, EnrollmentAttempts))
             return Throttled(_activationAttempts.ExpiresAt - now);
 
-        var fields = activate ? ReadFields(document, "uin", "enrollmentToken") : ReadFields(document, "uin");
+        var fields = activate ? ReadFields(document, "uin", "enrollmentToken") :
+            RequireProofOfWork ? ReadFields(document, "uin", "proof") : ReadFields(document, "uin");
         var digits = CanonicalUin(fields?.GetValueOrDefault("uin"));
         if (digits is null)
             return InvalidCredentials();
+        if (!activate && RequireProofOfWork && !VerifyProof(document, "signin", digits, now))
+            return Error(HttpStatusCode.Conflict, "invalid_proof");
         var retry = CandidateRetry(digits, now);
         if (retry > TimeSpan.Zero)
             return Throttled(retry);
@@ -382,9 +402,10 @@ internal sealed partial class SocialAccountsFixture : HttpMessageHandler
                     return null;
                 var kind = property.Value.ValueKind;
                 var nullAvatar = property.NameEquals("avatar") && kind == JsonValueKind.Null;
-                if (kind != JsonValueKind.String && !nullAvatar)
+                var objectProof = property.NameEquals("proof") && kind == JsonValueKind.Object;
+                if (kind != JsonValueKind.String && !nullAvatar && !objectProof)
                     return null;
-                if (!fields.TryAdd(property.Name, property.Value.GetString()))
+                if (!fields.TryAdd(property.Name, objectProof ? null : property.Value.GetString()))
                     return null;
             }
         }

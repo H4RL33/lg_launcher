@@ -75,10 +75,12 @@ internal sealed partial class SocialAccountsClient : IDisposable
         return value is { Length: 16 } && value.All(char.IsAsciiDigit) ? value : null;
     }
 
-    internal async Task<SocialEnrollment> BeginEnrollment(CancellationToken token)
+    internal async Task<SocialEnrollment> BeginEnrollment(CancellationToken token, IProgress<int>? proofProgress = null)
     {
+        var proof = await SolveRequestedProof("reserve", uin: null, proofProgress, token).ConfigureAwait(false);
+        object body = proof is null ? new { } : new { proof };
         using var response = await Send(HttpMethod.Post, "v1/registrations", HttpStatusCode.Created,
-            token, body: new { }).ConfigureAwait(false);
+            token, body: body).ConfigureAwait(false);
         var offer = await Read<SocialEnrollment>(response, token).ConfigureAwait(false);
         if (NormalizeUin(offer.Uin) is not { } digits || !ValidToken(offer.EnrollmentToken) || offer.ExpiresAt == default)
             throw new InvalidDataException("The service returned an invalid enrollment offer.");
@@ -94,9 +96,13 @@ internal sealed partial class SocialAccountsClient : IDisposable
         ReadSession("v1/registrations/activate", HttpStatusCode.Created,
             new { uin = NormalizeUin(offer.Uin), enrollmentToken = offer.EnrollmentToken }, token);
 
-    internal Task<SocialSession> SignIn(string uin, CancellationToken token) =>
-        ReadSession("v1/sessions", HttpStatusCode.OK,
-            new { uin = NormalizeUin(uin) ?? throw new ArgumentException("Enter a valid sign-in number.", nameof(uin)) }, token);
+    internal async Task<SocialSession> SignIn(string uin, CancellationToken token, IProgress<int>? proofProgress = null)
+    {
+        var digits = NormalizeUin(uin) ?? throw new ArgumentException("Enter a valid sign-in number.", nameof(uin));
+        var proof = await SolveRequestedProof("signin", digits, proofProgress, token).ConfigureAwait(false);
+        object body = proof is null ? new { uin = digits } : new { uin = digits, proof };
+        return await ReadSession("v1/sessions", HttpStatusCode.OK, body, token).ConfigureAwait(false);
+    }
 
     internal async Task SignOut(SocialSession session, CancellationToken token)
     {

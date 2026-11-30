@@ -54,12 +54,15 @@ internal sealed partial class Launcher
         var status = Label("", muted: true);
         status.IsVisible = false;
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var proofBar = new ProgressBar { Classes = { "lg-progress" }, Maximum = SocialAccountsClient.ProofStages, IsVisible = false };
+        AutomationProperties.SetName(proofBar, "Proof-of-work progress");
         using var lifetime = new CancellationTokenSource();
         var token = lifetime.Token;
         TextBox? privateNumber = null;
         TextBlock? enrollmentNumber = null;
         WriteableBitmap? avatarPreview = null;
         var busy = false;
+        var proofAttempt = 0;
         dialog.Closed += (_, _) =>
         {
             lifetime.Cancel();
@@ -76,6 +79,7 @@ internal sealed partial class Launcher
 
         void Reset()
         {
+            ClearProofProgress();
             privateNumber?.Clear();
             if (enrollmentNumber != null) enrollmentNumber.Text = "";
             privateNumber = null;
@@ -95,6 +99,9 @@ internal sealed partial class Launcher
         {
             Reset();
             dialog.Body.Children.Add(Label("Create an account or sign in with your private 16-digit number.", muted: true));
+            dialog.Body.Children.Add(Label(
+                "Your device solves any proof-of-work challenge before signing in or creating an account. This can take a moment depending on your CPU.",
+                muted: true));
             var number = ModalTextField(null, "Private sign-in number");
             number.PasswordChar = '●';
             number.IsUndoEnabled = false;
@@ -103,16 +110,19 @@ internal sealed partial class Launcher
             dialog.InitialFocus = number;
             Field(dialog.Body, "Private sign-in number", number);
             dialog.Body.Children.Add(status);
+            dialog.Body.Children.Add(proofBar);
             Action("Create account", async () =>
             {
-                var offer = await client.BeginEnrollment(token);
+                var offer = await client.BeginEnrollment(token, TrackProof());
                 if (token.IsCancellationRequested) return;
+                ClearProofProgress();
+                Message("Activating your account…");
                 SocialSession session;
                 try { session = await client.Activate(offer, token); }
                 catch (Exception error) when (!token.IsCancellationRequested && UnconfirmedResponse(error))
                 {
                     // Activation can succeed even when its response is lost.
-                    session = await client.SignIn(offer.Uin, token);
+                    session = await client.SignIn(offer.Uin, token, TrackProof());
                 }
                 if (token.IsCancellationRequested) return;
                 SetSocialSession(session);
@@ -125,9 +135,29 @@ internal sealed partial class Launcher
                     Message("Enter all 16 digits of your private sign-in number.", error: true);
                     return;
                 }
-                var session = await client.SignIn(digits, token);
+                var session = await client.SignIn(digits, token, TrackProof());
                 if (!token.IsCancellationRequested) await SignedIn(session);
             }, "primary");
+        }
+
+        IProgress<int> TrackProof()
+        {
+            var attempt = ++proofAttempt;
+            return new Progress<int>(completed =>
+            {
+                if (token.IsCancellationRequested || attempt != proofAttempt) return;
+                proofBar.Value = completed;
+                proofBar.IsVisible = true;
+                Message(completed >= SocialAccountsClient.ProofStages
+                    ? "Submitting proof of work…"
+                    : "Solving proof of work…");
+            });
+        }
+
+        void ClearProofProgress()
+        {
+            proofAttempt++;
+            proofBar.IsVisible = false;
         }
 
         void Enrollment(string uin)
@@ -362,9 +392,12 @@ internal sealed partial class Launcher
                 Message(error.Status switch
                 {
                     HttpStatusCode.Unauthorized => "The service could not verify that number or enrollment. Check the number or start again.",
+                    HttpStatusCode.Conflict => "The proof of work expired or was rejected. Try again.",
                     HttpStatusCode.TooManyRequests when error.RetryAfter is { TotalSeconds: > 0 } delay =>
                         $"Too many attempts. Try again in {Math.Ceiling(delay.TotalSeconds):0} seconds.",
                     HttpStatusCode.TooManyRequests => "Too many attempts. Try again later.",
+                    HttpStatusCode.UnprocessableEntity when privateNumber != null =>
+                        "The service could not start verification. Try again.",
                     HttpStatusCode.UnprocessableEntity => "Check the username and bio limits and try again.",
                     _ => "The service could not complete the request. Try again later."
                 }, error: true);
@@ -382,6 +415,7 @@ internal sealed partial class Launcher
             }
             finally
             {
+                ClearProofProgress();
                 busy = false;
                 foreach (var input in inputs) input.IsEnabled = true;
                 foreach (var action in dialog.Footer.Children.OfType<Button>()) action.IsEnabled = true;
