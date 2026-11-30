@@ -48,6 +48,9 @@ internal static class SocialAccountsClientTests
             "The account has a separate shareable friend code");
 
         var edited = await client.SaveProfile(session, profile.Revision, "Cafe\u0301", new string('a', 300), token);
+        var usage = await client.GetStorageUsage(session, token);
+        check(usage is { UsedBytes: 305, LimitBytes: 1_000_000_000 },
+            "Account storage reports saved UTF-8 bytes against exactly one decimal gigabyte");
         check(edited.Username == "Café" && edited.Bio.Length == 300 && edited.Revision != profile.Revision,
             "Social profile changes normalize text and return a new revision");
         await Reject(() => client.SaveProfile(session, profile.Revision, "Stale", "", token),
@@ -55,6 +58,8 @@ internal static class SocialAccountsClientTests
         await Reject(() => client.SaveProfile(session, edited.Revision, "Name", new string('a', 301), token),
             HttpStatusCode.UnprocessableEntity, "Social profile saves enforce the bio limit");
         await client.SignOut(session, token);
+        await Reject(() => client.GetStorageUsage(session, token), HttpStatusCode.Unauthorized,
+            "A revoked session cannot read private storage usage");
         await Reject(() => client.GetProfile(session, token), HttpStatusCode.Unauthorized, "Signing out revokes the account session");
 
         var recovered = await client.SignIn("0027418300495310", token);

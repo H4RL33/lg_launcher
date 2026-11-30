@@ -102,9 +102,13 @@ internal sealed partial class Launcher
         }
         if (WindowsGameCapture.IsAvailable)
         {
-            sections.Children.Add(Section("Loosey Overlay", PreferenceToggle("Capture screenshots",
+            var capture = PreferenceToggle("Capture screenshots",
                 "Press F12 while a game launched through Loosey Launcher is in the foreground. Originals are saved in Pictures/Loosey Captures.",
-                prefs.EnableLooseyOverlay, value => prefs.EnableLooseyOverlay = value, UpdateCaptureTracking)));
+                prefs.EnableLooseyOverlay, value => prefs.EnableLooseyOverlay = value, UpdateCaptureTracking);
+            var shutter = PreferenceToggle("Shutter sound", "Play a short shutter sound when a screenshot is saved.",
+                !prefs.DisableCaptureShutterSound, value => prefs.DisableCaptureShutterSound = !value,
+                overrideReason: () => prefs.EnableLooseyOverlay ? null : "Turn on Capture screenshots to change this setting.");
+            sections.Children.Add(Section("Loosey Overlay", new StackPanel { Spacing = 10, Children = { capture, shutter } }));
         }
 
         var reset = ActionButton("Reset", () =>

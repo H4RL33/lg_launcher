@@ -6,6 +6,8 @@ The Loosey Accounts project hosts the v0.2 enrollment, profile, friends, and pre
 
 The launcher solves a proof-of-work challenge before UIN reservation and sign-in. Account creation then activates the offer and displays the new number after the server confirms the session. An unactivated offer expires automatically.
 
+`GET /v1/me/storage` returns `{ usedBytes, limitBytes }` for the account identified by the live bearer. It uses the same session refresh, admission checks, and private response headers as `GET /v1/me`. The 1,000,000,000-byte limit covers shared screenshots, saved avatar pixels, and the UTF-8 bytes of the saved username and bio. Profile and screenshot requests that would increase usage beyond the limit return `409` with `storage_quota_exceeded`.
+
 ## `supabase/functions/social/index.ts`
 
 Starts the Edge Function and supplies its server-only environment variables to the handler. Set `LOOSEY_SOCIAL_POW=off` to disable challenge issuance and return new clients to the existing legacy limits. Apply the admission migration before deploying the function with proof enabled. [Edge Function entry point](../../supabase/functions/social/index.ts)
@@ -154,16 +156,30 @@ Upload clients can send a UUID in `Idempotency-Key` and keep it across retries o
 
 ## `supabase/migrations/20261130104821_loosey_community_screenshots.sql`
 
-Creates the private `loosey-screenshots` bucket and screenshot metadata. The Edge Function reserves measured bytes through a server-only RPC before writing a new object. The transaction serializes quota reservations across accounts. An account can reserve up to 1,000,000,000 bytes. The Free preview additionally caps its screenshot bucket at 900,000,000 bytes and 10,000 records. The 6,000,000 byte per-object limit suits standard Storage uploads. Supabase's Free allowance includes 1 GB of file storage shared across the organization and a project-wide 50 MB maximum per upload. [Storage usage](https://supabase.com/docs/guides/platform/manage-your-usage/storage-size) · [Upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits) · [Standard uploads](https://supabase.com/docs/guides/storage/uploads/standard-uploads)
+Creates the private `loosey-screenshots` bucket and screenshot metadata. The Edge Function reserves measured bytes through a server-only RPC before writing a new object. The [account storage migration](#supabasemigrations20261130111501_loosey_account_storage_quotasql) applies the shared quota for this account's content. The per-object limit is 6,000,000 bytes. Storage provider failures return `503 unavailable`. [Upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits) · [Standard uploads](https://supabase.com/docs/guides/storage/uploads/standard-uploads)
 
 An upload stays hidden until Storage records the reserved size and media type and the service publishes the post. Deletion hides the post before removing the object. The RPC reads Storage object metadata to confirm removal before releasing the reservation. Failed and interrupted writes stay charged until a later valid upload reclaims them after a ten-minute staging window. The same bounded cleanup retries interrupted deletions. When operating a preview with very little upload traffic, operators can examine old staging or deleting rows through the database and remove corresponding objects through the Storage API before releasing the metadata. Keep bucket versioning disabled so object deletion releases its bytes. [Screenshot migration](../../supabase/migrations/20261130104821_loosey_community_screenshots.sql) · [Storage deletion](https://supabase.com/docs/reference/javascript/storage-from-remove)
 
 ## `supabase/tests/community_screenshots.ts`
 
-Exercises the screenshot handler against a disposable PGlite database and a fixture Storage transport. It checks bucket and RPC role isolation, Steam App ID scoping, moderation by the owner, acceptance and revocation, notification timing, same-timestamp pagination, byte measurement, shared quota, interruption recovery, and idempotent uploads. Run it from the repository root.
+Exercises the screenshot handler against a disposable PGlite database and a fixture Storage transport. It checks bucket and RPC role isolation, Steam App ID scoping, moderation by the owner, acceptance and revocation, notification timing, same-timestamp pagination, byte measurement, independent account limits, interruption recovery, and idempotent uploads. Run it from the repository root.
 
 ```powershell
 deno test --allow-read --no-lock supabase/tests/community_screenshots.ts
 ```
 
 For a hosted verification, apply the migration to the disposable or explicitly authorized Supabase project and confirm that its global limit accommodates the bucket. Share a real AVIF and a Windows HDR JPEG XR using disposable accounts. Change visibility and remove the friendship while testing image reads as the other account. Confirm the object disappears from the bucket after the owner deletes the share. [Screenshot integration fixture](../../supabase/tests/community_screenshots.ts)
+
+## `supabase/migrations/20261130111501_loosey_account_storage_quota.sql`
+
+Backfills the per-account counter from existing profiles and every screenshot reservation. Profile writes account for the net change in saved username, bio, and avatar pixels in the same transaction as the profile revision. Screenshots charge their encoded byte length at reservation, keep it while staging, ready, or deleting, and release it only after Storage confirms removal. A retry of an existing upload keeps its original reservation.
+
+Account-row locks serialize changes to an owner's usage. Multi-account cleanup takes those locks in account ID order. For future user-generated content, count stored UTF-8 or binary payload bytes and apply the net change with `social_private.adjust_account_storage` inside the same transaction as the content mutation. Reserve before an external object write and release after removal. [Account storage migration](../../supabase/migrations/20261130111501_loosey_account_storage_quota.sql)
+
+## `supabase/tests/storage_quota.ts`
+
+Applies the account storage migration after seeding an existing profile and screenshots. It checks the exact byte boundary, UTF-8 and avatar accounting, independent account usage, competing profile and screenshot operations, profile revisions, and capacity released by deletion. Run it from the repository root. [Storage quota fixture](../../supabase/tests/storage_quota.ts)
+
+```powershell
+deno test --allow-read --no-lock supabase/tests/storage_quota.ts
+```

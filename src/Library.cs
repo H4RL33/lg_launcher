@@ -230,6 +230,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool DisableHardwareRendering { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool SetProcessPriority { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool EnableLooseyOverlay { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableCaptureShutterSound { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AutomaticUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool UsePreviewUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableContributionReminders { get; set; }

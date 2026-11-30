@@ -12,7 +12,7 @@ Per-user Setup and portable installations support the **Automatic updates** opt-
 
 Performance contains the Windows hardware rendering and process priority preferences. A saved hardware rendering change opens a restart prompt with Later and Restart now. Restart now requires games and busy operations to finish before handing off to a replacement process. **Set process priority** is off by default and takes effect on subsequent launches. It asks Windows for High CPU priority on the tracked game process.
 
-**Loosey Overlay** contains the **Capture screenshots** switch on Windows 10 version 1903 and later. The switch is off by default and applies immediately after the profile saves. [Loosey Overlay](capture.md)
+**Loosey Overlay** contains **Capture screenshots** and **Shutter sound** on Windows 10 version 1903 and later. Capture starts off. Once capture is enabled, the shutter plays after each successful save by default. Both switches apply immediately after the profile saves. [Loosey Overlay](capture.md)
 
 Miscellaneous contains Reset first-usage prompts, which clears the usage acknowledgement and automatic-update opt-in in the same save. The running launcher updates the Automatic updates switch and cancels any automatic update download before handoff. The reset row uses the shared disabled preference style while both prompts are pending.
 

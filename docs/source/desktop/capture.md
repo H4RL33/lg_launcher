@@ -2,15 +2,21 @@
 
 [Desktop source index](README.md) · [App Behaviour](settings.md#avalonialglauncherdesktoplauncherbehaviourcs)
 
-**Capture screenshots** is off by default. After enabling it in **Settings → App Behaviour → Loosey Overlay**, launch a game through the launcher and press **F12** while its window is in the foreground. The overlay announces when the shortcut becomes available and when a screenshot is saved. It uses a separate desktop window that leaves the game focused. Exclusive fullscreen games may prevent the notice from appearing or the capture from succeeding. Capture follows the launched executable that stays running during play.
+**Capture screenshots** is off by default. After enabling it in **Settings → App Behaviour → Loosey Overlay**, launch a game through the launcher and press **F12** while its window is in the foreground. The overlay announces when the shortcut becomes available. A successful save shows **Screenshot saved** and plays a short shutter cue. Turn off **Shutter sound** in the same section for silent capture. Exclusive fullscreen games may prevent the notice from appearing or the capture from succeeding. Capture follows the launched executable that stays running during play.
 
 Originals appear in **Pictures/Loosey Captures**. They retain the full pixel dimensions supplied by Windows Graphics Capture. Standard SDR displays use lossless PNG. HDR and other extended-colour displays use lossless half-float JPEG XR, as does capture when the display colour space cannot be determined. Protected content remains subject to Windows capture restrictions. File creation is local and independent of Social Tools sign-in.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Capture.cs`
 
-Hosts the shortcut while the preference is enabled and at least one game session is active. Matches the foreground window's process ID against the live game session and starts one capture at a time on a worker. The worker checks the target while waiting for a frame. Disabling the preference, ending the last game session or quitting the launcher cancels pending capture. The notice reuses the standard section and subdued label styles. It closes after three seconds, when gameplay loses focus, or when capture is disabled.
+Hosts the shortcut while the preference is enabled and at least one game session is active. Matches the foreground window's process ID against the live game session and starts one capture at a time on a worker. The worker checks the target while waiting for a frame. Disabling the preference, ending the last game session or quitting the launcher cancels pending capture. The notice reuses the standard section, subdued label and result icons in a separate window that keeps the game focused. Each notice takes the current appearance settings, including palette, accent, font, scale, corners, shadow and translucent tint. Both the launcher and Windows motion preferences govern its entrance fade. The notice closes after three seconds, when gameplay loses focus, or when capture is disabled. A completed result takes priority over the ready notice for the same foreground window.
 
 [Source](../../../avalonia/LGLauncher.Desktop/Launcher.Capture.cs) · [Game session tracking](../core.md#srcgamesessionscs)
+
+## `avalonia/LGLauncher.Desktop/WindowsCaptureSound.cs`
+
+Synthesises a short two-click mechanical shutter cue as mono PCM and caches the waveform in memory. Plays it on a worker after the original is successfully saved when **Shutter sound** is enabled. Windows plays it through the System Sounds audio session.
+
+[Source](../../../avalonia/LGLauncher.Desktop/WindowsCaptureSound.cs) · [Windows notification audio](https://learn.microsoft.com/en-us/windows/win32/coreaudio/notification-sounds-for-legacy-audio-applications)
 
 ## `avalonia/LGLauncher.Desktop/WindowsCaptureShortcut.cs`
 
@@ -38,4 +44,4 @@ Resolves the current Windows Pictures folder, including a redirected location. D
 
 ## Verify with a disposable library
 
-The [desktop migration fixture](verification.md#avalonialglauncherdesktoplauncherverificationcs) verifies the setting and notice at supported launcher widths. For an interactive capture, start the launcher with a disposable Windows account or a fixture Pictures folder and launch a windowed test executable registered in the fixture library. Check the notice and F12 with the test executable focused, switch to a separate window and verify no file is saved, then disable the setting and check that the shortcut stops. Verify PNG dimensions with SDR and use an HDR-capable display and viewer to confirm that JPEG XR retains highlight detail in HDR.
+The [desktop migration fixture](verification.md#avalonialglauncherdesktoplauncherverificationcs) verifies both settings and the notice at supported launcher widths. For an interactive capture, start the launcher with a disposable Windows account or a fixture Pictures folder and launch a windowed test executable registered in the fixture library. Press F12 with the test executable focused and check the saved notice and shutter cue. Turn off the sound and check a second capture is silent, then switch to a separate window and confirm the shortcut is unavailable until the game returns to the foreground. Verify PNG dimensions with SDR and use an HDR-capable display and viewer to confirm that JPEG XR retains highlight detail in HDR.

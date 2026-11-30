@@ -33,11 +33,15 @@ internal sealed record SocialProfile(string Username, string Bio, string FriendC
 }
 
 internal sealed record SocialAvatarUpdate(byte[]? Pixels);
+internal sealed record SocialStorageUsage(long UsedBytes, long LimitBytes);
 
-internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? retryAfter) : Exception("The Social Tools service rejected the request.")
+internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? retryAfter, string? code = null)
+    : Exception("The Social Tools service rejected the request.")
 {
     internal HttpStatusCode Status { get; } = status;
     internal TimeSpan? RetryAfter { get; } = retryAfter;
+    internal bool IsStorageQuotaExceeded => Status == HttpStatusCode.Conflict &&
+        code is "storage_quota_exceeded" or "screenshot_quota_exceeded";
 }
 
 internal sealed partial class SocialAccountsClient : IDisposable
@@ -45,6 +49,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
     internal const int AvatarSideLength = 128;
     internal const int AvatarPixelBytes = AvatarSideLength * AvatarSideLength * 4;
     internal const int AvatarFileLimit = 100_000;
+    internal const long AccountStorageLimitBytes = 1_000_000_000;
     private const string AvatarMediaType = "application/octet-stream";
     internal const string FriendCodeFormatHeader = "X-Loosey-Friend-Code";
     internal const string NumericFriendCodeFormat = "9-digit";
@@ -117,6 +122,17 @@ internal sealed partial class SocialAccountsClient : IDisposable
     {
         using var response = await Send(HttpMethod.Get, "v1/me", HttpStatusCode.OK, token, session).ConfigureAwait(false);
         return await ReadProfile(response, token).ConfigureAwait(false);
+    }
+
+    internal async Task<SocialStorageUsage> GetStorageUsage(SocialSession session, CancellationToken token)
+    {
+        using var response = await Send(HttpMethod.Get, "v1/me/storage", HttpStatusCode.OK, token, session).ConfigureAwait(false);
+        var usage = await Read<StorageResponse>(response, token).ConfigureAwait(false);
+        if (usage is not { UsedBytes: >= 0, LimitBytes: AccountStorageLimitBytes })
+        {
+            throw new InvalidDataException("The service returned invalid account storage usage.");
+        }
+        return new SocialStorageUsage(usage.UsedBytes, usage.LimitBytes);
     }
 
     internal async Task<SocialProfile> SaveProfile(SocialSession session, EntityTagHeaderValue revision, string username, string bio,
@@ -205,7 +221,28 @@ internal sealed partial class SocialAccountsClient : IDisposable
         var response = await _http.SendAsync(request, completion, token).ConfigureAwait(false);
         if (response.StatusCode == expected) return response;
         using (response)
-            throw new SocialAccountException(response.StatusCode, response.Headers.RetryAfter?.Delta);
+        {
+            var code = response.StatusCode == HttpStatusCode.Conflict
+                ? await ReadConflictCode(response, token).ConfigureAwait(false) : null;
+            throw new SocialAccountException(response.StatusCode, response.Headers.RetryAfter?.Delta, code);
+        }
+    }
+
+    private async Task<string?> ReadConflictCode(HttpResponseMessage response, CancellationToken token)
+    {
+        if (response.Content.Headers.ContentType?.MediaType != "application/json") return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(_http.Timeout);
+        try
+        {
+            await response.Content.LoadIntoBufferAsync(2048, deadline.Token).ConfigureAwait(false);
+            return (await Read<ErrorResponse>(response, deadline.Token).ConfigureAwait(false)).Code;
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException or InvalidDataException ||
+            error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private static async Task<T> Read<T>(HttpResponseMessage response, CancellationToken token) where T : class
@@ -228,5 +265,13 @@ internal sealed partial class SocialAccountsClient : IDisposable
         public required string FriendCode { get; init; }
         public string? NotificationIdentity { get; init; }
         public bool HasAvatar { get; init; }
+    }
+
+    private sealed record ErrorResponse(string? Code);
+
+    private sealed class StorageResponse
+    {
+        public required long UsedBytes { get; init; }
+        public required long LimitBytes { get; init; }
     }
 }

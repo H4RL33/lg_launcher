@@ -298,9 +298,10 @@ internal sealed partial class Launcher
         SocialAccountException { Status: HttpStatusCode.TooManyRequests } => "The service is busy. Try again in a moment.",
         SocialAccountException { Status: HttpStatusCode.NotFound } => "The Community Hub or this screenshot is unavailable.",
         SocialAccountException { Status: HttpStatusCode.RequestEntityTooLarge } => "This screenshot is larger than 6 MB.",
-        SocialAccountException { Status: HttpStatusCode.InsufficientStorage } => "Screenshot storage is full.",
+        SocialAccountException { IsStorageQuotaExceeded: true } => "This screenshot would exceed your 1 GB account storage allowance.",
+        SocialAccountException { Status: HttpStatusCode.InsufficientStorage or HttpStatusCode.ServiceUnavailable } =>
+            "Screenshot storage is temporarily unavailable.",
         SocialAccountException { Status: HttpStatusCode.Conflict, RetryAfter: not null } => "The upload is still being confirmed. Try again in a moment.",
-        SocialAccountException { Status: HttpStatusCode.Conflict } => "The screenshot quota or shared storage limit has been reached.",
         _ => fallback
     };
 }

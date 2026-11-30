@@ -17,6 +17,14 @@ The launcher holds the bearer session in memory. Closing the form cancels pendin
 
 [Social Tools source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.cs)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs`
+
+Shows the signed-in account's measured remote storage usage in Profile and the screenshot upload dialog using the shared progress bar. Profile uses the standard section panel. The upload dialog uses a compact header so the editing controls have more room. Every account has exactly 1 GB (1,000,000,000 bytes) for its stored profile content, avatar, and published content. The usage tooltip shows exact byte counts. The launcher refreshes the server total when the view opens and when a profile save redraws the section. An unavailable usage response leaves the limit visible and hides the progress bar.
+
+A quota rejection refreshes the total in the open form so it can reflect changes from another session.
+
+[Account storage view](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs) · [Community Hub](community.md)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs`
 
 Shows **Sign in** while signed out and the account beside the Windows caption controls while signed in. The username is optically centred against the avatar and menu chevron. The drop-down opens Profile or Friends and separates the sign-out action. Signing out clears the avatar, brings back **Sign in**, and requests session revocation. A saved profile updates the widget in the same session.

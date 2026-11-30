@@ -28,7 +28,7 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
-The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. [Loosey Overlay](desktop/capture.md)
+The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. `DisableCaptureShutterSound` records a preference for silent capture. Older profiles play the shutter after successful captures when the overlay is enabled. [Loosey Overlay](desktop/capture.md)
 
 An omitted `Colourway`, `WidgetRadius`, or `WidgetShadowStrength` uses Tokyo Night, 4 px, or 100% respectively. A radius of `-1` selects the original per-component theme radii. The optional `DisableContextMenuTranslucency` flag records the user's menu preference independently from `DisableTranslucency`. With both fields absent, glass is enabled globally and for menus. [Appearance settings](desktop/settings.md#avalonialglauncherdesktoplaunchersettingscs)
 
@@ -70,6 +70,8 @@ Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client an
 Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It obtains proof of work before requesting a new UIN or signing in. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. It requests the nine-digit shareable friend-code format and can still read legacy profiles. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
 
 [Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
+
+The signed-in account storage read validates a fixed 1,000,000,000-byte limit and a nonnegative measured usage value. The client reads a bounded conflict response to identify storage quota errors on profile and screenshot writes.
 
 ## `src/SocialAccountsClient.Proof.cs`
 

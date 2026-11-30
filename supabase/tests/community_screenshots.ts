@@ -8,6 +8,7 @@ const migrationNames = [
     "20261130075723_loosey_social_request_alerts.sql",
     "20261130104604_loosey_numeric_friend_codes.sql",
     "20261130104821_loosey_community_screenshots.sql",
+    "20261130111501_loosey_account_storage_quota.sql",
 ];
 
 const owner = "00000000-0000-0000-0000-000000000001";
@@ -305,8 +306,8 @@ Deno.test("Community Hub access, measured byte quota, upload cleanup, and screen
         const large = new Uint8Array(6_000_000);
         large.set(avif);
         new DataView(large.buffer).setUint32(32, large.length - 32);
-        const full = await (await call(share, 409, ownerToken, "POST", large)).json();
-        check(full.code === "screenshot_storage_full", "The shared quota did not block an over-budget upload");
+        const shared = await (await call(share, 201, ownerToken, "POST", large)).json();
+        check(shared.sizeBytes === large.byteLength, "Other accounts' usage must not reduce the owner's quota");
 
         await database.query(
             `insert into social_private.screenshots

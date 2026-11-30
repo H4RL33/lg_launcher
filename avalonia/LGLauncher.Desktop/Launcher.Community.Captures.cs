@@ -37,7 +37,9 @@ internal sealed partial class Launcher
         var canPost = client != null && session != null && game.SteamId > 0;
         var status = Label("Looking for captures…", muted: true);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var dialog = new ModalDialog("My captures", 620, footerLeading: status);
+        (Control View, Action Refresh)? storage = canPost && client is { } accountClient && session is { } accountSession
+            ? BuildAccountStorage(accountClient, accountSession, token, compact: true) : null;
+        var dialog = new ModalDialog("My captures", 620, header: storage?.View, footerLeading: status);
         dialog.Closed += (_, _) => lifetime.Cancel();
         using var closeOnSignOut = hubToken.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => dialog.Close()));
 
@@ -236,6 +238,7 @@ internal sealed partial class Launcher
             {
                 if (!token.IsCancellationRequested)
                 {
+                    if (error is SocialAccountException { IsStorageQuotaExceeded: true }) storage?.Refresh();
                     status.Text = CommunityErrorMessage(error, "Could not post the screenshot. Try again.");
                 }
             }

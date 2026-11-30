@@ -16,6 +16,8 @@ When a player requests a friend notification, accepted friends receive it in lau
 
 [Capture manager](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Captures.cs)
 
+The upload dialog shows the same 1 GB account storage allowance as Profile. The prepared image size remains next to the post action. Remote quota errors report the account limit, and temporary service errors report that storage is unavailable. [Account storage view](social.md#avalonialglauncherdesktoplaunchersocialstoragecs)
+
 ## `avalonia/LGLauncher.Desktop/CommunityScreenshotImage.cs`
 
 Encodes SDR derivatives as AVIF with the pinned Magick.NET codec. It bounds decoded dimensions, resizes without upscaling, strips metadata, and renders AVIF previews. HDR derivatives use floating-point scRGB JPEG XR when the player preserves HDR. The native Windows encoder preserves full precision at quality 100. Choosing HDR-to-SDR tone maps the capture before the AVIF encode. Hub image previews display SDR and allow a player to save the published HDR derivative.

@@ -35,6 +35,7 @@ interface Command extends Partial<RequestError> {
     bio?: string;
     avatar?: string | null;
     includeAvatar?: boolean;
+    includeStorage?: boolean;
     id?: string;
     status?: string;
     game?: string;
@@ -63,6 +64,8 @@ interface RpcResult {
     revision?: string;
     profile?: RpcFriend & { username: string; bio: string; hasAvatar: boolean };
     avatar?: string;
+    usedBytes?: number;
+    limitBytes?: number;
     friends?: RpcFriend[];
     incoming?: RpcFriend[];
     outgoing?: RpcFriend[];
@@ -79,6 +82,7 @@ const routes = new Map<string, Action>([
     ["POST /v1/sessions", "signin"],
     ["GET /v1/me", "get"],
     ["GET /v1/me/avatar", "get"],
+    ["GET /v1/me/storage", "get"],
     ["PATCH /v1/me", "patch"],
     ["DELETE /v1/session", "revoke"],
     ["POST /v1/friends/requests", "request"],
@@ -128,7 +132,9 @@ function rpcRejection(result: RpcResult, publicRejection: string): Response {
         case 401:
             return error(401, publicRejection);
         case 409:
-            return result.error === "invalid_proof" ? error(409, "invalid_proof") : error(503, "unavailable");
+            return result.error === "invalid_proof" || result.error === "storage_quota_exceeded"
+                ? error(409, result.error)
+                : error(503, "unavailable");
         case 412:
             return error(412, "revision_conflict");
         case 413:
@@ -419,6 +425,16 @@ function avatarReply(result: RpcResult): Response {
     return reply(200, pixels.buffer, { "Content-Type": "application/octet-stream" });
 }
 
+function storageReply(result: RpcResult): Response {
+    if (result.status !== 200) return rpcRejection(result, "invalid_session");
+    const { usedBytes, limitBytes } = result;
+    if (typeof usedBytes !== "number" || !Number.isSafeInteger(usedBytes) || usedBytes < 0 ||
+        typeof limitBytes !== "number" || !Number.isSafeInteger(limitBytes) || limitBytes <= 0) {
+        return error(503, "unavailable");
+    }
+    return reply(200, { usedBytes, limitBytes });
+}
+
 function defaultSecretKey(encoded: string | undefined): string | undefined {
     if (!encoded) return undefined;
     try {
@@ -592,12 +608,13 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         action: Action,
         request: Request,
         signal: AbortSignal,
-        includeAvatar: boolean,
+        path: string,
     ): Promise<Response> {
         const session = await privateSession(request);
         if (session instanceof Response) return session;
         const command: Command = { action, ...session };
-        if (includeAvatar) command.includeAvatar = true;
+        if (path === "/v1/me/avatar") command.includeAvatar = true;
+        if (path === "/v1/me/storage") command.includeStorage = true;
         if (action === "patch") {
             const body = await readJson(request, profileBodyLimit, signal);
             Object.assign(command, patchFields(request, body));
@@ -607,7 +624,8 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (action === "revoke") {
             return result.status === 204 ? reply(204) : rpcRejection(result, "invalid_session");
         }
-        return includeAvatar ? avatarReply(result) : profileReply(result, wantsNumericFriendCodes(request));
+        if (command.includeStorage) return storageReply(result);
+        return command.includeAvatar ? avatarReply(result) : profileReply(result, wantsNumericFriendCodes(request));
     }
 
     async function privateFriends(
@@ -689,7 +707,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
             if (isFriendAction(action)) return await privateFriends(action, request, signal, relationshipId);
             return await (action === "reserve" || action === "activate" || action === "signin"
                 ? credentials(action, request, signal)
-                : privateAccount(action, request, signal, path === "/v1/me/avatar"));
+                : privateAccount(action, request, signal, path));
         } catch {
             // Errors can contain credentials and profile contents. Send a fixed response without logging them.
             return error(503, "unavailable");

@@ -483,9 +483,9 @@ internal sealed partial class Launcher
             "App Behaviour did not enable contribution reminders by default.");
         Require(switches.Any(toggle => AutomationProperties.GetName(toggle) == "Always open Magnet links" && toggle.IsChecked == false),
             "App Behaviour did not default to confirming Magnet links.");
-        var overlayOptionCount = WindowsGameCapture.IsAvailable ? 1 : 0;
+        var overlayOptionCount = WindowsGameCapture.IsAvailable ? 2 : 0;
         var count = (OperatingSystem.IsWindows() ? 9 : 7) + overlayOptionCount;
-        var uncheckedCount = (OperatingSystem.IsWindows() ? 4 : 3) + overlayOptionCount;
+        var uncheckedCount = (OperatingSystem.IsWindows() ? 4 : 3) + (WindowsGameCapture.IsAvailable ? 1 : 0);
         Require(switches.Length == count && switches.Count(toggle => toggle.IsChecked != true) == uncheckedCount && !_library.Preferences.AutomaticUpdates,
             "App Behaviour did not display its persisted options or enable updates by opt-in.");
         Require(PageBody.GetVisualDescendants().OfType<Button>().All(button => button.Content as string != "Check for new updates"),
@@ -1573,9 +1573,13 @@ internal sealed partial class Launcher
             .SingleOrDefault(control => Equals(control.Header, "Loosey Overlay"));
         var screenshots = overlay?.GetVisualDescendants().OfType<ToggleSwitch>()
             .Single(control => AutomationProperties.GetName(control) == "Capture screenshots");
+        var shutter = overlay?.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(control => AutomationProperties.GetName(control) == "Shutter sound");
         Require(WindowsGameCapture.IsAvailable == (screenshots != null),
             "Loosey Overlay availability did not match Windows Graphics Capture support.");
         Require(screenshots == null || screenshots.IsChecked == false, "Loosey Overlay did not start off.");
+        Require(shutter == null || shutter is { IsChecked: true, IsEffectivelyEnabled: false },
+            "The shutter sound preference did not default to on or wait for capture to be enabled.");
         Require(priority.IsChecked == false, "Set process priority did not default to off under Performance.");
         Require(toggle.IsChecked == true && section.GetVisualDescendants().Contains(toggle),
             "Hardware rendering did not default to on under Performance.");
@@ -1605,7 +1609,7 @@ internal sealed partial class Launcher
                     priority.IsChecked = false;
                     Require(!_store.Load().Preferences.SetProcessPriority, "Set process priority could not be turned off.");
                 }
-                if (overlay != null && screenshots != null)
+                if (overlay != null && screenshots != null && shutter != null)
                 {
                     overlay.BringIntoView();
                     await Task.Delay(85);
@@ -1615,19 +1619,17 @@ internal sealed partial class Launcher
                         screenshots.IsChecked = true;
                         Require(_store.Load().Preferences.EnableLooseyOverlay && _captureShortcut == null,
                             "The screenshot opt-in did not save, or installed a hook without a game.");
+                        Require(shutter.IsEffectivelyEnabled, "Enabling capture did not make the shutter setting available.");
                         CaptureControl(overlay, Path.Combine(reports, "app-behaviour-loosey-overlay-enabled.png"));
-                        var center = this.PointToScreen(new Point(Bounds.Width / 2, Bounds.Height / 2));
-                        ShowCaptureNotice(new CaptureWindow(0, Environment.ProcessId, center), "Active · F12 to capture");
-                        try
-                        {
-                            await Task.Delay(85);
-                            Require(_captureNotice is { IsVisible: true, IsActive: false, ShowInTaskbar: false },
-                                "The overlay notice did not appear without taking focus.");
-                            CaptureControl(_captureNotice!, Path.Combine(reports, "loosey-overlay-notice.png"));
-                        }
-                        finally { CloseCaptureNotice(); }
+                        shutter.IsChecked = false;
+                        Require(_store.Load().Preferences.DisableCaptureShutterSound, "Turning off the shutter sound did not save.");
+                        CaptureControl(overlay, Path.Combine(reports, "app-behaviour-loosey-overlay-muted.png"));
+                        await VerifyCaptureNoticeAppearance(reports);
+                        shutter.IsChecked = true;
+                        Require(!_store.Load().Preferences.DisableCaptureShutterSound, "Turning on the shutter sound did not save.");
                         screenshots.IsChecked = false;
-                        Require(!_store.Load().Preferences.EnableLooseyOverlay, "Turning off screenshots did not save.");
+                        Require(!_store.Load().Preferences.EnableLooseyOverlay && !shutter.IsEffectivelyEnabled,
+                            "Turning off screenshots did not save or disable the shutter option.");
                     }
                     if (size.Width == 730) section.BringIntoView();
                 }
@@ -1680,6 +1682,75 @@ internal sealed partial class Launcher
 
         static Button RestartButton(ModalDialog dialog, string label) =>
             dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, label));
+    }
+
+    private async Task VerifyCaptureNoticeAppearance(string reports)
+    {
+        var center = this.PointToScreen(new Point(Bounds.Width / 2, Bounds.Height / 2));
+        var target = new CaptureWindow(0, Environment.ProcessId, center);
+        var prefs = _library.Preferences;
+        await CaptureNotice(CaptureNoticeKind.Ready, "Active · F12 to capture", "loosey-overlay-notice.png");
+        await CaptureNotice(CaptureNoticeKind.Saved, "Screenshot saved", "loosey-overlay-saved.png");
+
+        var previous = (prefs.InterfaceFont, prefs.InterfaceFontSize, prefs.InterfaceScalePercent, prefs.Colourway,
+            prefs.WidgetRadius, prefs.WidgetShadowStrength, prefs.DisableTranslucency, prefs.ReduceMotion, prefs.DefaultAccentColour);
+        try
+        {
+            prefs.InterfaceFont = "Consolas";
+            prefs.InterfaceFontSize = 18;
+            prefs.InterfaceScalePercent = 150;
+            prefs.Colourway = "Everforest";
+            prefs.WidgetRadius = 16;
+            prefs.WidgetShadowStrength = 0;
+            prefs.DisableTranslucency = true;
+            prefs.ReduceMotion = true;
+            prefs.DefaultAccentColour = "#E0AF68";
+            ApplyFont();
+            ApplyColourway();
+            ApplyWidgetTheme();
+            await CaptureNotice(CaptureNoticeKind.Saved, "Screenshot saved", "loosey-overlay-saved-custom.png");
+        }
+        finally
+        {
+            (prefs.InterfaceFont, prefs.InterfaceFontSize, prefs.InterfaceScalePercent, prefs.Colourway, prefs.WidgetRadius,
+                prefs.WidgetShadowStrength, prefs.DisableTranslucency, prefs.ReduceMotion, prefs.DefaultAccentColour) = previous;
+            ApplyFont();
+            ApplyColourway();
+            ApplyWidgetTheme();
+        }
+
+        async Task CaptureNotice(CaptureNoticeKind kind, string expected, string fileName)
+        {
+            ShowCaptureNotice(target, kind);
+            try
+            {
+                await Task.Delay(85);
+                var notice = _captureNotice ?? throw new InvalidOperationException("The overlay notice did not open.");
+                Require(notice is { IsVisible: true, IsActive: false, ShowInTaskbar: false },
+                    "The overlay notice did not appear without taking focus.");
+                var label = notice.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == expected);
+                var layout = (LayoutTransformControl)notice.Content!;
+                var surface = (Border)layout.Child!;
+                Require(Equals(label.FontFamily, FontFamily) && Equals(label.FontSize, this.FindResource("LG.Font.12")) &&
+                    Equals(label.Foreground, this.FindResource("LG.Muted")) &&
+                    layout.LayoutTransform is ScaleTransform scale && scale.ScaleX == EffectiveInterfaceScale &&
+                    notice.ActualThemeVariant == ActualThemeVariant,
+                    "The overlay notice did not use the active interface font, colourway or scale.");
+                Require(Equals(surface.CornerRadius, this.FindResource("LG.PanelRadius")) &&
+                    Equals(surface.BoxShadow, this.FindResource("LG.SmallShadow")) &&
+                    notice.FindResource("LG.Surface") is ISolidColorBrush fill &&
+                    this.FindResource("LG.Surface") is ISolidColorBrush mainFill && fill.Color == mainFill.Color &&
+                    fill.Opacity == (prefs.DisableTranslucency ? 1 : .94),
+                    "The overlay notice did not use the active surface, corners, shadow or translucency.");
+                if (kind == CaptureNoticeKind.Saved)
+                {
+                    var icon = notice.GetVisualDescendants().OfType<SymbolIcon>().Single();
+                    Require(Equals(icon.Foreground, this.FindResource("LG.Accent")), "The saved notice did not use the active accent.");
+                }
+                CaptureControl(notice, Path.Combine(reports, fileName));
+            }
+            finally { CloseCaptureNotice(); }
+        }
     }
 
     private async Task VerifySetupUpdates(string preview)

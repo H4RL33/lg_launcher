@@ -32,7 +32,7 @@ The App Behaviour fixture checks the rendering restart prompt in both directions
 
 The Setup fixture opens an isolated profile with a saved automatic-update opt-in. At 730, 1230, and 1600 pixels wide it checks the enabled switch and **Install update** action for per-user installs, or the release-page action for machine-wide installs. It verifies the release-page fallback when only a portable package is available or the Setup digest is invalid. Captures are saved alongside the installer smoke preview.
 
-The App Behaviour fixture also checks that **Capture screenshots** starts off, saves immediately in both directions, and keeps the keyboard hook off when a game is absent. It captures the control at 730, 1230, and 1600 DIPs, plus its enabled state and the visible non-activating overlay notice. [Interactive capture verification](capture.md#verify-with-a-disposable-library)
+The App Behaviour fixture also checks that **Capture screenshots** starts off, saves immediately in both directions, and keeps the keyboard hook off when a game is absent. It checks that **Shutter sound** becomes available when capture is enabled and saves in both directions. It captures the controls at 730, 1230, and 1600 DIPs, plus the enabled and muted states. The notice checks capture the non-activating ready and saved states, including a saved notice with custom palette, accent, font, scale, corners, shadow and translucency. [Interactive capture verification](capture.md#verify-with-a-disposable-library)
 
 The game-return fixture checks the first contribution prompt, an ordinary return, the return at 50, deferral behind a modal, and the saved opt-out. It captures the prompt and preference at three window sizes.
 

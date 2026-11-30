@@ -68,12 +68,10 @@ function rpcRejection(result: ScreenshotResult): Response {
         case 404:
             return reject(404, "screenshot_not_found");
         case 409:
-            if (
-                result.error === "screenshot_quota_exceeded" || result.error === "screenshot_storage_full" ||
-                result.error === "screenshot_upload_conflict"
-            ) {
-                return reject(409, result.error);
+            if (result.error === "storage_quota_exceeded" || result.error === "screenshot_quota_exceeded") {
+                return reject(409, "storage_quota_exceeded");
             }
+            if (result.error === "screenshot_upload_conflict") return reject(409, result.error);
             return unavailable();
         case 422:
             return reject(422, "invalid_screenshot_request");

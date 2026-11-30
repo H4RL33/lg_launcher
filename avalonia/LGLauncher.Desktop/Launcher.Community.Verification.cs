@@ -42,6 +42,10 @@ internal sealed partial class Launcher
             PressButton("My captures");
             await WaitFor(() => FindCommunityButton("Prepare preview") is { IsEnabled: true },
                 "The screenshot manager did not find the isolated original.");
+            await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<ProgressBar>().Any(bar =>
+                bar.Value == CommunityFixture.ProfileBytes && bar.Maximum == 1_000_000_000 &&
+                AutomationProperties.GetName(bar) == "Account storage usage"),
+                "The screenshot manager did not display the account's shared 1 GB allowance.");
             Require(FindCommunityButton("Post screenshot")?.IsEnabled == false, "A post was available before preparing the derivative.");
             var notify = ActiveModDialog!.GetVisualDescendants().OfType<ToggleSwitch>()
                 .Single(toggle => AutomationProperties.GetName(toggle) == "Notify friends");
@@ -60,11 +64,22 @@ internal sealed partial class Launcher
                     "The screenshot manager's output size or post button fell outside the viewport.");
                 Capture(Path.Combine(captures, $"community-capture-manager-{width}.png"));
             }
+            fixture.RejectUploadForQuota = true;
+            PressButton("Post screenshot");
+            await WaitFor(() => TextVisible("This screenshot would exceed your 1 GB account storage allowance.") &&
+                TextVisible("Account storage · 1 GB of 1 GB used"),
+                "The upload form did not show the quota rejection and refreshed storage usage.");
+            fixture.RejectUploadForQuota = false;
             PressButton("Post screenshot");
             await WaitFor(() => FindCommunityButton("View screenshot") != null, "The posted screenshot did not appear in the hub.");
             Require(fixture.Uploaded is { Length: > 12 } bytes && bytes.AsSpan(4, 8).SequenceEqual("ftypavif"u8) &&
                 (await File.ReadAllBytesAsync(originalPath)).SequenceEqual(original),
                 "Publishing must upload AVIF while preserving the local original.");
+            PressButton("My captures");
+            await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<ProgressBar>().Any(bar =>
+                bar.Value == CommunityFixture.ProfileBytes + fixture.Uploaded!.Length &&
+                bar.Maximum == 1_000_000_000), "The account's used space did not reflect the published screenshot.");
+            ActiveModDialog!.Close();
 
             foreach (var (width, height) in sizes)
             {
@@ -128,13 +143,27 @@ internal sealed partial class Launcher
 
     private sealed class CommunityFixture(uint appId) : HttpMessageHandler
     {
+        internal const int ProfileBytes = 65_560;
         private CommunityScreenshot? _post;
+        internal bool RejectUploadForQuota { get; set; }
         internal byte[]? Uploaded { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri is not { } uri || request.Headers.Authorization?.Parameter != new string('a', 64))
                 return new(HttpStatusCode.Unauthorized);
+
+            if (request.Method == HttpMethod.Get && uri.AbsolutePath == "/v1/me/storage")
+            {
+                return new(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        usedBytes = RejectUploadForQuota ? 1_000_000_000 : ProfileBytes + (_post?.SizeBytes ?? 0),
+                        limitBytes = 1_000_000_000
+                    })
+                };
+            }
 
             var path = $"/v1/community/games/{appId}/screenshots";
             if (uri.AbsolutePath == path)
@@ -148,6 +177,13 @@ internal sealed partial class Launcher
                     uri.Query == "?visibility=friends&notifyFriends=true" &&
                     request.Headers.TryGetValues("Idempotency-Key", out var values) && Guid.TryParse(values.Single(), out _))
                 {
+                    if (RejectUploadForQuota)
+                    {
+                        return new(HttpStatusCode.Conflict)
+                        {
+                            Content = JsonContent.Create(new { code = "storage_quota_exceeded" })
+                        };
+                    }
                     Uploaded = await request.Content.ReadAsByteArrayAsync(cancellationToken);
                     _post = new(Guid.NewGuid(), "screenshot", appId, "Fixture Player", "friends", "image/avif",
                         Uploaded.Length, DateTimeOffset.UtcNow, true);

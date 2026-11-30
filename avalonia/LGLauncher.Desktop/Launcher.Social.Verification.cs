@@ -116,6 +116,11 @@ internal sealed partial class Launcher
         await WaitFor(() => VisibleStatus("Avatar ready to save."), "A small PNG with a wide source was rejected.");
         Press(ActionNamed("Save profile"));
         await WaitFor(() => VisibleStatus("Profile saved."), "Social Tools did not report the profile save.");
+        var profileBytes = SocialAccountsClient.AvatarPixelBytes + "Fixture PlayerA local Social Tools fixture.".Length;
+        await WaitFor(() => dialog.GetVisualDescendants().OfType<ProgressBar>().Any(bar =>
+            bar.Value == profileBytes && bar.Maximum == 1_000_000_000 &&
+            AutomationProperties.GetName(bar) == "Account storage usage"),
+            "Profile storage did not include the saved avatar and profile text in the 1 GB allowance.");
         Require(SocialProfileButton.IsVisible && _socialWidgetUsername?.Text == "Fixture Player" &&
             _socialAvatar != null && AvatarAction("Remove avatar").IsEnabled, "The saved profile did not update the titlebar widget.");
         Resources["LG.ControlRadius"] = new CornerRadius(4);

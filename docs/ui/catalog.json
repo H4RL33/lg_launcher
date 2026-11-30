@@ -666,7 +666,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Behaviour.cs",
-      "summary": "Builds startup and window behaviour switches, Performance preferences, the Loosey Overlay screenshot opt-in, and Miscellaneous preferences and first-usage reset. Per-user Setup and portable copies support the Automatic updates switch. Manages window restore and tray actions.",
+      "summary": "Builds startup and window behaviour switches, Performance preferences, Loosey Overlay capture and shutter preferences, and Miscellaneous preferences and first-usage reset. Per-user Setup and portable copies support the Automatic updates switch. Manages window restore and tray actions.",
       "symbols": [
         "BuildBehaviour",
         "ShowRenderingRestart",
@@ -688,9 +688,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Capture.cs",
-      "summary": "Shows the active screenshot shortcut and capture result in a short-lived desktop notice without taking focus from the tracked game. App Behaviour controls the opt-in.",
-      "symbols": ["UpdateCaptureTracking", "ShowCaptureNotice", "CloseCaptureNotice"],
-      "related": ["pattern.desktop.app-behaviour", "style.section", "pattern.desktop.common-builders"]
+      "summary": "Shows the active screenshot shortcut and capture result in a short-lived desktop notice without taking focus from the tracked game. The notice uses the current launcher appearance and motion settings. App Behaviour controls capture and the shutter cue on a successful save.",
+      "symbols": ["UpdateCaptureTracking", "ShowCaptureNotice", "BuildCaptureNoticePanel", "CloseCaptureNotice"],
+      "related": ["pattern.desktop.app-behaviour", "pattern.desktop.appearance", "style.section", "icon.check", "icon.info", "state.desktop.motion"]
     },
     {
       "id": "pattern.desktop.appearance",
@@ -1360,6 +1360,15 @@
       "summary": "Uses the shared picker, numeric field, switches, and dialog buttons to browse originals and prepare screenshots for sharing.",
       "symbols": ["ShowCaptureManager", "OpenGameCaptureManager"],
       "related": ["pattern.desktop.community-hub", "component.modal-dialog", "style.number-input", "style.choice-picker", "style.toggle-switch"]
+    },
+    {
+      "id": "pattern.desktop.account-storage",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs",
+      "summary": "Shows the signed-in account's measured remote usage against 1 GB in Profile and the capture manager using the shared section and progress bar.",
+      "symbols": ["BuildAccountStorage"],
+      "related": ["pattern.desktop.social-tools", "pattern.desktop.capture-manager", "style.section", "style.progress-bar"]
     },
     {
       "id": "pattern.desktop.preference-controls",
