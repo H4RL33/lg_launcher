@@ -1,20 +1,19 @@
-# Loosey Launcher v0.2.0-next.1
+# Loosey Launcher v0.2.0-next.2
 
-The first v0.2 preview lays the foundation for Social Tools. To receive previews, choose **Next preview** in **Settings → About**.
+This preview expands Social Tools with per-game friend activity, screenshot capture, and Community Hubs. To receive previews, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Create an account and sign in with a private 16-digit number. Edit your username, bio, and avatar from the titlebar account menu.
-- Add friends by shareable friend code. Send and accept requests, see friends' presence, and receive notifications for incoming requests, acceptances, and game starts.
-- Sign-in and account creation show progress while your PC solves a proof-of-work challenge.
-- Test the connection to an existing qBittorrent WebUI from **Settings → Transfer Manager**.
+- Scroll past the artwork on Steam-matched Game Details to see **Friends who play** and activity from accepted friends who share it.
+- Enable **Capture screenshots** in **Settings → App Behaviour → Loosey Overlay** to capture a tracked Windows game with **F12**. The overlay follows your launcher appearance, and the shutter sound has its own switch.
+- **My captures** opens full-size originals in **Pictures/Loosey Captures**. In a game's **Community hub**, you can share a resized or compressed copy with friends or all signed-in players, with optional friend notifications. HDR captures can keep HDR or be converted to SDR before sharing.
+- **Profile** and **My captures** show your 1 GB account allowance. Your avatar, profile text, and shared screenshots count together.
 
 ## Changed
 
-- The sidebar scrolls as one area, and Library and Collections expand fully or collapse.
-- Appearance defaults to Tokyo Night, a blue `#7BA2F1` accent, 4 px widget corners, and full shadows. Context menu translucency has its own switch.
+- Friend codes now use nine digits. Previously shared codes remain valid.
 
 ## Fixed
 
-- Home Library keeps the rightmost game tile within the available width.
-- Opening an RSS article clears its unread notification.
+- Captures save correctly when the Pictures path is longer than Windows' traditional path limit.
+- Small screenshot previews show their actual size in bytes or KB.
