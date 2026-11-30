@@ -18,14 +18,16 @@ internal enum LauncherNotificationKind
     Rss,
     FriendGameStarted,
     FriendRequestReceived,
-    FriendRequestAccepted
+    FriendRequestAccepted,
+    FriendScreenshotShared
 }
 
 internal sealed record LauncherNotification(LauncherNotificationKind Kind, string Key, string Title, string Detail,
     string? Target = null, DateTimeOffset Created = default, bool Read = false, string? SocialRecipient = null)
 {
     internal bool IsSocial => Kind is LauncherNotificationKind.FriendGameStarted or
-        LauncherNotificationKind.FriendRequestReceived or LauncherNotificationKind.FriendRequestAccepted;
+        LauncherNotificationKind.FriendRequestReceived or LauncherNotificationKind.FriendRequestAccepted or
+        LauncherNotificationKind.FriendScreenshotShared;
 
     internal bool IsVisibleTo(string? socialRecipient) =>
         !IsSocial || (socialRecipient != null && SocialRecipient == socialRecipient);

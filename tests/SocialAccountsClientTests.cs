@@ -23,6 +23,12 @@ internal static class SocialAccountsClientTests
             SocialAccountsClient.NormalizeUin("0027 4183 0049 5310") == null &&
             SocialAccountsClient.NormalizeUin("００２７-４１８３-００４９-５３１０") == null,
             "Social sign-in preserves leading zeroes and accepts only the two ASCII formats");
+        check(SocialAccountsClient.NormalizeFriendCode(" 012345678 ") == "012345678" &&
+            SocialAccountsClient.NormalizeFriendCode("01234-678") == null &&
+            SocialAccountsClient.NormalizeFriendCode("01234567\u0668") == null &&
+            SocialAccountsClient.NormalizeFriendCode("l-0123456789ABCDEF0123456789ABCDEF") == "L-0123456789abcdef0123456789abcdef" &&
+            SocialAccountsClient.NormalizeFriendCode("0027418300495310") == null,
+            "Friend codes accept nine ASCII digits and previously shared aliases");
         check(SocialAccountsClient.ParseEndpoint("http://service.example.test") == null &&
             SocialAccountsClient.ParseEndpoint("https://user:secret@service.example.test") == null &&
             SocialAccountsClient.ParseEndpoint("https://service.example.test/social")?.AbsolutePath == "/social/",
@@ -38,10 +44,13 @@ internal static class SocialAccountsClientTests
             "An issued number cannot sign in before activation");
         var session = await client.Activate(offer, token);
         var profile = await client.GetProfile(session, token);
-        check(profile.FriendCode != offer.Uin && SocialAccountsClient.NormalizeUin(profile.FriendCode) == null,
+        check(profile.FriendCode is { Length: 9 } && profile.FriendCode.All(char.IsAsciiDigit),
             "The account has a separate shareable friend code");
 
         var edited = await client.SaveProfile(session, profile.Revision, "Cafe\u0301", new string('a', 300), token);
+        var usage = await client.GetStorageUsage(session, token);
+        check(usage is { UsedBytes: 305, LimitBytes: 1_000_000_000 },
+            "Account storage reports saved UTF-8 bytes against exactly one decimal gigabyte");
         check(edited.Username == "Café" && edited.Bio.Length == 300 && edited.Revision != profile.Revision,
             "Social profile changes normalize text and return a new revision");
         await Reject(() => client.SaveProfile(session, profile.Revision, "Stale", "", token),
@@ -49,6 +58,8 @@ internal static class SocialAccountsClientTests
         await Reject(() => client.SaveProfile(session, edited.Revision, "Name", new string('a', 301), token),
             HttpStatusCode.UnprocessableEntity, "Social profile saves enforce the bio limit");
         await client.SignOut(session, token);
+        await Reject(() => client.GetStorageUsage(session, token), HttpStatusCode.Unauthorized,
+            "A revoked session cannot read private storage usage");
         await Reject(() => client.GetProfile(session, token), HttpStatusCode.Unauthorized, "Signing out revokes the account session");
 
         var recovered = await client.SignIn("0027418300495310", token);

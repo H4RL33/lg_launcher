@@ -142,7 +142,7 @@ Caption-free `ToggleSwitch.lg-compact` controls lay the track and knob across Fl
 
 ## `avalonia/LGLauncher.Components/Theme/Tokens.axaml`
 
-Classic provides the directional gradient through `LG.MainBackground`. Other Desktop colourways replace that brush and the artwork fallback with solid palette colours. The game detail shade remains a gradient over artwork. The shared small, popup, and modal shadow resources and corner-radius tokens support live overrides from Desktop Appearance settings.
+Classic provides the directional gradient through `LG.MainBackground`. Other Desktop colourways replace that brush and the artwork fallback with solid palette colours. `LG.DetailShade` fades the game artwork vertically to the active colourway's solid canvas. The shared small, popup, and modal shadow resources and corner-radius tokens support live overrides from Desktop Appearance settings.
 
 [Source](../../avalonia/LGLauncher.Components/Theme/Tokens.axaml)
 
