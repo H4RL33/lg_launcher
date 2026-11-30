@@ -51,7 +51,7 @@ Records a library addition after the game editor accepts it and records play onl
 
 The outbox uses the same stable account identity as notifications. The library stores up to 128 unsent milestones and retries them for seven days. The signed-in Friends refresh sends bounded batches and clears acknowledged entries. Signing out clears the live view and stops publication. A later sign-in to the same account can resume an unexpired pending batch. The launcher records new milestones while the player is signed in with **Share activity with friends** enabled. It leaves existing local library and play history on the device.
 
-Turning sharing off discards the local outbox and queues a service-side opt-out. When the service receives it, it purges the account’s published game activity and declines further publication until an explicit re-enable. Earlier published milestones stay available to current friends after ordinary sign-out. [Publisher source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.GameActivity.cs) · [Service rules](../social-service.md#supabasemigrations20261130104838_loosey_game_activitysql)
+Turning sharing off discards the local outbox and queues a service-side opt-out. When the service receives it, it purges the account’s published game activity and declines further publication until an explicit re-enable. Earlier published milestones stay available to current friends after ordinary sign-out. [Publisher source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.GameActivity.cs) · [Service rules](../social-service.md#supabasemigrations20261130183918_loosey_game_activitysql)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs`
 
