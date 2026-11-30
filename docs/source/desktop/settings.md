@@ -70,6 +70,8 @@ Builds the Browser, Transfer Manager, and File Viewer pages using the shared pre
 
 [Web settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs) · [Web workspace](web.md)
 
+Transfer Manager's **qBittorrent → Test connection** opens a modal for the WebUI address, username, and masked password. An authenticated check displays the application and Web API versions. The modal uses temporary credentials and clears its password when closed. Closing during a check cancels the request. The dialog only checks connectivity. [qBittorrent connection service](../core.md#srcqbittorrentconnectioncs)
+
 ## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/google.png`
 
 The 32 × 32 image from Google's ICO is embedded for the Google choice in Browser settings. [Google favicon](https://www.google.com/favicon.ico)
