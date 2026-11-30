@@ -341,7 +341,7 @@ Deno.test("relationships gate avatars, request alerts, presence, and game starts
         await database.exec("reset role");
         await database.exec(
             await Deno.readTextFile(new URL(
-                "../migrations/20261130104604_loosey_numeric_friend_codes.sql",
+                "../migrations/20261130183912_loosey_numeric_friend_codes.sql",
                 import.meta.url,
             )),
         );
