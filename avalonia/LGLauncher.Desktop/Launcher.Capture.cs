@@ -23,22 +23,26 @@ internal sealed partial class Launcher
 
     private void UpdateCaptureTracking()
     {
-        if (_closed || _verification || !WindowsGameCapture.IsAvailable ||
+        var fixture = _captureVerificationPictures != null;
+        if (_closed || _verification && !fixture || !WindowsGameCapture.IsAvailable ||
             !_library.Preferences.EnableLooseyOverlay || _sessions.Count == 0)
         {
             StopCaptureTracking();
             return;
         }
-        if (_captureShortcut != null) return;
+        if (_captureLifetime != null) return;
 
-        try
+        if (!fixture)
         {
-            _captureShortcut = new WindowsCaptureShortcut(capture => _ = CaptureScreenshot(capture));
-        }
-        catch (Win32Exception)
-        {
-            Status("Loosey Overlay could not enable the F12 shortcut.");
-            return;
+            try
+            {
+                _captureShortcut = new WindowsCaptureShortcut(capture => _ = CaptureScreenshot(capture));
+            }
+            catch (Win32Exception)
+            {
+                Status("Loosey Overlay could not enable the F12 shortcut.");
+                return;
+            }
         }
         _captureLifetime = new CancellationTokenSource();
         _captureTrackingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
@@ -80,12 +84,13 @@ internal sealed partial class Launcher
 
         var utc = DateTime.UtcNow;
         var cancellation = _captureLifetime.Token;
+        var pictures = _captureVerificationPictures;
         _captureInProgress = true;
         try
         {
             await Task.Run(() =>
             {
-                var folder = LooseyCaptureFiles.GetGameFolder(gameId);
+                var folder = LooseyCaptureFiles.GetGameFolder(gameId, pictures);
                 var image = WindowsGameCapture.Capture(target, () =>
                     WindowsCaptureShortcut.IsForeground(target) && _sessions.RunningGameId(target.ProcessId) == gameId, cancellation);
                 LooseyCaptureFiles.SaveOriginal(folder, utc, image, cancellation);
@@ -112,10 +117,8 @@ internal sealed partial class Launcher
         Status("Screenshot saved to Pictures/Loosey Captures.");
         ShowCaptureResult(target, CaptureNoticeKind.Saved);
         if (_library.Preferences.DisableCaptureShutterSound) return;
-        _ = Task.Run(() =>
-        {
-            if (!cancellation.IsCancellationRequested) WindowsCaptureSound.PlayShutter();
-        }, cancellation);
+        var shutter = Task.Run(() => !cancellation.IsCancellationRequested && WindowsCaptureSound.PlayShutter(), cancellation);
+        if (_captureVerificationPictures != null) _captureVerificationShutter = shutter;
     }
 
     private void ShowCaptureResult(CaptureWindow target, CaptureNoticeKind kind)

@@ -41,7 +41,7 @@ internal static unsafe class WindowsCaptureEncoder
         {
             using var factory = CreateFactory();
             nint decoderHandle;
-            fixed (char* fileName = path)
+            fixed (char* fileName = NativeFilePath(path))
             {
                 const uint read = 0x80000000; // GENERIC_READ
                 // IWICImagingFactory::CreateDecoderFromFilename. Metadata is read on demand.
@@ -186,7 +186,7 @@ internal static unsafe class WindowsCaptureEncoder
         try
         {
             const uint writeMode = 0x1011; // STGM_CREATE | STGM_SHARE_EXCLUSIVE | STGM_WRITE
-            NativeCaptureCom.Check(SHCreateStreamOnFileEx(path, writeMode, 0, true, 0, out var streamHandle));
+            NativeCaptureCom.Check(SHCreateStreamOnFileEx(NativeFilePath(path), writeMode, 0, true, 0, out var streamHandle));
             using var stream = new NativeCaptureCom(streamHandle);
             Encode(stream, image, quality);
         }
@@ -251,6 +251,16 @@ internal static unsafe class WindowsCaptureEncoder
     {
         NativeCaptureCom.Check(CoCreateInstance(in WicFactory, 0, 1, in WicFactoryInterface, out var handle));
         return new NativeCaptureCom(handle);
+    }
+
+    private static string NativeFilePath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (fullPath.Length < 260 || fullPath.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+            fullPath.StartsWith(@"\\.\", StringComparison.Ordinal)) return fullPath;
+
+        // WIC and shell streams need the extended prefix for long paths from a redirected Pictures folder.
+        return fullPath.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + fullPath[2..] : @"\\?\" + fullPath;
     }
 
     private static void WriteFrame(NativeCaptureCom encoder, CapturePixels image, int quality)

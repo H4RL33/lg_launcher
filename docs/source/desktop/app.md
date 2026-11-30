@@ -41,7 +41,7 @@ Bundles the upstream license notices for NVorbis, Concentus.Oggfile, and Concent
 
 Provides the desktop process entry point. It separates a normal single-instance launch from early update worker, restart, and verification arguments, including the mod fixture runner. The worker and restart modes retain whether the package is Windows Setup or a portable executable so they can find the correct staging directory. Both Setup and portable launches resolve the running account's Local Application Data known folder and keep the existing `%LOCALAPPDATA%\LG Launcher` profile directory. An existing Windows instance receives an activation signal. Smoke modes, including `--verify-setup` and `--verify-web`, take an explicit fixture directory and preview path.
 
-The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode)
+The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. The `--verify-capture` mode uses an isolated profile, while its `--verify-capture-game` child mode opens only the test game window. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode) · [Capture smoke](capture.md#avalonialglauncherdesktoplaunchercaptureverificationcs)
 
 The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately.
 
@@ -61,7 +61,7 @@ Assembles the application's dark Fluent theme and shared Loosey Launcher styles.
 
 ## `avalonia/LGLauncher.Desktop/App.axaml.cs`
 
-Owns the application lifetime so the splash can hand off to the launcher after startup work. It connects the second-instance activation signal, schedules migration verification when requested, and gives recoverable profile-load failures an error window.
+Owns the application lifetime so the splash can hand off to the launcher after startup work. It connects the second-instance activation signal, schedules desktop verification including capture smoke when requested, and gives recoverable profile-load failures an error window.
 
 - **Depends on** `App.axaml`, Avalonia's desktop lifetime and dispatcher, `Program` startup state, `LibraryStore`, `Launcher`, and `StartupWindow`.
 - **Used by** `Program.Run` for real and test launches. The migration harness depends on its preview and error-report hooks and exit status.

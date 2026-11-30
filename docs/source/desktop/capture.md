@@ -34,6 +34,8 @@ Targets the tracked game HWND through `IGraphicsCaptureItemInterop`. Starts a fr
 
 Uses Windows Imaging Component to write a PNG or a JPEG XR file without converting the original's pixels. The half-float JPEG XR path retains HDR values and requests lossless encoding for originals. Sharing can use the same WIC bridge to decode JPEG XR, encode a quality-controlled JPEG XR derivative, or create a smaller SDR preview by downsampling and tone-mapping the linear values to sRGB in memory.
 
+Native path calls use extended Win32 syntax for long paths, including redirected Pictures folders on network shares.
+
 [Source](../../../avalonia/LGLauncher.Desktop/WindowsCaptureEncoder.cs) · [WIC native pixel formats](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-codec-native-pixel-formats) · [WIC encoding options](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-creating-encoder)
 
 ## `avalonia/LGLauncher.Desktop/LooseyCaptureFiles.cs`
@@ -42,6 +44,14 @@ Resolves the current Windows Pictures folder, including a redirected location. D
 
 [Source](../../../avalonia/LGLauncher.Desktop/LooseyCaptureFiles.cs)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Capture.Verification.cs`
+
+Launches the windowed Orbit Range fixture through Game Details, then waits for real process tracking and foreground focus. The test dispatches capture at the F12 callback boundary because the production hook accepts physical keys only. It verifies the native frame, full-size local original, ready and saved notices, shutter submission, muted capture, untracked and background rejection, and cancellation. It opens My captures against the actual fixture files and exercises a byte-exact synthetic HDR JPEG XR round trip. The child game has no library or account access and closes when its parent exits.
+
+The numbered PNGs record each visible stage. Game PNGs come from Windows Graphics Capture. Overlay PNGs render the actual non-activating notice window separately. Captures stay under the run's disposable Pictures folder.
+
+[Source](../../../avalonia/LGLauncher.Desktop/Launcher.Capture.Verification.cs) · [Capture smoke command](../build-and-tests.md#testsverify-avaloniacaptureps1)
+
 ## Verify with a disposable library
 
-The [desktop migration fixture](verification.md#avalonialglauncherdesktoplauncherverificationcs) verifies both settings and the notice at supported launcher widths. For an interactive capture, start the launcher with a disposable Windows account or a fixture Pictures folder and launch a windowed test executable registered in the fixture library. Press F12 with the test executable focused and check the saved notice and shutter cue. Turn off the sound and check a second capture is silent, then switch to a separate window and confirm the shortcut is unavailable until the game returns to the foreground. Verify PNG dimensions with SDR and use an HDR-capable display and viewer to confirm that JPEG XR retains highlight detail in HDR.
+The [capture smoke command](../build-and-tests.md#testsverify-avaloniacaptureps1) automates the tracked game, foreground checks, capture and file verification. The [desktop migration fixture](verification.md#avalonialglauncherdesktoplauncherverificationcs) checks settings and the notice at supported launcher widths. To check the physical key and audio output, run an interactive capture from a disposable Windows profile and press F12 with the test game focused. Use an HDR-capable display and viewer to check highlight detail from a real HDR window.

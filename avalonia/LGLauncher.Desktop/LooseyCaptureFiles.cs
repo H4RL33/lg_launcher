@@ -6,15 +6,15 @@ namespace LGLauncher;
 
 internal static class LooseyCaptureFiles
 {
-    internal static string GetCaptureRoot()
+    internal static string GetCaptureRoot(string? pictures = null)
     {
-        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify);
+        pictures ??= Environment.GetFolderPath(Environment.SpecialFolder.MyPictures, Environment.SpecialFolderOption.DoNotVerify);
         if (pictures.Length == 0) throw new IOException("Windows could not locate your Pictures folder.");
         return Path.Combine(pictures, "Loosey Captures");
     }
 
-    internal static string GetGameFolder(string gameId) =>
-        Path.Combine(GetCaptureRoot(), Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(gameId))));
+    internal static string GetGameFolder(string gameId, string? pictures = null) =>
+        Path.Combine(GetCaptureRoot(pictures), Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(gameId))));
 
     internal static string SaveOriginal(string folder, DateTime utc, CapturePixels image, CancellationToken cancellation)
     {
