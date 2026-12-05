@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -21,6 +23,7 @@ internal sealed partial class Launcher
     private static readonly FilePickerFileType AvatarFiles = new("PNG or JPEG image") { Patterns = ["*.png", "*.jpg", "*.jpeg"] };
     private SocialAccountsClient? _socialAccounts;
     private SocialSession? _socialSession;
+    private SocialSessionStore? _socialSessionStore;
 
     private bool SocialToolsAvailable => _socialAccounts != null || ConfiguredSocialService() != null;
     private bool SocialEnabled => !_library.Preferences.DisableSocialTools;
@@ -35,18 +38,60 @@ internal sealed partial class Launcher
         if (!SocialEnabled && _socialSession is { } session)
             _ = RevokeSocialSession(session);
         else
+        {
+            if (!SocialEnabled) SaveSocialSession(null);
             UpdateSocialWidget();
+        }
     }
 
     private static Uri? ConfiguredSocialService() => Program.VerificationMode == null
         ? SocialAccountsClient.ParseEndpoint(Environment.GetEnvironmentVariable(SocialServiceEnvironment) ?? SocialServiceDefault)
         : null;
 
+    private void RestoreSocialSession(Uri endpoint)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        _socialSessionStore = new SocialSessionStore(Program.DataDirectory, endpoint);
+        if (!SocialEnabled)
+        {
+            SaveSocialSession(null);
+            return;
+        }
+
+        try
+        {
+            if (_socialSessionStore.Load() is not { } session) return;
+            _socialAccounts ??= new SocialAccountsClient(endpoint, rememberSessions: true);
+            SetSocialSession(session, remember: false);
+        }
+        catch (Win32Exception error)
+        {
+            Trace.TraceWarning("Could not read the saved Social session (Windows error {0}).", error.NativeErrorCode);
+        }
+    }
+
+    private bool SaveSocialSession(SocialSession? session)
+    {
+        if (!OperatingSystem.IsWindows() || _socialSessionStore == null) return true;
+        try
+        {
+            if (session == null) _socialSessionStore.Clear();
+            else _socialSessionStore.Save(session);
+            return true;
+        }
+        catch (Win32Exception error)
+        {
+            Trace.TraceWarning("Could not update the saved Social session (Windows error {0}).", error.NativeErrorCode);
+            if (!_closed) Status("Windows could not update your saved sign-in.");
+            return false;
+        }
+    }
+
     private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null, Func<Task<string?>>? pickAvatar = null)
     {
         if (!SocialEnabled) return;
         if (_socialAccounts == null && ConfiguredSocialService() is { } endpoint)
-            _socialAccounts = new SocialAccountsClient(endpoint);
+            _socialAccounts = new SocialAccountsClient(endpoint, rememberSessions: _socialSessionStore != null);
         if (_socialAccounts is not { } client) return;
 
         if (_socialSession is { ExpiresAt: var expires } && expires <= DateTimeOffset.UtcNow)
@@ -401,6 +446,8 @@ internal sealed partial class Launcher
                 Message(error.Status switch
                 {
                     HttpStatusCode.Unauthorized => "The service could not verify that number or enrollment. Check the number or start again.",
+                    HttpStatusCode.Conflict when error.IsSessionLimitReached =>
+                        "This account has eight active sign-ins. Sign out on another device and try again.",
                     HttpStatusCode.Conflict => "The proof of work expired or was rejected. Try again.",
                     HttpStatusCode.TooManyRequests when error.RetryAfter is { TotalSeconds: > 0 } delay =>
                         $"Too many attempts. Try again in {Math.Ceiling(delay.TotalSeconds):0} seconds.",

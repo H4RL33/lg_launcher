@@ -70,8 +70,9 @@ internal sealed partial class Launcher
             item.Icon = new SymbolIcon { Data = geometry, Width = 16, Height = 16 };
     }
 
-    private void SetSocialSession(SocialSession? session)
+    private void SetSocialSession(SocialSession? session, bool remember = true)
     {
+        if (remember) SaveSocialSession(session);
         _socialSession = session;
         _socialProfile = null;
         SetSocialAvatar(null);
@@ -117,7 +118,12 @@ internal sealed partial class Launcher
 
     private async Task<bool> RevokeSocialSession(SocialSession session)
     {
-        if (ReferenceEquals(_socialSession, session)) SetSocialSession(null);
+        var cleared = true;
+        if (ReferenceEquals(_socialSession, session))
+        {
+            cleared = SaveSocialSession(null);
+            SetSocialSession(null, remember: false);
+        }
         try
         {
             if (_socialAccounts is { } client) await client.SignOut(session, _background.Token);
@@ -125,6 +131,8 @@ internal sealed partial class Launcher
         }
         catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException or SocialAccountException)
         {
+            if (!cleared && !_closed)
+                Status("Windows could not remove the saved sign-in. The service could not confirm sign-out.");
             return false;
         }
     }

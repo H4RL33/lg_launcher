@@ -171,6 +171,11 @@ internal sealed partial class Launcher
             {
                 var profile = _socialProfile ?? await client.GetProfile(session, sessionToken);
                 if (sessionToken.IsCancellationRequested || !ReferenceEquals(_socialSession, session)) return;
+                if (_socialProfile == null)
+                {
+                    SetSocialProfile(profile, null);
+                    if (profile.HasAvatar) _ = LoadSocialWidgetAvatar(client, session, profile, sessionToken);
+                }
                 // Keep notifications scoped to the same account when its public friend code changes.
                 SetSocialNotificationRecipient(LauncherNotifications.Key(LauncherNotificationKind.FriendGameStarted,
                     profile.NotificationIdentity ?? profile.FriendCode));
@@ -202,6 +207,18 @@ internal sealed partial class Launcher
             throw;
         }
         finally { _socialFriendsGate.Release(); }
+    }
+
+    private async Task LoadSocialWidgetAvatar(SocialAccountsClient client, SocialSession session, SocialProfile profile,
+        CancellationToken token)
+    {
+        try
+        {
+            var pixels = await client.GetAvatar(session, token);
+            if (!token.IsCancellationRequested && ReferenceEquals(_socialSession, session) && ReferenceEquals(_socialProfile, profile))
+                SetSocialProfile(profile, pixels);
+        }
+        catch (Exception error) when (IsFriendsError(error)) { }
     }
 
     private void SetSocialNotificationRecipient(string? recipient)

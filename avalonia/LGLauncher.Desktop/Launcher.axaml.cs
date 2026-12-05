@@ -185,6 +185,7 @@ internal sealed partial class Launcher : Window
             if (!_startupComplete) await InitializeStartup(null);
             else if (!acceptedBeforeStartup) { StartWatcher(); Scan(); }
             if (_closed) return;
+            if (ConfiguredSocialService() is { } endpoint) RestoreSocialSession(endpoint);
             Render();
             RecoverPendingModsOnStartup();
             StartModCatalogRefresh();
@@ -214,7 +215,7 @@ internal sealed partial class Launcher : Window
             DisposeWebTransfers();
             DisposeWebBrowser();
             DialogHost.CloseAll();
-            SetSocialSession(null);
+            SetSocialSession(null, remember: false);
             _socialAccounts?.Dispose();
             _searchDelay.Stop();
             _rssTimer.Stop();
