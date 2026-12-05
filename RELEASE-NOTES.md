@@ -1,19 +1,12 @@
-# Loosey Launcher v0.2.0-next.2
+# Loosey Launcher v0.2.0-next.3
 
-This preview expands Social Tools with per-game friend activity, screenshot capture, and Community Hubs. To receive previews, choose **Next preview** in **Settings → About → Version & Updates**.
+This preview adds depth to interactive game artwork, remembers Social sign-ins, and makes the Home library smoother to scroll. To receive previews, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Scroll past the artwork on Steam-matched Game Details to see **Friends who play** and activity from accepted friends who share it.
-- Enable **Capture screenshots** in **Settings → App Behaviour → Loosey Overlay** to capture a tracked Windows game with **F12**. The overlay follows your launcher appearance, and the shutter sound has its own switch.
-- **My captures** opens full-size originals in **Pictures/Loosey Captures**. In a game's **Community hub**, you can share a resized or compressed copy with friends or all signed-in players, with optional friend notifications. HDR captures can keep HDR or be converted to SDR before sharing.
-- **Profile** and **My captures** show your 1 GB account allowance. Your avatar, profile text, and shared screenshots count together.
-
-## Changed
-
-- Friend codes now use nine digits. Previously shared codes remain valid.
+- Enable **Depth Parallax** in **Settings → Appearance → Motion** to give Game Details artwork a sense of depth as you move the pointer. The first opt-in downloads a 50 MB model. The launcher creates depth maps locally on your Windows GPU and caches them for later visits.
+- Social now remembers your sign-in across launcher restarts and updates on the same Windows account and launcher profile. Sign in once after updating to activate it. Use **Sign out** or turn off **Enable Social** to clear the saved sign-in.
 
 ## Fixed
 
-- Captures save correctly when the Pictures path is longer than Windows' traditional path limit.
-- Small screenshot previews show their actual size in bytes or KB.
+- Home prepares one extra row of portraits above and below the viewport. Artwork loading keeps the scroll height stable and the grid updates its visible rows only when scrolling crosses a row boundary.
