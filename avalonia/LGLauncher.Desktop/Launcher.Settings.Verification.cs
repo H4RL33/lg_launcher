@@ -68,6 +68,29 @@ internal sealed partial class Launcher
         Classes.Add("lg-motion");
         var reduceMotion = Setting<ToggleSwitch>("Reduce Motion");
         var artworkShift = Setting<ToggleSwitch>("Interactive Artwork Shift");
+        var artworkDepth = Setting<ToggleSwitch>("Depth Parallax");
+        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
+            "Depth Parallax was enabled without opt-in.");
+        if (ArtworkDepthOverride() == null)
+        {
+            artworkDepth.IsChecked = true;
+            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
+            var artworkDepthSize = (Width, Height);
+            var depthCaptures = Path.GetDirectoryName(preview)!;
+            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = (width, height);
+                await Task.Delay(35);
+                ((Control)artworkDepth.Parent!).BringIntoView();
+                UpdateLayout();
+                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+                UpdateLayout();
+                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
+            }
+            (Width, Height) = artworkDepthSize;
+            await Task.Delay(35);
+            artworkDepth.IsChecked = false;
+        }
         var artworkShiftRow = (Grid)artworkShift.Parent!;
         var artworkShiftTrack = artworkShift.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "SwitchKnobBounds");
         var enabledTrack = artworkShiftTrack.Background;
@@ -89,6 +112,7 @@ internal sealed partial class Launcher
             !Equals(artworkShiftTrack.Background, enabledTrack) &&
             AutomationProperties.GetHelpText(artworkShift) == "Overridden by Reduce Motion.",
             "Reduce Motion did not dim and disable the Interactive Artwork Shift setting.");
+        Require(!artworkDepth.IsEffectivelyEnabled, "Reduce Motion did not override Depth Parallax.");
         artworkShift.IsChecked = false;
         Require(artworkShift.IsChecked == true && !_store.Load().Preferences.DisableArtworkShift,
             "An overridden toggle changed its stored preference.");
