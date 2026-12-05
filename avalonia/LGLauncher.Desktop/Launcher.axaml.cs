@@ -521,7 +521,7 @@ internal sealed partial class Launcher : Window
             Title = game.Title,
             IsModded = game.IsModded && !_library.Preferences.HideTileModIndicator,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
-            ShowPlaytime = TrackPlaytime && !_library.Preferences.HideTilePlaytime && game.PlaySeconds >= 60,
+            ShowPlaytime = ShowsTilePlaytime(game),
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
             ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
         };
@@ -529,6 +529,8 @@ internal sealed partial class Launcher : Window
         LoadCardArtwork(card, game);
         return card;
     }
+
+    private bool ShowsTilePlaytime(Game game) => TrackPlaytime && !_library.Preferences.HideTilePlaytime && game.PlaySeconds >= 60;
 
     private string GameCardTooltip(Game game)
     {

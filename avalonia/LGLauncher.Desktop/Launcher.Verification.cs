@@ -702,9 +702,12 @@ internal sealed partial class Launcher
             LastPlayedUtc = index <= 8 ? now.AddDays(-2).AddHours(-index) : index == 9 ? now.AddMonths(-4) : null,
             CustomArtworkId = index == 2 ? brightId : index <= 8 ? game.CustomArtworkId : null,
             CustomLogoId = index == 1 ? logoId : null,
+            SteamId = 1_900_000_000 + index,
             PlaySeconds = index == 32 ? 60 : index == 31 ? 59 : 0
         }).ToArray();
         var extraCollections = Enumerable.Range(1, 5).Select(index => new GameCollection { Name = $"Sample collection {index}" }).ToArray();
+        var portraits = Directory.CreateDirectory(Path.Combine(_store.ArtworkDirectory, "portraits"));
+        var portraitPaths = extraGames.Select(sample => Path.Combine(portraits.FullName, $"{sample.SteamId}.jpg")).ToArray();
         try
         {
             game.LastPlayedUtc = now.AddMonths(-6);
@@ -734,6 +737,11 @@ internal sealed partial class Launcher
                 using var png = bright.Encode(SKEncodedImageFormat.Png, 100);
                 using var backdrop = File.Create(brightPath!);
                 png.SaveTo(backdrop);
+            }
+            var portraitSample = _steam.CachedPortrait(game.SteamId) ?? brightPath!;
+            foreach (var path in portraitPaths)
+            {
+                File.Copy(portraitSample, path);
             }
 
             Width = MinWidth;
@@ -793,6 +801,7 @@ internal sealed partial class Launcher
                     "Recently played cards changed with the portrait layout or lost navigation.");
                 Capture(Path.Combine(reports, size.Item1 == 730 ? "home-sections.png" : $"home-sections-{size.Item1}.png"));
             }
+            await VerifyHomePortraitBuffer(library, reports);
             await VerifyHomeLibraryRightEdge(library, reports);
             Width = originalSize.Width;
             ContentScroll.Offset = new Vector(0, ContentScroll.Extent.Height);
@@ -874,6 +883,10 @@ internal sealed partial class Launcher
             Render();
             File.Delete(logoPath!);
             File.Delete(brightPath!);
+            foreach (var path in portraitPaths)
+            {
+                File.Delete(path);
+            }
             PreferencesChanged?.Invoke();
             ContentScroll.Offset = default;
         }
@@ -889,6 +902,39 @@ internal sealed partial class Launcher
             int ExpectedColumns(double availableWidth) => Enumerable.Range(1, GameTileColumns).Last(columns =>
                 columns == 1 || columns * GameTileMinimumWidth + (columns - 1) * GameTileColumnSpacing <= availableWidth);
         }
+    }
+
+    private async Task VerifyHomePortraitBuffer(ItemsControl library, string previews)
+    {
+        (Width, Height) = (730, 510);
+        UpdateLayout();
+        var viewport = ContentScroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+        var rows = library.Items.Cast<Game[]>().ToArray();
+        var extent = ContentScroll.Extent.Height;
+        foreach (var position in new[] { .45, .65, .45 })
+        {
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y * position);
+            UpdateLayout();
+            var realized = library.GetVisualDescendants().OfType<UniformGrid>()
+                .Where(row => row.Children.FirstOrDefault() is GameCard)
+                .ToDictionary(row => Array.FindIndex(rows, games => games[0].Title == ((GameCard)row.Children[0]).Title));
+            var visible = realized.Where(entry => entry.Value.TranslatePoint(default, viewport) is { } origin &&
+                origin.Y < viewport.Bounds.Height && origin.Y + entry.Value.Bounds.Height > 0).Select(entry => entry.Key).ToArray();
+            Require(visible.Length > 0 && visible.Min() > 0 && visible.Max() < rows.Length - 1,
+                "The Home buffer fixture did not reach the middle of the Library.");
+            Require(realized.TryGetValue(visible.Min() - 1, out var above) && realized.TryGetValue(visible.Max() + 1, out _) &&
+                realized.Count < rows.Length, "Home did not realize the adjacent rows on both sides of the viewport.");
+            var below = realized[visible.Max() + 1];
+            await WaitFor(() => above!.Children.Concat(below.Children).OfType<GameCard>().All(card => card.Artwork is Bitmap),
+                "An off-screen Home row did not preload its portraits.");
+            Require(Math.Abs(ContentScroll.Extent.Height - extent) < 1, "Realizing Home rows moved the scroll extent.");
+        }
+        Capture(Path.Combine(previews, "home-library-buffer.png"));
+        library.ScrollIntoView(rows.Length - 1);
+        await WaitFor(() => library.ContainerFromIndex(rows.Length - 1) is { } last &&
+            last.TranslatePoint(default, viewport) is { } origin && origin.Y >= -1 &&
+            origin.Y + last.Bounds.Height <= viewport.Bounds.Height + 1,
+            "A request to bring the last virtualized Home row into view did not reach that row.");
     }
 
     private async Task VerifyHomeLibraryRightEdge(ItemsControl library, string previews)
