@@ -7,6 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>0.2.0</Version>
     <SkiaSharpVersion>4.157.1</SkiaSharpVersion>
+    <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
     <ApplicationIcon>../../assets/launcher.ico</ApplicationIcon>
     <ApplicationManifest>../../src/app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -19,6 +20,8 @@
     <PackageReference Include="SkiaSharp" Version="$(SkiaSharpVersion)" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaSharpVersion)" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="$(SkiaSharpVersion)" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.AI.DirectML" Version="1.15.4" GeneratePathProperty="true" />
     <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" GeneratePathProperty="true" />
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <!-- The Avalonia host only needs the Core wrapper. Skip the SDK's WPF and WinForms references. -->
@@ -40,6 +43,10 @@
     <EmbeddedResource Include="$(PkgMagick_NET-Q8-x64)/Notice.txt" LogicalName="LGLauncher.Magick.NET.NOTICE.txt" />
     <EmbeddedResource Include="ThemeAudio.LICENSE.txt" />
     <EmbeddedResource Include="Web.LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgMicrosoft_ML_OnnxRuntime_DirectML)/LICENSE" LogicalName="LGLauncher.OnnxRuntime.LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgMicrosoft_ML_OnnxRuntime_DirectML)/ThirdPartyNotices.txt" LogicalName="LGLauncher.OnnxRuntime.Notices.txt" />
+    <EmbeddedResource Include="$(PkgMicrosoft_AI_DirectML)/LICENSE.txt" LogicalName="LGLauncher.DirectML.LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgMicrosoft_AI_DirectML)/ThirdPartyNotices.txt" LogicalName="LGLauncher.DirectML.Notices.txt" />
     <EmbeddedResource Include="Assets/SearchProviders/*.png" LogicalName="LGLauncher.SearchProviders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="uBOLite.edge.zip" LogicalName="LGLauncher.uBOLite.edge.zip" />
     <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs;../../src/SocialAccountsClient.cs;../../src/SocialAccountsClient.Friends.cs;../../src/SocialAccountsClient.Proof.cs;../../src/SocialAccountsClient.GameActivity.cs" LinkBase="Core" />

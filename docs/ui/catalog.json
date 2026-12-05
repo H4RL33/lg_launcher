@@ -755,7 +755,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Artwork.cs",
-      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Pointer motion is applied by the host.",
+      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. The host can use cached depth maps for opt-in Windows GPU parallax.",
       "symbols": [
         "ArtworkLayer",
         "UpdateCrop",

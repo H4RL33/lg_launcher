@@ -297,6 +297,7 @@ internal sealed partial class Launcher
             Equals(LibrarySurface.Background, DragBar.Background) && Equals(StatusSurface.Background, DragBar.Background),
             "The window chrome did not share the game's frosted artwork.");
         await VerifyArtworkParallax();
+        VerifyArtworkDepth();
         Require(GenreChips.Children.Count == 2, "The detail view did not show the genres.");
         _motion = true;
         SendArtworkPointer(LibrarySurface, new Point(30, 100));
@@ -647,6 +648,29 @@ internal sealed partial class Launcher
             _motion = false;
             ResetArtworkParallax(immediate: true);
         }
+    }
+
+    private void VerifyArtworkDepth()
+    {
+        Require(ArtworkDepth.InputDimensions(3840, 2160) == new SKSizeI(924, 518) &&
+            ArtworkDepth.InputDimensions(7680, 2160) == new SKSizeI(1022, 294),
+            "Depth estimation did not preserve widescreen proportions within its input limit.");
+        using var artwork = new SKBitmap(64, 64);
+        for (var y = 0; y < artwork.Height; y++)
+        {
+            for (var x = 0; x < artwork.Width; x++)
+            {
+                artwork.SetPixel(x, y, new SKColor((byte)(x * 4), 0, 0));
+            }
+        }
+        using var depth = new ArtworkDepthFrame(artwork, [255, 255, 0, 0], new SKSizeI(2, 2));
+        using var result = new SKBitmap(64, 64);
+        using var canvas = new SKCanvas(result);
+        using var shader = depth.CreateParallaxShader(new Rect(0, 0, 64, 64), new Rect(0, 0, 1, 1), new Vector(8, 0));
+        using var paint = new SKPaint { Shader = shader };
+        canvas.DrawRect(0, 0, 64, 64, paint);
+        Require(result.GetPixel(32, 8).Red < result.GetPixel(32, 56).Red - 12,
+            "The foreground and background did not move by different amounts.");
     }
 
     private void SendArtworkPointer(Control source, Point position)

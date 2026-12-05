@@ -25,6 +25,26 @@ When motion is enabled, an artwork-to-artwork palette change uses the artwork fa
 
 [Artwork source](../../../avalonia/LGLauncher.Desktop/Launcher.Artwork.cs) · [Application shell](app.md)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Artwork.Depth.cs`
+
+Prepares the model on opt-in and queues analysis for the visible Game Details artwork. It follows Interactive Artwork Shift, Reduce Motion, and the hardware rendering preference. It cancels work when the artwork changes, a game starts, or the window closes. Regular artwork shift stays available while a map is pending or if GPU inference fails.
+
+[Depth lifetime](../../../avalonia/LGLauncher.Desktop/Launcher.Artwork.Depth.cs)
+
+## `avalonia/LGLauncher.Desktop/ArtworkDepth.cs`
+
+Downloads the pinned 49.6 MB Depth Anything V2 Small ONNX model on opt-in and verifies the size and SHA-256 before publishing it. ONNX Runtime uses DirectML with fixed dimensions for the current backdrop and CPU inference fallback disabled. The input keeps the artwork's aspect ratio to within a model patch. It uses up to 518 pixels on the short edge and 1022 on the long edge. A 16:9 backdrop uses 924 × 518.
+
+The profile's `artwork/depth/` directory holds the model and up to 128 full-image depth maps keyed by artwork content under a versioned cache path. Map hits skip inference and work without opening the model. Cropping and zooming reuse the same map. Artwork optimisation can save disk space independently.
+
+[Inference and cache](../../../avalonia/LGLauncher.Desktop/ArtworkDepth.cs) · [Pinned model](https://huggingface.co/onnx-community/depth-anything-v2-small/blob/709283e53fbd1183571e606f5cb37beae681336d/onnx/model_fp16.onnx) · [Depth Anything V2 license](https://github.com/DepthAnything/Depth-Anything-V2#license)
+
+## `avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs`
+
+Uses a Skia shader to sample the display artwork and depth map with the same crop. Pointer movement changes a displacement uniform and moves nearby pixels farther. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
+
+[Depth renderer](../../../avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs)
+
 ## `avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs`
 
 Processes numeric Steam cache entries with the desktop decoder's pixel limits. Opaque headers, backdrops, portraits and icons use JPEG quality 84 within 920 × 430, 1920 × 1080, 600 × 900 and 256 × 256 respectively. Fetched Recently played shelf backdrops use the shelf renderer's 640 × 360 limit. Logos keep their dimensions and alpha in lossless PNG. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.

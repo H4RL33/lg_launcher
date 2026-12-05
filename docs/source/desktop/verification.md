@@ -12,6 +12,8 @@ The desktop migration fixture opens Storage on an older profile, enables process
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.cs`
 
+The artwork depth check verifies bounded widescreen sizing and renders a two-depth fixture through the parallax shader. Appearance checks verify the opt-in default, saved preference, and Reduce Motion override. The migration harness keeps these fixtures independent of a live model download and GPU inference.
+
 Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.

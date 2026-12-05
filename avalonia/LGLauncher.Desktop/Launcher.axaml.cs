@@ -812,6 +812,8 @@ internal sealed partial class Launcher : Window
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            CancelArtworkDepth();
+            ResetArtworkParallax(immediate: true);
             UpdateCaptureTracking();
             SocialGameStarted(game);
             ApplyGameplayTransferPreference();
@@ -855,7 +857,11 @@ internal sealed partial class Launcher : Window
             if (_rssRefreshPending) RequestRssRefresh();
         }
         Render();
-        if (returnedFromPlay) TryShowContributionReminder();
+        if (returnedFromPlay)
+        {
+            _ = LoadArtworkDepth();
+            TryShowContributionReminder();
+        }
         TryAutomaticUpdate();
     }
 
