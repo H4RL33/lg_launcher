@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 3,
-  "revision": "12eac11883aa4a1d5952e7c2eabfcd287126cfe4",
+  "version": 4,
+  "revision": "68c0813e2bd22244a3126a04ca27dcfc03204599",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -473,6 +473,7 @@
     {"title":"Raji: An Ancient Epic","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Use DLSS, FSR input isn’t detected."},
     {"title":"Ranch Simulator","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3.1","note":""},
     {"title":"Ratchet & Clank: Rift Apart","steamId":0,"status":"Reported","page":"Ratchet-&-Clank-Rift-Apart","inputs":"DLSS, FSR3.1, XeSS","note":""},
+    {"title":"Rayman Legends Retold","steamId":0,"status":"Notes","page":"Rayman-Legends-Retold","inputs":"DLSS, XeSS","note":"Check compatibility entry for more info"},
     {"title":"Ready or Not","steamId":0,"status":"Notes","page":"Ready-or-Not","inputs":"DLSS, FSR3","note":"Use the resolution scale slider to change input resolution."},
     {"title":"RealmWalker","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Requires enabling both TAA and DLSS in-game."},
     {"title":"REANIMAL","steamId":0,"status":"Reported","page":"REANIMAL","inputs":"DLSS, FSR3.1/4","note":""},
