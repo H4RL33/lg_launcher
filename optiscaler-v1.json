@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 4,
-  "revision": "68c0813e2bd22244a3126a04ca27dcfc03204599",
+  "version": 5,
+  "revision": "a6807a0e5b509b4064c305a79dda33202c928639",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -519,7 +519,7 @@
     {"title":"Saints Row","steamId":0,"status":"Notes","page":"","inputs":"FSR2","note":"Use DX12, requires enabling Non-Linear sRGB Input for FSR4. Works but not worth it because of increased ghosting."},
     {"title":"Samson","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3.1","note":""},
     {"title":"Sands of Aura","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Create shortcut with -dx12 launch parameter"},
-    {"title":"Satisfactory","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3, XeSS","note":"Use DX12 and install to Satisfactory/ Engine/ Binaries/ Win64/ rather than Satisfactory/ FactoryGame/ Binaries/Win64/."},
+    {"title":"Satisfactory","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1, XeSS","note":"Use DX12 and requires installing to Satisfactory/ Engine/ Binaries/ Win64/as the game exe is located there."},
     {"title":"Scathe","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Create shortcut with -dx12 launch parameter. FSR input causes crash."},
     {"title":"Scorn","steamId":0,"status":"Notes","page":"Scorn","inputs":"FSR2","note":"Linux: RDNA3 with FSR4 + FG"},
     {"title":"SCP: Project Pneuma Demo","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4","note":"Reflex is unlocked without spoofing. XeFG output crashes using DLSS via Streamline inputs."},
@@ -702,7 +702,7 @@
     {"title":"Welcome to the Game III","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"DX11 only. Enable both TAA and DLSS in-game."},
     {"title":"Werewolf: The Inner Beast","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1","note":"Requires these UE tweaks for DLSSG inputs."},
     {"title":"We Were Here Tomorrow Demo","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"DX12 can be forced but is unstable."},
-    {"title":"Where Winds Meet","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Online game, use at your own risk!, Opti works as dxgi.dll. Devs have broken spoofing, so no access to DLSS and DLSS-FG. Best you can do is XeSS inputs and OptiFG"},
+    {"title":"Where Winds Meet","steamId":0,"status":"Notes","page":"Where-Winds-Meet","inputs":"DLSS, XeSS","note":"Online game, use at your own risk! Devs have broken spoofing, check the compatibility entry for more info"},
     {"title":"Whiskerwood","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3.1, XeSS","note":""},
     {"title":"Wicked Island","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"DLSSG inputs don't work, use OptiFG inputs instead."},
     {"title":"Wild Hearts","steamId":0,"status":"Notes","page":"Wild-Hearts","inputs":"DLSS","note":"Works on Linux as winmm.dll"},
