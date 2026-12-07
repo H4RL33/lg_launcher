@@ -125,14 +125,20 @@ internal static class UpdateFeed
         if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return default;
         Package? portable = null;
         Package? setup = null;
-        var setupName = $"LG-Launcher-Setup-{version}.exe";
+        Package? legacyPortable = null;
+        Package? legacySetup = null;
+        const string portableName = "Loosey-Launcher.exe";
+        var setupName = $"Loosey-Launcher-Setup-{version}.exe";
+        var legacySetupName = $"LG-Launcher-Setup-{version}.exe";
         foreach (var asset in assets.EnumerateArray())
         {
             var name = Text(asset, "name");
-            if (name == setupName) setup ??= ReadPackage(asset, tag, setupName, version);
-            else if (name is "LG-Launcher.exe" or "LG.Launcher.exe") portable ??= ReadPackage(asset, tag, name, version);
+            if (name == portableName) portable ??= ReadPackage(asset, tag, portableName, version);
+            else if (name == setupName) setup ??= ReadPackage(asset, tag, setupName, version);
+            else if (name is "LG-Launcher.exe" or "LG.Launcher.exe") legacyPortable ??= ReadPackage(asset, tag, name, version);
+            else if (name == legacySetupName) legacySetup ??= ReadPackage(asset, tag, legacySetupName, version);
         }
-        return (portable, setup);
+        return (portable ?? legacyPortable, setup ?? legacySetup);
     }
 
     private static Package? ReadPackage(JsonElement asset, string tag, string name, Version version)

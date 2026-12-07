@@ -12,7 +12,8 @@ internal static class UpdateInstallVerification
     private const string SetupFixturePrefix = "LGLauncher.SetupUpgrade.";
     internal static string? SetupFixtureAppId { get; } = GetSetupFixtureAppId();
     private static bool IsSetupFixture => SetupFixtureAppId != null &&
-        String.Equals(Path.GetFileName(Environment.ProcessPath), "LG-Launcher.exe", StringComparison.OrdinalIgnoreCase);
+        (String.Equals(Path.GetFileName(Environment.ProcessPath), UpdateInstaller.SetupLauncherName, StringComparison.OrdinalIgnoreCase) ||
+         String.Equals(Path.GetFileName(Environment.ProcessPath), UpdateInstaller.LegacySetupLauncherName, StringComparison.OrdinalIgnoreCase));
     private static bool IsTestExecutable => IsSetupFixture ||
         String.Equals(Path.GetFileName(Environment.ProcessPath), "update-test.exe", StringComparison.OrdinalIgnoreCase);
 
@@ -98,7 +99,9 @@ internal static class UpdateInstallVerification
             File.WriteAllText(report, "Restart was acknowledged without a result message.");
             return 0;
         }
-        File.WriteAllText(report, message ?? "Restart was not acknowledged.");
+        var result = message ?? "Restart was not acknowledged.";
+        if (setup) result += $"\n{Path.GetFileName(Environment.ProcessPath)}";
+        File.WriteAllText(report, result);
         return message == null ? 1 : 0;
     }
 

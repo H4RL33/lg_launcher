@@ -100,7 +100,7 @@ internal sealed partial class Launcher
 
     private void ShowHistoryEntry(HistoryEntry entry, bool animate)
     {
-        if (animate) StatusFlyoutPopup.IsOpen = false;
+        if (animate) DismissFooterFlyout();
         var view = entry.View;
         if (_editingArtwork) FinishArtworkMove(false);
         if (view.Page != Page.Game)

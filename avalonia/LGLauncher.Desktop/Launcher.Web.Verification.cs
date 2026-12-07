@@ -125,7 +125,7 @@ internal sealed partial class Launcher
             await WaitFor(() => _webTransfers?.Items.Any(item => item.Snapshot.OutputPath != null) == true,
                 "The WebView2 download was not published by the Downloads manager.");
             var downloaded = WebTransferQueue.Items.Single().Snapshot.OutputPath!;
-            Require(await File.ReadAllTextAsync(downloaded) == "LG Launcher web download fixture",
+            Require(await File.ReadAllTextAsync(downloaded) == "Loosey Launcher web download fixture",
                 "The completed download contents did not match the server response.");
             GoTo(root + "/notes");
             await WaitFor(() => WebTransferQueue.Items.Count(item => item.Snapshot.OutputPath != null) == 2,
@@ -322,7 +322,7 @@ internal sealed partial class Launcher
         NavigateWebAddress(_activeWebTab!, new Uri(root + "/file"));
         await WaitFor(() => WebTransferQueue.Items.Any(item => item.TargetDirectory == folder &&
             item.Snapshot.OutputPath == Path.Combine(folder, "web-fixture.txt")), "A browser download did not use the new directory.");
-        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == "LG Launcher web download fixture",
+        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == "Loosey Launcher web download fixture",
             "The browser did not publish the downloaded file into the configured directory.");
         await ChooseFolder(original);
         Require(WebDownloadDirectory == original && _store.Load().Preferences.WebDownloadsDirectory == null,
@@ -1986,7 +1986,7 @@ internal sealed partial class Launcher
                 var download = downloadName != null;
                 var title = target == "/two" ? "Web fixture two" : "Web fixture one";
                 var content = download
-                    ? "LG Launcher web download fixture"
+                    ? "Loosey Launcher web download fixture"
                     : $"<!doctype html><title>{title}</title><style>body{{background:#151929;color:#f1f2fc;font:16px Segoe UI;padding:32px}} a{{color:#bfb0ff}}</style><h1>{title}</h1><p><a href=/two>Open page two</a></p><p><a href=/file>Download the fixture</a></p><p><a id=magnet href='magnet:?xt=urn:btih:0123456789012345678901234567890123456789'>Open Magnet link</a></p>";
                 if (target?.StartsWith("/auto-popup?", StringComparison.Ordinal) == true)
                     content = "<!doctype html><title>Automatic pop-up</title><script>setTimeout(() => { window.open('/two'); document.title = 'Popup attempted'; }, 0);</script>";

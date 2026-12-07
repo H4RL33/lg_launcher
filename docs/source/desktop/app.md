@@ -78,7 +78,7 @@ Owns the application lifetime so the splash can hand off to the launcher after s
 
 The Windows titlebar places the Social account button immediately before the caption buttons. It opens the sign-in form or the signed-in account menu. **Settings → Social** controls whether the button appears. Its interactive area uses the titlebar's user role. [Social Tools](social.md)
 
-Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, fully expanded sections, and Settings together. The list template uses the shared viewport to virtualize rows. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
+Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, fully expanded sections, and Settings together. Both lists use the shared viewport to virtualize rows. [SidebarGamePanel](library.md#avalonialglauncherdesktopsidebargamepanelcs) prepares an extra game row on each side of the viewport where available. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
 
 On game details, a matched Steam App ID appears beside Playtime and Last Launched in the wrapping stats row. `RenderDetails` hides the whole item for unmatched games. Last Launched uses the Library date-format preference. The tooltip and other date displays keep the standard local date format.
 
@@ -86,7 +86,7 @@ Game Details uses its own vertical viewport. The hero artwork fades into the can
 
 The collection list wires realized rows to the shared context menu so users can open the icon picker directly from the sidebar.
 
-- **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, and the generated `Launcher` partial.
+- **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, `SidebarGamePanel`, and the generated `Launcher` partial.
 - **Used by** `Launcher.axaml.cs` and the other `Launcher.*.cs` files that render or handle events on named controls. Desktop visual tests also resolve these controls by name.
 
 [Main window markup](../../../avalonia/LGLauncher.Desktop/Launcher.axaml) · [Library](library.md) · [Preferences](settings.md)
@@ -101,9 +101,13 @@ When the last tracked game exits, `EndSession` saves the game-return count with 
 
 When the window opens minimised after an update, it acknowledges the restart before awaiting library discovery. It shows the update result once the launcher is ready to display status.
 
+Startup queues the missing-executable review after initialisation and file recovery. A minimised launch presents the review after the window is restored. [Library maintenance](#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
 `Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable. Successful launches and exits update Social presence. Successful launches stage a game milestone when the account is sharing activity. An exact asynchronous Steam match wakes publication for a game that was previously unmatched. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs) · [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
+
+Starting or ending a tracked game updates the optional gameplay pause for archive operations. [Game archives](archives.md)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 
@@ -120,6 +124,17 @@ Coordinates the initial library scan, update check, and splash progress. The spl
 - **Used by** `App` on splash startup, `Launcher.axaml.cs` for the path that opens without a splash and after the usage notice, and `Launcher.Settings.cs` for About.
 
 [Startup source](../../../avalonia/LGLauncher.Desktop/Launcher.Startup.cs) · [Updates](updates.md) · [Preferences](settings.md)
+
+## `avalonia/LGLauncher.Desktop/Launcher.LibraryMaintenance.cs`
+
+Removes library entries and their matching managed-installation records by full executable path. Duplicate library references keep the shared record until the final reference is removed. The shared game menu confirms explicit removal and then returns Home. The original executables, installed mods, archives and artwork stay on disk.
+
+Startup checks recorded executable paths in the library and managed installations. It skips archived games and their mod records, titles awaiting setup, paths that cannot be checked, and entries with pending file recovery. The scrollable confirmation lists each missing path once and identifies the entries it represents. Before applying the confirmed batch it rechecks executable availability and the saved references. A save failure restores the library ordering, ignored paths and any retired mod records. A successful removal adds library paths to the discovery ignore list and refreshes the affected views.
+
+- **Depends on** the shared modal and menu helpers, library store, mod transactions, archive and transfer state, and the window lifecycle.
+- **Used by** main-window startup, the shared game context menu, and the Mods-only desktop fixture.
+
+[Library maintenance source](../../../avalonia/LGLauncher.Desktop/Launcher.LibraryMaintenance.cs) · [Managed mods](mods.md) · [Desktop verification](verification.md#avalonialglauncherdesktoplaunchermodsverificationcs)
 
 ## `avalonia/LGLauncher.Desktop/StartupWindow.axaml`
 

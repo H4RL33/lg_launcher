@@ -100,6 +100,8 @@ namespace LGLauncher
         [DataMember] public string File { get; init; }
         [DataMember] public string InstallRoot { get; init; }
         [DataMember(EmitDefaultValue = false)] public Guid? ModInstallationId { get; init; }
+        [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? Algorithm { get; init; }
+        [DataMember(EmitDefaultValue = false)] public long? OriginalSize { get; init; }
     }
 
     [DataContract]
@@ -260,6 +262,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public int WebTorrentDownloadKiB { get; set; }
         [DataMember(EmitDefaultValue = false)] public int WebTorrentUploadKiB { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ArchiveDirectory { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool ArchiveInPlace { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool PauseArchivesDuringGameplay { get; set; }
         [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? ArchiveAlgorithm { get; set; }
         [DataMember(EmitDefaultValue = false)] public ArchiveEffort? ArchiveEffort { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PauseTransfersDuringGameplay { get; set; }

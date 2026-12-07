@@ -265,6 +265,18 @@ internal sealed partial class Launcher
             UpdateFeed.Read(asset, new Version(99, 2, 0, 10)).UpdateAvailable &&
             !UpdateFeed.Read(asset, new Version(99, 2, 1, 1)).UpdateAvailable,
             "The release channel accepted the wrong tags or packages, or did not preserve forward-only updates.");
+        var brandedPreviewAsset = previewAsset.Replace("LG-Launcher", "Loosey-Launcher");
+        var combinedPreviewAsset = previewAsset.Replace("]}", "," + brandedPreviewAsset.Split('[', 2)[1]);
+        var brandedResult = UpdateFeed.Read($"[{combinedPreviewAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        Require(brandedResult.Installer?.Url.Segments[^1] == "Loosey-Launcher.exe" &&
+            brandedResult.SetupInstaller?.Url.Segments[^1] == "Loosey-Launcher-Setup-99.2.0.10.exe",
+            "The updater did not prefer the new portable and Setup asset names when legacy aliases were listed first.");
+        var invalidBrandedAsset = combinedPreviewAsset.Replace(
+            "releases/download/v99.2.0-next.10/Loosey-Launcher", "releases/download/v99.2.0-next.9/Loosey-Launcher");
+        var fallbackResult = UpdateFeed.Read($"[{invalidBrandedAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        Require(fallbackResult.Installer?.Url.Segments[^1] == "LG-Launcher.exe" &&
+            fallbackResult.SetupInstaller?.Url.Segments[^1] == "LG-Launcher-Setup-99.2.0.10.exe",
+            "The updater did not fall back to valid legacy assets when the branded URLs were invalid.");
         using (var client = new HttpClient(new ReleaseFixture()))
         {
             var check = await UpdateFeed.Check(CancellationToken.None, client);
@@ -1206,6 +1218,10 @@ internal sealed partial class Launcher
     private async Task VerifyUnifiedSidebar(string preview)
     {
         var games = Enumerable.Range(1, 36).Select(index => new Game { Title = $"ZZ Fixture game {index:00}" }).ToArray();
+        var transferGame = games[11];
+        transferGame.SetupTransferId = "sidebar-fixture";
+        const string transferStatus = "Waiting for the linked transfer to finish before starting setup";
+        GetEntry(transferGame).SetTransferStatus(transferStatus);
         var collections = Enumerable.Range(1, 30).Select(index => new GameCollection { Name = $"ZZ Fixture collection {index:00}" }).ToArray();
         var previousSize = (Width, Height);
         var previousMotion = _motion;
@@ -1235,6 +1251,26 @@ internal sealed partial class Launcher
                     LibraryGames.GetRealizedContainers().Count() < games.Length,
                     "The sidebar scrolled horizontally or realized offscreen games.");
                 Capture(Path.Combine(previews, $"sidebar-overflow-top-{size.Item1}.png"));
+
+                scroll.Offset = new Vector(0, 231);
+                UpdateLayout();
+                var transferRow = LibraryGames.GetRealizedContainers().OfType<ListBoxItem>()
+                    .Single(row => row.Content is LibraryEntry entry && entry.Game == transferGame);
+                Require(transferRow.Bounds.Height > 32 && transferRow.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == transferStatus),
+                    "The sidebar clipped the linked transfer status to a standard-height game row.");
+                for (var step = 0; step < 5; step++)
+                {
+                    scroll.Offset = new Vector(0, 231 + 19 * step);
+                    UpdateLayout();
+                    VerifyGameRowBuffer();
+                }
+                Capture(Path.Combine(previews, $"sidebar-overflow-middle-{size.Item1}.png"));
+
+                var rowNavigation = LibraryGames.GetVisualDescendants().OfType<ItemsPresenter>().Single().Panel as INavigableContainer;
+                Require(rowNavigation?.GetControl(NavigationDirection.Last, null, false) is ListBoxItem lastRow &&
+                    LibraryGames.IndexFromContainer(lastRow) == LibraryGames.ItemCount - 1 && InsideViewport(lastRow),
+                    "Game row navigation could not bring the last game into the shared viewport.");
 
                 AddGame.BringIntoView();
                 await WaitFor(() => InsideViewport(AddGame) && !InsideViewport(HomeNav),
@@ -1285,6 +1321,22 @@ internal sealed partial class Launcher
             bool InsideViewport(Control control) =>
                 control.TranslatePoint(default, viewport) is { } position && position.Y >= -1 &&
                 position.Y + control.Bounds.Height <= viewport.Bounds.Height + 1 && control.Bounds.Height > 0;
+
+            void VerifyGameRowBuffer()
+            {
+                var rows = LibraryGames.GetRealizedContainers().OfType<ListBoxItem>()
+                    .ToDictionary(row => LibraryGames.IndexFromContainer(row));
+                var visible = rows.Where(pair => pair.Value.TranslatePoint(default, viewport) is { } position &&
+                        position.Y + pair.Value.Bounds.Height > 0 && position.Y < viewport.Bounds.Height)
+                    .Select(pair => pair.Key).ToArray();
+                Require(visible.Length > 0, "The scrolled sidebar had no visible game rows.");
+                var first = visible.Min();
+                var last = visible.Max();
+                Require(first > 0 && rows.ContainsKey(first - 1) && last < LibraryGames.ItemCount - 1 && rows.ContainsKey(last + 1),
+                    $"The sidebar did not preload a game row on each side of the viewport at offset {scroll.Offset.Y}. " +
+                    $"Visible indexes {first}–{last}, realized indexes {string.Join(", ", rows.Keys)}.");
+                Require(rows.Count <= visible.Length + 2, "The sidebar realized games beyond its row buffer.");
+            }
         }
         finally
         {

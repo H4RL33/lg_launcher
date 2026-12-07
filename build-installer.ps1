@@ -19,7 +19,7 @@ if (!$Compiler) {
 }
 $compilerPath = (Resolve-Path -LiteralPath $Compiler).Path
 $scriptPath = Join-Path $PSScriptRoot 'installer\LGLauncher.iss'
-$filename = "LG-Launcher-Setup-$version.exe"
+$filename = "Loosey-Launcher-Setup-$version.exe"
 
 function Build-Setup([string]$Directory, [string[]]$Definitions = @()) {
     New-Item -ItemType Directory -Path $Directory -Force | Out-Null
@@ -40,7 +40,8 @@ if ($Smoke) {
     $install = Start-Process -FilePath $testSetup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',
         ('/LOG="' + $log + '"')) -WindowStyle Hidden -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "Test setup failed with code $($install.ExitCode). $log" }
-    $installed = Join-Path $installDir 'LG-Launcher.exe'
+    $installed = Join-Path $installDir 'Loosey Launcher.exe'
+    $legacyExecutable = Join-Path $installDir 'LG-Launcher.exe'
     $marker = Join-Path $installDir 'LG-Launcher.install.ini'
     $uninstaller = Join-Path $installDir 'unins000.exe'
     $uninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\${appId}_is1"
@@ -52,14 +53,16 @@ if ($Smoke) {
             $registration = $userRegistry.OpenSubKey($uninstallKey)
             try {
                 if ($null -eq $registration -or $registration.GetValue('DisplayVersion') -ne $version -or
-                    $registration.GetValue('DisplayName') -ne 'Loosey Launcher') {
+                    $registration.GetValue('DisplayName') -ne 'Loosey Launcher' -or
+                    $registration.GetValue('DisplayIcon') -ne $installed) {
                     throw 'Apps & Features does not show the correct per-user name and version.'
                 }
             } finally {
                 if ($registration) { $registration.Dispose() }
             }
-            if (!(Test-Path -LiteralPath $uninstaller) -or !(Test-Path -LiteralPath $marker) -or !(Test-Path -LiteralPath $shortcut)) {
-                throw 'Test setup did not install the launcher metadata, user shortcut, and uninstaller.'
+            if (!(Test-Path -LiteralPath $uninstaller) -or !(Test-Path -LiteralPath $marker) -or
+                !(Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $legacyExecutable)) {
+                throw 'Test setup did not create the expected per-user files and shortcut for a new install.'
             }
             if (!(Select-String -LiteralPath $marker -Pattern '^Scope=User$' -Quiet)) {
                 throw 'Test setup did not mark the launcher as a per-user installation.'

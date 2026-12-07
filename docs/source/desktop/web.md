@@ -104,7 +104,7 @@ Shows a fixed Downloads shortcut alongside user-pinned folders in the Files side
 
 ## `avalonia/LGLauncher.Desktop/Web.LICENSE.txt`
 
-Carries the license notices for Avalonia Controls WebView, the WebView2 SDK, MonoTorrent, and bundled uBO Lite. The extension archive also includes its full license and third-party notices. The desktop project embeds the file in both portable and Setup builds.
+Carries the license notices for Avalonia Controls WebView, the WebView2 SDK, MonoTorrent, bundled uBO Lite, and the Microsoft Edge archive included with Loosey Launcher. The extension archive also includes its full license and third-party notices. The desktop project embeds the file in both portable and Setup builds.
 
 [Web dependency notices](../../../avalonia/LGLauncher.Desktop/Web.LICENSE.txt)
 

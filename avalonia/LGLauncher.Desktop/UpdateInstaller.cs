@@ -18,6 +18,8 @@ internal static class UpdateInstaller
     private const string BackupName = "previous.exe";
     private const string MessageName = "result.txt";
     private const string SetupAppId = "LGLauncher.Windows.Stable";
+    internal const string SetupLauncherName = "Loosey Launcher.exe";
+    internal const string LegacySetupLauncherName = "LG-Launcher.exe";
     private static readonly TimeSpan RestartTimeout = TimeSpan.FromSeconds(30);
     private static readonly HttpClient Downloads = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
@@ -187,7 +189,11 @@ internal static class UpdateInstaller
             else if (exitCode != 0) message = $"Windows Setup could not install the update (exit code {exitCode}).";
             else
             {
-                RequireVersion(stage.Target, version);
+                var updatedLauncher = Path.Combine(Path.GetDirectoryName(stage.Target)!, SetupLauncherName);
+                // Older Setup packages keep only the original executable path.
+                if (!File.Exists(updatedLauncher)) updatedLauncher = stage.Target;
+                RequireVersion(updatedLauncher, version);
+                stage = stage with { Target = updatedLauncher };
                 installed = true;
                 message = $"Loosey Launcher updated to {version}.";
             }

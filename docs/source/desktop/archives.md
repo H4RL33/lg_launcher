@@ -2,32 +2,40 @@
 
 [Desktop source index](README.md)
 
-Storage sets the archive directory, algorithm and effort for future archives. LZMA2 is the default and uses XZ presets 1, 6 and 9. Zstandard uses levels 3, 10 and 19. Balanced is the default effort for either algorithm. The resulting file records its format and can be restored after changing any of these settings. [Archive codecs](archive-codec.md)
+Storage sets defaults for new archives. LZMA2 uses XZ presets 1, 6 and 9, while Zstandard uses levels 3, 10 and 19. LZMA2 and Balanced are the initial defaults. The default destination can be a chosen folder or in-place storage alongside the selected game folder. Each archive uses its own codec, effort and destination, and future default changes leave existing archives alone. [Archive codecs](archive-codec.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Archives.cs`
 
-Builds the Storage settings and game archive actions using the shared preference, path picker and dialog controls. The dedicated folder must contain the executable and be separate from the profile, archive destination, other registered titles and library root. The operation checks active transfers, game sessions and mod transactions before moving files. It stages the verified archive or restored files off the UI thread, saves the updated game through the existing library store, and reconciles the transaction. Archived games retain their ID, original executable path, metadata, artwork and collections. The game details action changes to Unarchive, and portrait and landscape cards display grayscale artwork with an Archived badge.
+Builds the Storage settings and game archive actions using the shared settings rows, preference pickers, folder picker and dialogs. Archive first asks for the dedicated game folder, then lets users override the defaults for that job. The game folder must contain the executable and be separate from the profile and library root. It cannot contain another registered title, another archive or the chosen archive destination. In-place storage writes to the game folder's parent. The operation checks active transfers, game sessions and mod transactions before moving files. It stages the verified archive or restored files off the UI thread, saves the updated game through the existing library store, and reconciles the transaction. Archived games retain their ID, original executable path, metadata, artwork and collections. Their game details action is Restore, and portrait and landscape cards display grayscale artwork with an Archived badge.
 
-Once confirmed, archiving and unarchiving run in the background. The Operations fly-out shows progress, estimated time remaining and cancellation. [Operations](operations.md)
+The Archive and Restore actions run in the background and report progress, estimated time remaining and cancellation in Operations. New library records store the selected codec and original game size. Restore checks the detected codec against that record. For older archives it detects the format from the file header. [Operations](operations.md)
+
+Storage lists archived games with a Restore action, the original size of the game content that was compressed, and the length of the compressed file on disk, including any mod data kept with the game. It reads legacy game sizes from the bounded archive manifest in the background. The list marks unavailable sizes and refreshes when archive or restore completes.
 
 If the installation has managed mods, the confirmation offers an opt-in to remove them. Keeping mods archives their profile records and rollback files alongside the game. Removing mods applies the uninstall rules to a folder copy and retains edited managed configurations through the usual mod recovery data. [Managed mod transactions](mods.md#avalonialglauncherdesktopmodsmodtransactionsarchivescs)
+
+**Pause archives during gameplay** starts off. Turn it on in Storage to pause Archive and Restore when a game launched from Loosey Launcher is running. Work can finish its current block before it pauses. Jobs begun during gameplay wait before creating their staging files. The last game exit or turning the setting off resumes the operation automatically. Cancel stays available, and a library commit already in progress runs to completion.
 
 [Desktop archive actions](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.cs) · [Storage](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveFiles.cs`
 
-Checks directory boundaries and reparse points. Copies staged inputs with timestamps and attributes, compares game and mod trees using SHA-256, and retires scratch or quarantined trees without following links.
+Checks directory boundaries and reparse points. Copies staged inputs with timestamps and attributes, compares game and mod trees using SHA-256, and retires scratch or quarantined trees without following links. Staging copies and fingerprints check for a gameplay pause between files and between chunks of a large file.
 
 [File helpers](../../../avalonia/LGLauncher.Desktop/GameArchiveFiles.cs)
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveTransaction.cs`
 
-Records one pending transaction in the active profile before publishing anything. Stages archives alongside their destination and game files alongside the original install. Rechecks quarantined source files and keeps displaced files until the profile and its backup record the new state. Recovery decides whether to finish or roll back based on that saved state. Markers identify directories the transaction published. The journal records archive identity so cleanup can keep recoverable files when an archive is replaced or its drive is unavailable.
+Records one pending transaction in the active profile before publishing anything. Stages archives alongside their destination and game files alongside the original install. Rechecks quarantined source files and keeps displaced files until the profile and its backup record the new state. Recovery decides whether to finish or roll back based on that saved state. Markers identify directories the transaction published. The journal records archive identity and the final archive metadata so recovery can compare it with the saved profile and keep recoverable files when an archive is replaced or its drive is unavailable.
 
 [Transaction source](../../../avalonia/LGLauncher.Desktop/GameArchiveTransaction.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs`
 
-The Archives-only desktop fixture uses an isolated profile and game folder. It archives and restores a game, checks persistence in both profile copies and collision handling, exercises interrupted publication recovery, and inspects grayscale card artwork and the Unarchive action. It requests widths of 730, 1230 and 1600 DIPs for Storage, Home, a collection, and Game Details, capped by the display's working area. The fixture also runs the codec round-trip checks.
+The Archives-only desktop fixture uses an isolated profile and game folder. It changes the per-game defaults, archives alongside the installation, checks both profile copies, and restores from Storage. It checks legacy size lookup, collision and codec mismatch handling, cancellation, and interrupted publication recovery. It also inspects grayscale card artwork and the Restore action. It requests widths of 730, 1230 and 1600 DIPs for the options dialog, Storage, Home, a collection, and Game Details, capped by the display's working area. The fixture also runs the codec round-trip checks.
 
 [Desktop archive fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs) · [Build and test guide](../build-and-tests.md)
+
+## `avalonia/LGLauncher.Desktop/Launcher.ArchivePause.Verification.cs`
+
+Uses the Archives-only desktop fixture to check the saved default-off preference, pausing while two games are running, resuming when the preference is disabled or the last game closes, and canceling a paused Restore without changing the archive. Also verifies pausing a large staging copy and canceling a staging fingerprint between chunks. Captures the Storage setting and paused Operations row at the supported test widths. [Desktop pause fixture](../../../avalonia/LGLauncher.Desktop/Launcher.ArchivePause.Verification.cs)

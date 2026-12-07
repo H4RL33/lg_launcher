@@ -26,8 +26,8 @@ Run commands from the repository root. The default Windows product is `build/Loo
 
 1. Select changes for `next`, set `Version` in the [Desktop project](../../avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj) to the approved three-part version, and commit `RELEASE-NOTES.md` for the stable tag. Review the notes in the `next` → `main` pull request after Windows integration passes. [Development and release workflow](../workflow.md#publish-from-main)
 2. Build and verify the Windows x64 portable executable from the resulting `main` commit. In a fresh PowerShell session, set `$env:IncludeSourceRevisionInInformationalVersion = 'false'` before running `pwsh -NoProfile -File ./build.ps1 -Smoke`. The publication workflow and Setup builder require the executable's `ProductVersion` to equal the three-part release version. Run the additional fixtures relevant to the release.
-3. Stage `LG-Launcher.exe` and its GNU-format `LG-Launcher.exe.sha256` on `release-assets/vX.Y.Z`. The workflow uses Setup source and release notes from the tagged source commit. With release authorization, push the staging branch before pushing the matching `vX.Y.Z` tag from `main`.
-4. Wait for the read-only verification job to check the portable executable, the notes, and Windows Setup. It uploads the verified portable executable, checksum, Setup, and notes as a GitHub Actions artifact. A separate write-enabled job downloads the artifact by ID, validates it, and publishes the downloads and notes. It checks the published body and public access to the three downloads, then deletes the staging branch if it still points to the verified commit. The updater uses the GitHub digest for the package that matches the installation. Keep the LG-Launcher asset filenames so previously installed versions can discover the rebranded update.
+3. Stage `Loosey-Launcher.exe` and its GNU-format `Loosey-Launcher.exe.sha256` on `release-assets/vX.Y.Z`. The workflow uses Setup source and release notes from the tagged source commit. With release authorization, push the staging branch before pushing the matching `vX.Y.Z` tag from `main`.
+4. Wait for the read-only verification job to check the portable executable, the notes, and `Loosey-Launcher-Setup-X.Y.Z.exe`. It uploads the verified files as a GitHub Actions artifact with identical copies of both executables under their previous `LG-Launcher` asset names. These copies let shipped updaters find the release. A separate write-enabled job downloads the artifact by ID, validates it, and publishes the downloads and notes. It checks the published body and public access to every download, then deletes the staging branch if it still points to the verified commit. The updater uses the GitHub digest for the package that matches the installation.
 
 Packaging-only `verify-packaging-vX.Y.Z` tags can verify a candidate from `next`. They leave the staging branch available for publication. Add a numeric suffix such as `-2` to repeat the check. Restore the staging branch first if the release workflow has deleted it.
 
@@ -53,7 +53,7 @@ Checks that `RELEASE-NOTES.md` starts with the specified release tag heading, in
 
 ## `.github/workflows/publish-installer.yml`
 
-Attaches Setup to a previously published stable release. Stage `LG-Launcher-Setup-X.Y.Z.exe` and its GNU-format checksum on `installer-assets/vX.Y.Z`, then push `installer-vX.Y.Z` from `main`. The workflow verifies the checksum and attaches Setup to the existing release.
+Attaches Setup to a previously published stable release. Stage `Loosey-Launcher-Setup-X.Y.Z.exe` and its GNU-format checksum on `installer-assets/vX.Y.Z`, then push `installer-vX.Y.Z` from `main`. The workflow verifies the checksum and attaches Setup under the current and compatibility asset names.
 
 [Historical installer workflow](../../.github/workflows/publish-installer.yml)
 
@@ -69,7 +69,7 @@ Attaches Setup to a previously published stable release. Stage `LG-Launcher-Setu
 
 [Source](../../build-installer.ps1)
 
-- **Purpose** — Builds Windows Setup from a particular versioned launcher executable. The optional smoke run gives Setup a unique identity, default folder name, and application mutex. It checks the launcher under the account's Local Programs directory, the Loosey Launcher Start menu shortcut and HKCU display name, the installed executable hash, the installed update controls, and uninstall. It checks that the fixture library hash survives launch and uninstall.
+- **Purpose** — Builds `Loosey-Launcher-Setup-X.Y.Z.exe` from a versioned launcher executable. The optional smoke run gives Setup a unique identity, default folder name, and application mutex. It checks that new installs use `Loosey Launcher.exe` under the account's Local Programs directory, with a matching Start menu shortcut and HKCU display icon. It checks the installed executable hash, the installed update controls, uninstall, and that the fixture library hash survives launch and uninstall.
 - **Depends on** — PowerShell, Inno Setup’s `ISCC.exe`, `installer/LGLauncher.iss`, and a built Windows executable. Installer smoke runs under the current user's permissions and writes its log, isolated profile, and captures to `.build-work/installer-smoke/`.
 - **Used by** — Local packaging and the Stable and Next release workflow. The Setup file is written to `build/`.
 
@@ -111,7 +111,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 [Source](../../installer/LGLauncher.iss)
 
-- **Purpose** — Installs for the current account without elevation. The default destination for new installs is `%LOCALAPPDATA%\Programs\Loosey Launcher`, the shortcut goes in the current user's Start menu, and uninstall is registered in HKCU. Setup checks for the x64 .NET 10 Runtime and adds a `Scope=User` marker in `LG-Launcher.install.ini` beside the executable. Upgrades retain the same application ID and executable path and replace the old Start menu shortcut with Loosey Launcher. Setup and uninstall preserve the separate `%LOCALAPPDATA%\LG Launcher` profile. Inno treats the former machine-wide installation as a separate installation. The [Windows installation instructions](../../README.md#install-on-windows) describe the one-time transition.
+- **Purpose** — Installs `Loosey Launcher.exe` for the current account without elevation. The default destination for new installs is `%LOCALAPPDATA%\Programs\Loosey Launcher`, the shortcut goes in the current user's Start menu, and uninstall is registered in HKCU. Setup checks for the x64 .NET 10 Runtime and adds a `Scope=User` marker in `LG-Launcher.install.ini` beside the executable. Upgrades retain the application ID and installation directory. A previous per-user `LG-Launcher.exe` is refreshed so an older updater can verify and restart the build at the path it started from. The new shortcuts and uninstall icon use the branded executable. An existing startup command targeting the previous executable moves to the branded path if Windows can store it without exceeding its 260-character limit. Setup and uninstall preserve the separate `%LOCALAPPDATA%\LG Launcher` profile. Inno treats the former machine-wide installation as a separate installation. The [Windows installation instructions](../../README.md#install-on-windows) describe the one-time transition.
 - **Depends on** — Inno Setup, preprocessor values from `build-installer.ps1`, the launcher icon, and the Desktop app’s Windows mutex and startup registration conventions.
 - **Used by** — The installer builder for local and official Windows releases.
 
@@ -217,7 +217,7 @@ The same generated tone encoded as Ogg Opus. It checks that a supplied Opus trac
 
 [Source](../../tests/Verify-AvaloniaSetupUpdate.ps1)
 
-- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It checks that a copied marker cannot apply an upgrade, then runs the real Setup update worker from the registered custom directory and checks the installed hash, registration, restart, and staging cleanup. It adds a legacy Start menu shortcut to verify that Setup replaces it. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
+- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It restores the previous executable and shortcut layout, checks that a copied marker cannot apply an upgrade, and runs the real Setup update worker from the registered custom directory. It checks both executable hashes, the branded shortcut, uninstall registration, restart from the branded path, and staging cleanup. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
 - **Depends on** — Windows, the x64 .NET 10 SDK and runtime, Inno Setup, the Desktop project's `SetupFixtureAppId` build property, and `UpdateInstallVerification.cs`.
 - **Used by** — Direct verification when changing the installed update or setup handoff.
 

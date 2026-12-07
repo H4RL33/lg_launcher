@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -25,7 +26,7 @@ internal static class GameArchiveFiles
         }
     }
 
-    internal static void CopyDirectory(string source, string destination, CancellationToken token)
+    internal static void CopyDirectory(string source, string destination, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
     {
         if (Directory.Exists(destination) || File.Exists(destination))
             throw new IOException("The staging directory already exists.");
@@ -34,11 +35,13 @@ internal static class GameArchiveFiles
         void Copy(DirectoryInfo directory, string target)
         {
             token.ThrowIfCancellationRequested();
+            checkpoint?.Invoke(token).GetAwaiter().GetResult();
             CheckEntry(directory);
             Directory.CreateDirectory(target);
             foreach (var item in directory.EnumerateFileSystemInfos())
             {
                 token.ThrowIfCancellationRequested();
+                checkpoint?.Invoke(token).GetAwaiter().GetResult();
                 CheckEntry(item);
                 var path = Path.Combine(target, item.Name);
                 if (item is DirectoryInfo child)
@@ -49,7 +52,8 @@ internal static class GameArchiveFiles
                 {
                     using var input = File.OpenRead(item.FullName);
                     using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    input.CopyToAsync(output, token).GetAwaiter().GetResult();
+                    if (checkpoint == null) input.CopyToAsync(output, token).GetAwaiter().GetResult();
+                    else ProcessFileChunksAsync(input, output.WriteAsync, checkpoint, token).GetAwaiter().GetResult();
                     output.Dispose();
                     File.SetCreationTimeUtc(path, item.CreationTimeUtc);
                     File.SetLastWriteTimeUtc(path, item.LastWriteTimeUtc);
@@ -64,7 +68,7 @@ internal static class GameArchiveFiles
         }
     }
 
-    internal static async Task<string> SnapshotAsync(string root, CancellationToken token)
+    internal static async Task<string> SnapshotAsync(string root, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
     {
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await AppendDirectory(new DirectoryInfo(root)).ConfigureAwait(false);
@@ -73,11 +77,13 @@ internal static class GameArchiveFiles
         async Task AppendDirectory(DirectoryInfo directory)
         {
             token.ThrowIfCancellationRequested();
+            if (checkpoint != null) await checkpoint(token).ConfigureAwait(false);
             CheckEntry(directory);
             AppendInfo(directory);
             foreach (var item in directory.EnumerateFileSystemInfos().OrderBy(item => item.Name, StringComparer.Ordinal))
             {
                 token.ThrowIfCancellationRequested();
+                if (checkpoint != null) await checkpoint(token).ConfigureAwait(false);
                 CheckEntry(item);
                 if (item is DirectoryInfo child)
                 {
@@ -87,7 +93,20 @@ internal static class GameArchiveFiles
                 {
                     AppendInfo(item);
                     using var input = File.OpenRead(item.FullName);
-                    fingerprint.AppendData(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+                    if (checkpoint == null)
+                    {
+                        fingerprint.AppendData(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+                    }
+                    else
+                    {
+                        using var fileHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                        await ProcessFileChunksAsync(input, (chunk, _) =>
+                        {
+                            fileHash.AppendData(chunk.Span);
+                            return ValueTask.CompletedTask;
+                        }, checkpoint, token).ConfigureAwait(false);
+                        fingerprint.AppendData(fileHash.GetHashAndReset());
+                    }
                 }
             }
         }
@@ -99,6 +118,24 @@ internal static class GameArchiveFiles
             item.CreationTimeUtc,
             item.LastWriteTimeUtc
         }));
+    }
+
+    private static async Task ProcessFileChunksAsync(Stream input, Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> process,
+        Func<CancellationToken, Task> checkpoint, CancellationToken token)
+    {
+        const int bufferSize = 128 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        try
+        {
+            while (true)
+            {
+                await checkpoint(token).ConfigureAwait(false);
+                var read = await input.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                if (read == 0) return;
+                await process(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     private static void CheckEntry(FileSystemInfo item)

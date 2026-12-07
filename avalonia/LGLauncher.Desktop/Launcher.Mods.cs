@@ -241,18 +241,18 @@ internal sealed partial class Launcher
                     ColumnDefinitions = ColumnDefinitions.Parse("22,*"), ColumnSpacing = 11, Children = { ModIcon(provider), labels }
                 };
                 Grid.SetColumn(labels, 1);
-                var row = new StackPanel { Spacing = 8, Children = { ModSettingsRow(details, actions) } };
+                var row = new StackPanel { Spacing = 8, Children = { SettingsActionRow(details, actions) } };
                 if (transfer != null)
                 {
                     var bar = ModProgressBar($"{ModPackageStore.Name(provider)} download progress", transfer.Percent);
                     transfer.Bar = bar;
                     row.Children.Add(bar);
                 }
-                AddModSettingsRow(available, row);
+                AddSettingsActionRow(available, row);
             }
             body.Children.Add(Section("Available mods", available));
             var management = new StackPanel { Spacing = 12 };
-            foreach (var record in records) AddModSettingsRow(management, ManagedModSettingsRow(record));
+            foreach (var record in records) AddSettingsActionRow(management, ManagedModSettingsRow(record));
             if (_modTransactions.HasAnyPending())
             {
                 var recover = ActionButton("Retry recovery", () => _ = RecoverModChanges());
@@ -263,15 +263,6 @@ internal sealed partial class Launcher
             body.Children.Add(Section("Managed installations", management));
         }
         catch (Exception error) when (ModUiFailure(error)) { body.Children.Add(Label(error.Message, muted: true)); }
-    }
-
-    private static Grid ModSettingsRow(Control details, Control actions)
-    {
-        details.VerticalAlignment = VerticalAlignment.Center;
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        actions.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(actions, 1);
-        return new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 12, Children = { details, actions } };
     }
 
     private SymbolIcon ModIcon(ModProviderId provider)
@@ -289,13 +280,6 @@ internal sealed partial class Launcher
         icon.Data = LucideIconCatalog.Find(name)?.Geometry ?? icon.Data;
         icon.VerticalAlignment = VerticalAlignment.Center;
         return icon;
-    }
-
-    private void AddModSettingsRow(StackPanel section, Control row)
-    {
-        if (section.Children.Count > 0)
-            section.Children.Add(new Border { Height = 1, Background = this.FindResource("LG.Line") as IBrush });
-        section.Children.Add(row);
     }
 
     private Grid ManagedModSettingsRow(ModInstallationRecord record)
@@ -337,7 +321,7 @@ internal sealed partial class Launcher
         var manage = ActionButton("Manage", () => _ = ShowGameMods(game ?? new Game { Title = title, Path = executable },
             game == null ? record.Id : null));
         AutomationProperties.SetName(manage, $"Manage mods in {title}");
-        return ModSettingsRow(details, manage);
+        return SettingsActionRow(details, manage);
     }
 
     private Button ModPackageInfo(ModProviderId provider)
@@ -1854,6 +1838,7 @@ internal sealed partial class Launcher
             RefreshGameMods();
             _ = RefreshSelectedModStatus();
             RefreshModsSettings();
+            TryReviewMissingExecutables();
             TryAutomaticUpdate();
         }
     }
