@@ -125,7 +125,15 @@ internal sealed partial class Launcher
         await ChoosePreference(effort, "Balanced");
         var memory = ArchiveButton(options, "Archive memory budget");
         Require(AutomationProperties.GetHelpText(memory) == "Current value 4 GiB", "Archive did not use the saved compression budget.");
-        await ChoosePreference(memory, "1 GiB");
+        await SelectPreferenceOption(memory, "Custom…");
+        await WaitFor(() => ActiveModDialog is { } editor &&
+            AutomationProperties.GetName(editor) == "Custom compression memory budget", "Archive did not open the per-game budget editor.");
+        var perGameBudget = ActiveModDialog!;
+        perGameBudget.Body.GetVisualDescendants().OfType<TextBox>().Single(field =>
+            AutomationProperties.GetName(field) == "Compression memory in MiB").Text = "1536";
+        ArchiveSubmit(perGameBudget, "Apply");
+        await WaitFor(() => ActiveModDialog == options && AutomationProperties.GetHelpText(memory) == "Current value 1536 MiB",
+            "The Archive dialog did not apply the per-game custom budget.");
         var inPlace = ArchiveToggle(options);
         var destination = ArchiveButton(options, "Choose archive folder");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
@@ -157,6 +165,8 @@ internal sealed partial class Launcher
         Require(game.Archive == record && _store.Load().Games.Single(item => item.Id == game.Id).Archive == record &&
             !Directory.Exists(install) && File.Exists(record.File) && game.CollectionIds.SequenceEqual(sample.CollectionIds),
             "The archive did not replace the installed files and persist the same library entry.");
+        Require(!_shownEntries.Any(entry => entry.Game == game) && _shownArchivedEntries.Any(entry => entry.Game == game),
+            "Archiving did not move the game from Library to Archived in the sidebar.");
         var backup = Directory.CreateDirectory(Path.Combine(root, "profile-backup")).FullName;
         File.Copy(Path.Combine(ArchiveProfile, "library.json.bak"), Path.Combine(backup, "library.json"));
         Require(new LibraryStore(backup).Load().Games.Single(item => item.Id == game.Id).Archive == record,
@@ -179,11 +189,22 @@ internal sealed partial class Launcher
             var expectedSizes = $"Original: {FormatWebTransferSize(payload.Length)} · Archive: {FormatWebTransferSize(new FileInfo(record.File).Length)}";
             await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == expectedSizes),
                 "Storage did not show the original game size and the actual archive length.");
+            var moveAction = ArchiveButton(PageBody, $"Move archive for {game.Title}");
+            var restoreAction = ArchiveButton(PageBody, $"Restore {game.Title}");
+            Require(moveAction.Content is SymbolIcon && !moveAction.Classes.Contains("quiet") &&
+                restoreAction.Classes.Contains("primary") &&
+                restoreAction.GetVisualDescendants().OfType<SymbolIcon>().Any(icon => Equals(icon.Data, this.FindResource("LG.Icon.Archive"))) &&
+                moveAction.FindAncestorOfType<Grid>()?.GetVisualDescendants().OfType<Border>()
+                    .Any(border => border.Classes.Contains("lg-game-icon")) == true,
+                "The archived game row did not use its icon, bordered Move, and primary Restore styles.");
             PageBody.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == expectedSizes).BringIntoView();
             await Task.Delay(40);
             Capture(Path.Combine(root, $"archived-games-{size.Width}.png"));
 
-            SelectGame(game);
+            ArchivedGames.SelectedItem = _shownArchivedEntries.Single(entry => entry.Game == game);
+            Require(_page == Page.Game && _game == game && LibraryGames.SelectedItem == null,
+                "Selecting a sidebar archive did not open its game page.");
+            ArchivedGames.ScrollIntoView(ArchivedGames.SelectedItem);
             await WaitFor(() => _detailsRequest == null && _artwork.Picture != null, "Archived detail artwork did not load.");
             Require(PlayActionLabel.Text == "Restore" && PlayGame.IsEnabled, "Archived game details did not offer Restore.");
             Require(IsGrayscale(_artwork.Picture!), "Archived detail artwork retained color.");
@@ -271,6 +292,8 @@ internal sealed partial class Launcher
         Capture(Path.Combine(root, "restore-confirm.png"));
         ArchiveSubmit(ActiveModDialog!, "Restore");
         await WaitFor(() => game.Archive == null && !_archiveOperation, "Restore from Storage did not complete.");
+        Require(_shownEntries.Any(entry => entry.Game == game) && !_shownArchivedEntries.Any(entry => entry.Game == game),
+            "Restoring from Storage did not move the game back to Library in the sidebar.");
         Require(File.ReadAllBytes(executable).SequenceEqual(payload) && !File.Exists(record.File) &&
             _store.Load().Games.Single(item => item.Id == game.Id).Archive == null,
             "Restore did not recover the executable or clean up the archive.");

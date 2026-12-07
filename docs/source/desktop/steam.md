@@ -4,7 +4,7 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Artwork.cs`
 
-Owns the artwork lifecycle in the main window. It selects custom or Steam backdrops, decodes and samples images off the UI thread, calculates framing, and maps a sampled bitmap onto the title, sidebar, status, and search glass. It also owns artwork drag/zoom editing and pointer parallax, card/header caching, and sidebar icon loading, including the Windows executable icon fallback. Game cards prefer their saved custom portrait and fall back to the Steam portrait and header.
+Owns the artwork lifecycle in the main window. It selects custom or Steam backdrops, decodes and samples images off the UI thread, calculates framing, and maps a sampled bitmap onto the title, sidebar, status, and search glass. It also owns artwork drag/zoom editing and pointer parallax, card/header caching, and icon loading for the Library and Archived sidebar lists, including the Windows executable icon fallback. Game cards prefer their saved custom portrait and fall back to the Steam portrait and header.
 
 The desktop decoder checks source dimensions before rasterising artwork. It accepts up to 16,384 pixels per side and 40 megapixels in total. Each view also limits both decoded dimensions. Card portraits keep their 2:3 resolution within 420 × 630 pixels. The same source limits apply during import, backdrop sampling, and validation of downloaded Steam artwork. Steam downloads require a successful Skia decode before they replace a cache entry. The renderer can retry unreadable cached artwork when fetching is available.
 

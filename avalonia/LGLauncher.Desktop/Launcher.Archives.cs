@@ -154,12 +154,11 @@ internal sealed partial class Launcher
             .OrderBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase))
         {
             var archive = game.Archive!;
-            var title = Label(game.Title);
-            title.FontWeight = FontWeight.SemiBold;
             var sizes = Label("Measuring sizes…", muted: true);
-            var details = new StackPanel { Spacing = 4, Children = { title, sizes } };
-            var restore = ActionButton("Restore", () => _ = ManageGameArchive(game));
-            var move = ModSymbolButton($"Move archive for {game.Title}", "LG.Icon.Move", () => _ = ManageArchiveMove(game), "quiet");
+            var details = SettingsGameDetails(game, game.Title, sizes);
+            var restore = IconButton("Restore", "LG.Icon.Archive", () => _ = ManageGameArchive(game), "primary");
+            restore.MinWidth = 98;
+            var move = ModSymbolButton($"Move archive for {game.Title}", "LG.Icon.Move", () => _ = ManageArchiveMove(game));
             AutomationProperties.SetName(restore, $"Restore {game.Title}");
             AddSettingsActionRow(list, SettingsActionRow(details, Actions(move, restore)));
             rows.Add((archive, move, restore, sizes));
@@ -660,6 +659,7 @@ internal sealed partial class Launcher
                 Render();
                 ContentScroll.Offset = position;
             }
+            else if (!_closed) RenderSidebar();
             TryReviewMissingExecutables();
             PumpArchiveQueue();
         }

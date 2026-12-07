@@ -27,6 +27,7 @@ internal sealed partial class Launcher
         UpdateHeaders();
         AnchorSidebarHeading(LibrarySectionHeader);
         AnchorSidebarHeading(CollectionsSectionHeader);
+        AnchorSidebarHeading(ArchivedSectionHeader);
         PreferencesChanged += UpdateHeaders;
 
         void UpdateHeaders()
@@ -35,6 +36,13 @@ internal sealed partial class Launcher
                 GameSortLabels, SidebarGameSortLabels, index => SetLibrarySort(index, fromSidebar: true));
             CollectionsSectionHeader.Content = SidebarSectionHeader("Collections", CollectionsSectionClip, CollectionsSection, CollectionSortChoices(), _collectionsSort,
                 CollectionSortLabels, SidebarCollectionSortLabels, index => SetCollectionsSort(index, fromSidebar: true));
+            ArchivedSectionHeader.Content = SidebarSectionHeader("Archived", ArchivedSectionClip, ArchivedSection, GameSortChoices(), _archivedSort,
+                GameSortLabels, SidebarGameSortLabels, index =>
+                {
+                    _archivedSort = index;
+                    RenderSidebar();
+                    return true;
+                });
         }
     }
 

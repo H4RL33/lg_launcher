@@ -37,6 +37,7 @@ internal sealed partial class Launcher : Window
     private readonly Size _unscaledWindowMinimum;
     private readonly bool _verification = Program.VerificationMode != null;
     private LibraryEntry[] _shownEntries = [];
+    private LibraryEntry[] _shownArchivedEntries = [];
     private SidebarCollection[] _shownCollections = [];
     private List<Discovery> _discoveries = [];
     private LibraryWatcher? _watcher;
@@ -57,6 +58,7 @@ internal sealed partial class Launcher : Window
     private int _sort;
     private int _librarySort;
     private int _collectionsSort;
+    private int _archivedSort;
     private UniformGrid? _cardGrid;
 
     public Launcher(LibraryStore store, Library library)
@@ -154,6 +156,10 @@ internal sealed partial class Launcher : Window
         LibraryGames.SelectionChanged += (_, _) =>
         {
             if (!_updatingSidebar && LibraryGames.SelectedItem is LibraryEntry item) SelectGame(item.Game);
+        };
+        ArchivedGames.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingSidebar && ArchivedGames.SelectedItem is LibraryEntry item) SelectGame(item.Game);
         };
         LibraryCollections.SelectionChanged += (_, _) =>
         {
@@ -434,20 +440,25 @@ internal sealed partial class Launcher : Window
 
     private void RenderSidebar()
     {
-        var rows = SortedGames(_library.Games, _librarySort).Select(GetEntry).ToArray();
+        var rows = SortedGames(_library.Games.Where(game => game.Archive == null), _librarySort).Select(GetEntry).ToArray();
+        var archived = SortedGames(_library.Games.Where(game => game.Archive != null), _archivedSort).Select(GetEntry).ToArray();
         var collections = SortedCollections()
             .Select(collection => new SidebarCollection(collection, collection.Name, CollectionSidebarIcon(collection))).ToArray();
         _updatingSidebar = true;
         if (!_shownEntries.SequenceEqual(rows)) LibraryGames.ItemsSource = _shownEntries = rows;
         if (!_shownCollections.SequenceEqual(collections)) LibraryCollections.ItemsSource = _shownCollections = collections;
+        if (!_shownArchivedEntries.SequenceEqual(archived)) ArchivedGames.ItemsSource = _shownArchivedEntries = archived;
         LibraryGames.SelectedItem = _page == Page.Game ? _shownEntries.FirstOrDefault(entry => entry.Game == _game) : null;
+        ArchivedGames.SelectedItem = _page == Page.Game ? _shownArchivedEntries.FirstOrDefault(entry => entry.Game == _game) : null;
         LibraryCollections.SelectedItem = _page == Page.Collections ? _shownCollections.FirstOrDefault(entry => entry.Collection == _collection) : null;
         _updatingSidebar = false;
 
         SettleSidebarSection(LibrarySectionClip, LibrarySection);
         SettleSidebarSection(CollectionsSectionClip, CollectionsSection);
+        SettleSidebarSection(ArchivedSectionClip, ArchivedSection);
         LibraryEmpty.IsVisible = rows.Length == 0;
         CollectionsEmpty.IsVisible = collections.Length == 0;
+        ArchivedEmpty.IsVisible = archived.Length == 0;
         RefreshVisibleIcons();
     }
 

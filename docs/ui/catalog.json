@@ -1301,9 +1301,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. Storage sets defaults and gameplay pausing. A separate Archived games section lists sizes and offers Move and Restore.",
+      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move, and an accent Restore action.",
       "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
-      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive", "icon.move"]
+      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "style.game-icon", "style.button.primary", "icon.archive", "icon.move"]
     },
     {
       "id": "pattern.desktop.library-settings",
@@ -1444,6 +1444,7 @@
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
       "summary": "Builds shared action rows with right-aligned controls and separators. Pickers align to the button's left edge when they fit and its right edge near the launcher boundary. Override reasons disable affected rows, supply help text, and preserve the saved preference.",
       "symbols": [
+        "SettingsGameDetails",
         "SettingsActionRow",
         "AddSettingsActionRow",
         "PreferenceRow",
@@ -1562,7 +1563,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Scrolls Home, Collections, Web, RSS, both sidebar sections, and Settings in one vertical viewport. Library and Collections expand to full height and use animated clips, shared heading styles, sort controls, and plus-leading Add new actions. The game list prepares an extra row on each side of the viewport where available and supports wrapped transfer status.",
+      "summary": "Scrolls Home, Collections, Web, RSS, Library, Collections, Archived, and Settings in one vertical viewport. The three sections use animated clips and shared heading and sort controls. Library and Collections offer plus-leading Add new actions. The Library and Archived game lists share row styles, prepare an extra row on each side of the viewport where available, and support wrapped transfer status.",
       "symbols": [
         "LibrarySurface",
         "SidebarScroll",
@@ -1573,18 +1574,22 @@
         "SidebarLists",
         "LibrarySectionHeader",
         "CollectionsSectionHeader",
+        "ArchivedSectionHeader",
         "LibrarySectionClip",
         "CollectionsSectionClip",
+        "ArchivedSectionClip",
         "LibraryGames",
+        "ArchivedGames",
         "SidebarGamePanel",
         "LibraryEmpty",
         "LibraryCollections",
         "CollectionsEmpty",
+        "ArchivedEmpty",
         "AddGame",
         "AddCollection",
         "SettingsNav"
       ],
-      "selectors": ["ListBox.sidebar-list", "ListBox.sidebar-list ListBoxItem", "TextBlock.sidebar-heading", "TextBlock.sidebar-sort"],
+      "selectors": ["ListBox.sidebar-list", "ListBox.sidebar-game-list", "ListBox.sidebar-list ListBoxItem", "TextBlock.sidebar-heading", "TextBlock.sidebar-sort"],
       "resourceKeys": ["LG.SidebarRowHeight", "LG.Font.12", "LG.Font.11"],
       "related": [
         "component.library-row",
