@@ -39,7 +39,8 @@ internal static class GameArchive
         string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
         ArchiveEffort effort, string? modData, IProgress<int>? progress, CancellationToken token,
         Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false,
-        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB)
+        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB,
+        IProgress<(long Written, long EstimatedTotal)>? frames = null)
     {
         (long OriginalSize, string? AccessControlDigest) result = default;
         await RunAsync(async () =>
@@ -100,6 +101,7 @@ internal static class GameArchive
                     }, token, checkpoint ?? (_ => Task.CompletedTask), memoryMiB, frameBytes =>
                     {
                         compressed += frameBytes;
+                        frames?.Report((compressed, compressionBytes));
                         var percent = 29 + (int)(44 * Math.Min(1, compressed / (double)compressionBytes));
                         if (percent == compressionPercent) return;
                         compressionPercent = percent;
