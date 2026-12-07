@@ -90,7 +90,7 @@ jobs:
         run: ./build.ps1 -Test
 
       - name: Run Windows integration smoke
-        if: github.base_ref == 'next' || github.base_ref == 'main' || github.ref == 'refs/heads/next'
+        if: github.base_ref == 'next' || github.base_ref == 'main'
         shell: pwsh
         env:
           IncludeSourceRevisionInInformationalVersion: 'false'

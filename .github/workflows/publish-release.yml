@@ -12,6 +12,50 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
+  preview_checks:
+    if: startsWith(github.ref_name, 'v') && contains(github.ref_name, '-next.')
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    outputs:
+      source-commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: Check out the preview commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Record the checked commit
+        id: source
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $commit = git rev-parse HEAD
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+
+      - name: Set up .NET 10 for preview checks
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/lg-launcher-dotnet
+        with:
+          dotnet-version: '10.0.x'
+          skip-lts-prepass: true
+
+      - name: Run lint
+        shell: pwsh
+        run: ./lint.ps1
+
+      - name: Run Windows core fixtures
+        shell: pwsh
+        run: ./build.ps1 -Test
+
+      - name: Verify the preview-to-stable Setup upgrade
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & ./tests/Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
+
   verify:
     runs-on: windows-2025
     permissions:
@@ -101,9 +145,6 @@ jobs:
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           $portable = Join-Path $env:RELEASE_STAGE 'Loosey-Launcher.exe'
           & .\build-installer.ps1 -Launcher $portable -Compiler $compiler -Smoke
-          if ($env:RELEASE_TAG.Contains('-next.')) {
-            & .\tests\Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
-          }
           $setup = Get-Item -LiteralPath "build\Loosey-Launcher-Setup-$env:RELEASE_VERSION.exe"
           Copy-Item -LiteralPath $setup.FullName -Destination $env:RELEASE_STAGE
           # Shipped update clients can discover the same verified binaries under their previous asset names.
@@ -127,8 +168,11 @@ jobs:
           compression-level: 0
 
   publish:
-    if: ${{ !startsWith(github.ref_name, 'verify-packaging-') }}
-    needs: verify
+    if: >-
+      ${{ !cancelled() && !startsWith(github.ref_name, 'verify-packaging-') &&
+      needs.verify.result == 'success' &&
+      (!contains(github.ref_name, '-next.') || needs.preview_checks.result == 'success') }}
+    needs: [verify, preview_checks]
     runs-on: windows-2025
     permissions:
       contents: write
@@ -139,6 +183,7 @@ jobs:
           RELEASE_ARTIFACT_ID: ${{ needs.verify.outputs.artifact-id }}
           RELEASE_ASSET_COMMIT: ${{ needs.verify.outputs.asset-commit }}
           RELEASE_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
+          PREVIEW_CHECKED_COMMIT: ${{ needs.preview_checks.outputs.source-commit }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           $preview = $tag -cmatch '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-next\.(?<revision>[1-9][0-9]{0,4})$'
@@ -151,6 +196,9 @@ jobs:
               $env:RELEASE_SOURCE_COMMIT -cnotmatch '^[a-f0-9]{40}$' -or
               (!$preview -and $env:RELEASE_ASSET_COMMIT -cnotmatch '^[a-f0-9]{40}$')) {
             throw 'Verification did not supply a release artifact and staging commit.'
+          }
+          if ($preview -and $env:PREVIEW_CHECKED_COMMIT -cne $env:RELEASE_SOURCE_COMMIT) {
+            throw 'Preview checks and packaging ran on different commits.'
           }
           @("RELEASE_TAG=$tag", "RELEASE_VERSION=$version", "RELEASE_PREVIEW=$preview", "RELEASE_ASSET_REF=refs/heads/release-assets/$tag",
             "RELEASE_STAGE=$(Join-Path $env:RUNNER_TEMP 'release-assets')") >> $env:GITHUB_ENV
