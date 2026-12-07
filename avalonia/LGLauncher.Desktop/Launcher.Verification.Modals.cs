@@ -11,11 +11,27 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
-    private async Task VerifyNotificationHistory(string preview)
+    internal async Task VerifyNotificationHistory(string preview)
     {
-        var originalSize = new Size(Width, Height);
+        var originalSize = (Width, Height);
+        var originalPage = _page;
         var captures = Path.GetDirectoryName(preview)!;
         var existingRows = _notifications.Items.Count(item => item.IsVisibleTo(SocialNotificationRecipient));
+        var verifyWindows = OperatingSystem.IsWindows() &&
+            Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1";
+        using var windows = verifyWindows ? new WindowsNotifications(this) : null;
+
+        if (existingRows == 0)
+        {
+            PressBell();
+            Require(IsFooterFlyoutOpen(OpenNotifications) && _page == originalPage,
+                "Opening notification history changed the current page.");
+            Require(StatusFlyout.Content is TextBlock { Text: "No notifications yet." },
+                "An empty notification history did not show its empty state.");
+            PressBell();
+            Require(!IsFooterFlyoutOpen(OpenNotifications), "The bell did not toggle the empty flyout closed.");
+        }
+
         var fixture = new[]
         {
             new LauncherNotification(LauncherNotificationKind.Transfer, "notification-transfer", "Download complete", "Test archive"),
@@ -25,37 +41,104 @@ internal sealed partial class Launcher
         };
         Require(RecordNotifications(fixture) && RecordNotifications(fixture) && NotificationCount.Text == "4",
             "The notification bell did not show the number of distinct unread events.");
-        OpenNotifications.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(_page == Page.Notifications && PageBody.Children.OfType<Button>().Count() == existingRows + fixture.Length + 1,
+        PressBell();
+        Require(_page == originalPage && IsFooterFlyoutOpen(OpenNotifications),
+            "Opening notification history changed the current page.");
+        Require(History().Children.OfType<Button>().Count() == existingRows + fixture.Length + 1,
             "The notification bell did not show the existing history, all four new events, and the read action.");
+
+        await WaitFor(() => Row("notification-update").IsEffectivelyVisible,
+            "The update row was not ready for keyboard focus.");
+        Require(Row("notification-update").Focus(), "The update notification could not receive keyboard focus.");
+        var newEntry = new LauncherNotification(LauncherNotificationKind.Rss, "notification-live", "A new Steam Community article",
+            "The extended article title and detail wrap inside the launcher notification history when they reach the edge of the card.");
+        Require(RecordNotifications([newEntry]) && NotificationCount.Text == "5" &&
+            IsFooterFlyoutOpen(OpenNotifications) && History().Children.OfType<Button>().Any(row =>
+                AutomationProperties.GetAutomationId(row) == "NotificationHistory.notification-live"),
+            "New events did not refresh the open notification flyout and bell.");
+        await WaitFor(() => Row("notification-update").IsFocused,
+            "The focused notification lost keyboard focus when a new event arrived.");
+
         try
         {
             foreach (var width in new[] { 730, 1230, 1600 })
             {
                 Width = width;
-                Height = 740;
+                Height = width == 730 ? 510 : 740;
+                await Task.Delay(85);
+                if (!IsFooterFlyoutOpen(OpenNotifications))
+                    OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+                await WaitFor(() => IsFooterFlyoutOpen(OpenNotifications) && StatusFlyout.Bounds.Width > 0,
+                    "Notification history did not reopen after the window resized.");
                 UpdateLayout();
-                Require(PageBody.Children.OfType<Button>().All(row => row.Bounds.Width <= PageBody.Bounds.Width + 1),
-                    "A notification row overflowed its page.");
-                Capture(Path.Combine(captures, $"notifications-{width}.png"));
+                Require(History().Bounds.Width > 0 && History().Children.OfType<Button>()
+                    .All(row => row.Bounds.Width <= History().Bounds.Width + 1),
+                    "A notification row overflowed its flyout.");
+                var captureWidth = Math.Round(Bounds.Width);
+                Capture(Path.Combine(captures, $"notifications-{captureWidth}.png"));
+                CaptureControl(StatusFlyout, Path.Combine(captures, $"notifications-panel-{captureWidth}.png"));
+                if (width == 730)
+                {
+                    var scroll = FooterFlyoutScroll()
+                        ?? throw new InvalidOperationException("The notification history did not provide a scrollable viewport.");
+                    scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
+                    Require(scroll.Offset.Y > 0, "The narrow notification history did not scroll to the last row.");
+                    Capture(Path.Combine(captures, $"notifications-scrolled-{captureWidth}.png"));
+                    scroll.Offset = default;
+                }
             }
         }
         finally
         {
-            Width = originalSize.Width;
-            Height = originalSize.Height;
+            (Width, Height) = originalSize;
         }
-        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LG_LAUNCHER_VERIFY_WINDOWS_NOTIFICATIONS") == "1")
+
+        PressBell();
+        if (windows != null) await windows.VerifyShellDelivery(OpenNotificationHistoryFromWindows);
+        else OpenNotificationHistoryFromWindows();
+        Require(_page == originalPage && IsFooterFlyoutOpen(OpenNotifications),
+            "Activating a notification summary did not open the flyout over the current page.");
+
+        if (windows == null)
         {
-            using var windows = new WindowsNotifications(this);
-            await windows.VerifyShellDelivery(() => OpenNotification(fixture[2]));
+            var blocker = new ModalDialog("Notification fixture", 360);
+            var pending = ShowModal(blocker);
+            OpenNotificationHistoryFromWindows();
+            Require(DialogHost.HasModal && !IsFooterFlyoutOpen(OpenNotifications),
+                "A notification summary stole focus from the active dialog.");
+            blocker.Close();
+            await pending;
+            await WaitFor(() => IsFooterFlyoutOpen(OpenNotifications), "The deferred notification history did not open.");
         }
-        else OpenNotification(fixture[2]);
-        Require(_page == Page.About && NotificationCount.Text == "3", "Reading an update notification did not open About.");
-        Navigate(Page.Notifications);
-        MarkNotificationsRead();
-        Require(!NotificationCount.IsVisible && _notifications.Items.All(item => item.Read),
-            "Marking notification history as read did not clear the unread count.");
+
+        if (windows != null)
+            await windows.VerifyShellDelivery(() => OpenNotification(fixture[2], restore: true));
+        else Row("notification-update").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(_page == Page.About && NotificationCount.Text == "4" && !IsFooterFlyoutOpen(OpenNotifications),
+            "Reading an update notification did not close the flyout, mark the item read, and open About.");
+
+        PressBell();
+        History().Children.OfType<Button>().Single(button => Equals(button.Content, "Mark all as read"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(_page == Page.About && IsFooterFlyoutOpen(OpenNotifications) && !NotificationCount.IsVisible &&
+            _notifications.Items.All(item => item.Read) && !History().Children.OfType<Button>()
+                .Single(button => Equals(button.Content, "Mark all as read")).IsEnabled,
+            "Marking notification history as read did not refresh the open flyout and clear the unread count.");
+        if (Program.VerificationMode == "--verify-notifications")
+        {
+            await WaitFor(() => StatusFlyout.TranslatePoint(default, this) is { X: > 0, Y: > 0 },
+                "The refreshed notification flyout did not return to its footer position.");
+            Capture(preview);
+        }
+        CloseFooterFlyout();
+
+        void PressBell() => OpenNotifications.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Button Row(string key) => History().Children.OfType<Button>()
+            .Single(row => AutomationProperties.GetAutomationId(row) == $"NotificationHistory.{key}");
+
+        StackPanel History() => StatusFlyout.Content as StackPanel ??
+            throw new InvalidOperationException("The notification history content is missing.");
     }
 
     private async Task VerifyLauncherModals(Game game, string preview)

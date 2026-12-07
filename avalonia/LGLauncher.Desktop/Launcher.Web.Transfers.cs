@@ -32,7 +32,7 @@ internal sealed partial class Launcher
             {
                 var preferences = _library.Preferences;
                 return (!preferences.DisableWebDht, preferences.WebTorrentBindAddress, preferences.WebTorrentProtocol);
-            });
+            }, LoadQbittorrentProfile());
             transfers.SetStopRatio(_library.Preferences.WebTorrentStopRatio ?? WebTransfers.DefaultStopRatio);
             _ = transfers.SetBandwidthAsync(_library.Preferences.WebTorrentDownloadKiB, _library.Preferences.WebTorrentUploadKiB);
             string? lastFilesDirectory = null;
@@ -59,13 +59,15 @@ internal sealed partial class Launcher
 
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
             var notifiedTransfers = new HashSet<WebTransfer>();
-            timer.Tick += (_, _) =>
+            timer.Tick += async (_, _) =>
             {
                 transfers.PollBrowserDownloads();
+                if (transfers.HasQbittorrentJobs) await transfers.PollQbittorrentAsync();
+                if (_closed) return;
                 RefreshLinkedTransferGames();
                 RecordCompletedTransfers(transfers.Items, notifiedTransfers);
                 _refreshWebTransferPage?.Invoke();
-                if (RefreshTransferFiles() && _pendingTransferOutcomes.Count == 0 &&
+                if (RefreshTransferFiles() && _pendingTransferOutcomes.Count == 0 && !transfers.HasQbittorrentJobs &&
                     !transfers.Items.Any(item => item.Snapshot.Progress.State == WebDownloadState.Active))
                     timer.Stop();
             };
@@ -76,9 +78,15 @@ internal sealed partial class Launcher
             };
             _webTransfers = transfers;
             _webTransferTimer = timer;
+            transfers.RestoreQbittorrentJobs();
             ApplyGameplayTransferPreference();
             return transfers;
         }
+    }
+
+    private void RestoreQbittorrentTransfers()
+    {
+        if (LoadQbittorrentProfile() is { Jobs.Count: > 0 }) _ = WebTransferQueue;
     }
 
     private async void ApplyGameplayTransferPreference()
@@ -90,6 +98,7 @@ internal sealed partial class Launcher
             _refreshWebTransferPage?.Invoke();
             _webTransferTimer?.Start();
         }
+        catch (OperationCanceledException) when (_closed) { }
         catch (Exception error) when (error is IOException or InvalidOperationException or COMException or MonoTorrent.TorrentException)
         {
             if (!_closed) Status("Could not change the gameplay transfer pause: " + error.Message);
@@ -207,7 +216,7 @@ internal sealed partial class Launcher
             {
                 var address = (link.Text ?? string.Empty).Trim();
                 WebTransfers.ValidateLink(address);
-                var target = await PickWebDownloadFolder();
+                var target = await PickWebDownloadFolder(torrent: true);
                 if (target == null || _closed) return;
 
                 await transfers.AddLinkAsync(address, target);
@@ -216,6 +225,7 @@ internal sealed partial class Launcher
                 link.Clear();
                 HideWarning();
             }
+            catch (OperationCanceledException) when (_closed) { }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or
                 UnauthorizedAccessException or TimeoutException or FormatException or MonoTorrent.TorrentException)
             {
@@ -268,10 +278,10 @@ internal sealed partial class Launcher
                     : (double?)null;
                 row.Name.Text = snapshot.Name;
                 ToolTip.SetTip(row.Name, snapshot.Name);
-                row.Status.Text = transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped
-                    ? "Paused for gameplay" : DescribeWebTransferState(progress);
-                ToolTip.SetTip(row.Status, progress.Detail ?? row.Status.Text);
-                AutomationProperties.SetHelpText(row.Status, progress.Detail ?? "");
+                row.Status.Text = DescribeWebTransferState(transfer, snapshot);
+                var detail = transfer.RemoteLocalIssue ?? progress.Detail;
+                ToolTip.SetTip(row.Status, detail ?? row.Status.Text);
+                AutomationProperties.SetHelpText(row.Status, detail ?? "");
                 row.Percent.Text = percent is { } knownPercent ? $"{knownPercent:0}%" : "—";
                 var displayedSize = progress.Total ?? (progress.State == WebDownloadState.Completed ? progress.Received : null);
                 row.Size.Text = displayedSize is { } total ? FormatWebTransferSize(total) : "—";
@@ -325,10 +335,10 @@ internal sealed partial class Launcher
     private WebTransferRow BuildWebTransferRow(WebTransfer transfer, WebTableColumns columns)
     {
         var name = WebTableCell("", muted: false);
-        var torrent = transfer.TorrentHash != null;
+        var torrent = transfer.TorrentHash != null || transfer.IsQbittorrent;
         var icon = Symbol("LG.Icon.Download", 16);
         if (torrent) icon.Data = LucideIconCatalog.Find("magnet")?.Geometry ?? icon.Data;
-        var source = WebTableCell(torrent ? "BitTorrent" : "Browser");
+        var source = WebTableCell(transfer.IsQbittorrent ? "qBittorrent" : torrent ? "BitTorrent" : "Browser");
         var status = WebTableCell("");
         var percent = WebTableCell("");
         var size = WebTableCell("");
@@ -365,8 +375,13 @@ internal sealed partial class Launcher
             SetupTransferId = transfer.Id,
             SetupTransferFolder = transfer.TargetDirectory,
         }, true), "LG.Icon.Plus");
-        menu.AddAction("Open target folder", () =>
-            ShowWebFiles(transfer.TargetDirectory, fromTransfer: true), "LG.Icon.FolderOpen");
+        var target = menu.AddAction("Open target folder", () =>
+        {
+            if (!transfer.LocalTargetAvailable) return;
+            var folder = transfer.IsQbittorrent && !transfer.RemotePayloadComplete
+                ? Path.GetDirectoryName(transfer.TargetDirectory) ?? transfer.TargetDirectory : transfer.TargetDirectory;
+            ShowWebFiles(folder, fromTransfer: true);
+        }, "LG.Icon.FolderOpen");
         var open = menu.AddAction("Open in Files", () =>
         {
             if (transfer.Snapshot.OutputPath is { } path) ShowWebFiles(path, fromTransfer: true);
@@ -374,10 +389,11 @@ internal sealed partial class Launcher
         menu.Opening += (_, _) =>
         {
             var busy = _webTransferActions.Contains(transfer);
-            addGame.IsEnabled = !busy && !_library.Games.Any(game => game.SetupTransferId == transfer.Id);
+            addGame.IsEnabled = !busy && transfer.LocalTargetAvailable && !_library.Games.Any(game => game.SetupTransferId == transfer.Id);
             start.IsEnabled = !busy && transfer.CanStart;
             stop.IsEnabled = !busy && transfer.CanStop;
             remove.IsEnabled = !busy;
+            target.IsEnabled = !busy && transfer.LocalTargetAvailable;
             open.IsVisible = transfer.Snapshot.OutputPath != null;
         };
         return menu;
@@ -389,7 +405,11 @@ internal sealed partial class Launcher
         var dialog = new ModalDialog("Remove transfer?", 510);
         var snapshot = transfer.Snapshot;
         dialog.Body.Children.Add(Label($"Remove “{snapshot.Name}” from Downloads?", muted: true));
-        if (snapshot.OutputPath == null)
+        if (transfer.IsQbittorrent)
+        {
+            dialog.Body.Children.Add(Label("Remove keeps torrent files in their current location on the qBittorrent server.", muted: true));
+        }
+        else if (snapshot.OutputPath == null)
         {
             var retained = Path.Combine(transfer.TargetDirectory, WebTransfers.StagingDirectoryName, "retained");
             dialog.Body.Children.Add(Label($"Remove keeps partial data in {retained}.", muted: true));
@@ -401,6 +421,11 @@ internal sealed partial class Launcher
             dialog.Close(true);
         }, "destructive"));
         if (!await ShowModal(dialog) || _closed) return;
+        if (deleteFiles && ArchiveProtectsPath(transfer.Snapshot.OutputPath ?? transfer.TargetDirectory))
+        {
+            await Notice("Could not delete torrent files", "Wait for the archive operation before changing these files.");
+            return;
+        }
         await WebTransferQueue.RemoveAsync(transfer, deleteFiles);
         if (_library.Games.FirstOrDefault(game => game.SetupTransferId == transfer.Id) is { } linked)
         {
@@ -423,14 +448,8 @@ internal sealed partial class Launcher
         else row.ClearValue(HeightProperty);
     }
 
-    private bool CanSetUpTransferGame(Game game) => GameTransfer(game) is not
-    {
-        Snapshot:
-        {
-            OutputPath: null,
-            Progress.State: WebDownloadState.Active or WebDownloadState.Stopped
-        }
-    };
+    private bool CanSetUpTransferGame(Game game) => GameTransfer(game) is not { Snapshot.OutputPath: null } transfer ||
+        !transfer.IsQbittorrent && transfer.Snapshot.Progress.State is not (WebDownloadState.Active or WebDownloadState.Stopped);
 
     private string LinkedTransferStatus(Game game)
     {
@@ -445,7 +464,7 @@ internal sealed partial class Launcher
         if (progress.State == WebDownloadState.Cancelled && transfer.ShutdownCancellationRequested) return "Transfer interrupted";
         if (progress.State == WebDownloadState.Active && progress.Total > 0)
             return $"Downloading {Math.Clamp(100d * progress.Received / progress.Total.Value, 0, 100):0}%";
-        return transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped ? "Paused for gameplay" : DescribeWebTransferState(progress);
+        return DescribeWebTransferState(transfer, snapshot);
     }
 
     private void RefreshLinkedTransferGames(bool forceSave = false)
@@ -459,7 +478,7 @@ internal sealed partial class Launcher
             {
                 var snapshot = transfer.Snapshot;
                 status = LinkedTransferStatus(transfer, snapshot);
-                var terminal = snapshot.OutputPath != null || snapshot.Progress.State == WebDownloadState.Failed ||
+                var terminal = snapshot.OutputPath != null || !transfer.IsQbittorrent && snapshot.Progress.State == WebDownloadState.Failed ||
                     (snapshot.Progress.State == WebDownloadState.Cancelled && !transfer.ShutdownCancellationRequested);
                 if (terminal && game.SetupTransferOutcome != status)
                 {
@@ -490,6 +509,18 @@ internal sealed partial class Launcher
         }
     }
 
+    private static string DescribeWebTransferState(WebTransfer transfer, WebTransferSnapshot snapshot)
+    {
+        var progress = snapshot.Progress;
+        if (transfer.RemotePollingFailed) return "WebUI unavailable";
+        if (transfer.IsQbittorrent && !transfer.RemoteCommandsAvailable && progress.State != WebDownloadState.Failed) return "Connecting";
+        if (transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped) return "Paused for gameplay";
+        if (transfer.IsQbittorrent && progress.State == WebDownloadState.Stopped && snapshot.OutputPath != null) return "Completed";
+        if (transfer.IsQbittorrent && progress.State == WebDownloadState.Active && progress.Total == null)
+            return progress.Detail ?? "Finding metadata";
+        return DescribeWebTransferState(progress);
+    }
+
     private async Task ChangeWebTransfer(WebTransfer transfer, Func<Task> action)
     {
         if (!_webTransferActions.Add(transfer)) return;
@@ -498,6 +529,7 @@ internal sealed partial class Launcher
         {
             await action();
         }
+        catch (OperationCanceledException) when (_closed) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
             COMException or TimeoutException or MonoTorrent.TorrentException)
         {

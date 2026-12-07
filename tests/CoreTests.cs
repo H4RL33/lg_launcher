@@ -18,6 +18,31 @@ internal static class CoreTests
         Console.WriteLine("PASS " + message);
     }
 
+    private static void VerifyArchiveProfile(string root)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(root, "archive-profile")).FullName;
+        var file = Path.Combine(directory, "library.json");
+        File.WriteAllText(file, """
+            {"Games":[{"Id":"archived-game","Title":"Fixture","Path":"C:/Games/Fixture/game.exe",
+            "Archive":{"File":"D:/Archives/fixture.tar.xz","InstallRoot":"C:/Games/Fixture"}}],
+            "Preferences":{"ArchiveDirectory":"D:/Archives","ArchiveAlgorithm":1,"ArchiveEffort":2}}
+            """);
+        var store = new LibraryStore(directory);
+        var library = store.Load();
+        store.Save(library);
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        var data = json.RootElement;
+        Check(data.GetProperty("Games")[0].TryGetProperty("Archive", out var archive) &&
+            archive.GetProperty("InstallRoot").GetString() == "C:/Games/Fixture" &&
+            archive.GetProperty("File").GetString() == "D:/Archives/fixture.tar.xz",
+            "Archive profile retains the completed archive and original install across saves");
+        var preferences = data.GetProperty("Preferences");
+        Check(preferences.GetProperty("ArchiveDirectory").GetString() == "D:/Archives" &&
+            preferences.GetProperty("ArchiveAlgorithm").GetInt32() == 1 &&
+            preferences.GetProperty("ArchiveEffort").GetInt32() == 2,
+            "Archive directory, algorithm and effort persist independently");
+    }
+
     private sealed class SteamImageResponse : HttpMessageHandler
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
@@ -171,6 +196,7 @@ internal static class CoreTests
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
             VerifyNotifications(root);
             VerifyGamePlaytime();
+            VerifyArchiveProfile(root);
             VerifyRecentlyPlayed(root);
             var folder = Directory.CreateDirectory(Path.Combine(root, "Star Voyage"));
             var nested = Directory.CreateDirectory(Path.Combine(folder.FullName, "Binaries", "Win64"));

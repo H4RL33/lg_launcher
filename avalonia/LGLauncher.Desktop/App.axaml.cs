@@ -50,6 +50,9 @@ internal sealed partial class App : Application
                                 else if (Program.VerificationMode == "--verify-social") await launcher.VerifySocialTools(preview);
                                 else if (Program.VerificationMode == "--verify-capture") await launcher.VerifyCapture(preview);
                                 else if (Program.VerificationMode == "--verify-transfers") await launcher.VerifyTransfersOnly(preview);
+                                else if (Program.VerificationMode == "--verify-archives") await launcher.VerifyGameArchives(preview);
+                                else if (Program.VerificationMode == "--verify-qbittorrent") await launcher.VerifyQbittorrent(preview);
+                                else if (Program.VerificationMode == "--verify-notifications") await launcher.VerifyNotificationHistory(preview);
                                 else if (Program.VerificationMode == "--verify-transfer-reopen") launcher.VerifyTransferReopen(preview);
                                 else await launcher.VerifyMigration(preview, Program.VerificationMode == "--verify-migration");
                                 desktop.Shutdown();

@@ -44,7 +44,21 @@ Owns browser and BitTorrent transfer state for the current session. It starts Mo
 
 [Transfer engine source](../../../avalonia/LGLauncher.Desktop/WebTransfers.cs) · [MonoTorrent](https://github.com/alanmcgovern/monotorrent)
 
-Transfer Manager settings apply separate download and upload limits in KiB/s across all torrents immediately. Zero means unlimited. Native browser downloads keep their page session and WebView2 supports pause, resume and cancel without offering a rate limiter. Optional gameplay pausing covers both engines, including new transfers, and resumes held transfers after the last tracked game exits. A manual Stop during gameplay keeps that transfer stopped. [WebView2 download operation](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2downloadoperation)
+Transfer Manager applies separate download and upload limits in KiB/s across built-in torrents immediately. Zero means unlimited. qBittorrent uses its own limits and seeding settings. Native browser downloads keep their page session and WebView2 supports pause, resume and cancel without offering a rate limiter. Optional gameplay pausing covers browser downloads and launcher-owned torrent jobs, including new transfers, and resumes held transfers after the last tracked game exits. A manual Stop during gameplay keeps that transfer stopped. [WebView2 download operation](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2downloadoperation)
+
+## `avalonia/LGLauncher.Desktop/QbittorrentTransfers.cs`
+
+Saves qBittorrent connections and launcher-owned jobs to the profile's `web/qbittorrent.json` via a temporary file. Windows DPAPI binds the encrypted password to the current Windows account. Older profiles default to the built-in torrent engine. Each saved job retains its original connection and path mapping. Editing the default applies to new submissions, and updating credentials for the same address and username refreshes those credentials on existing associations. Path translation observes Unix case and Windows path boundaries. Rejects traversal and invalid Windows names.
+
+[qBittorrent transfer profile](../../../avalonia/LGLauncher.Desktop/QbittorrentTransfers.cs) · [Transfer settings](settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
+
+## `avalonia/LGLauncher.Desktop/WebTransfers.Qbittorrent.cs`
+
+Routes magnet links and validated .torrent descriptors to the selected qBittorrent WebUI. A submission reuses its configured category or creates it if missing. The explicit save path is a unique launcher-owned folder under the selected destination. Automatic category moves and alternate incomplete download paths are disabled for the new job. The job record keeps its transfer ID, info hashes, original connection, ownership tag, folder identity, and gameplay hold. The launcher checks the server for an existing hash before submitting. A poll refreshes progress, peers and speeds for recorded torrent hashes, including after changing engines or restarting the launcher.
+
+The mapped Windows payload becomes available for Files and game setup when qBittorrent reports completion and the path can be reached. An unavailable share affects local actions while the WebUI still reports progress. Background file availability probes run independently of WebUI requests. Discovery, registration, launch and Files protect the launcher-owned folder while the download is incomplete. An active seed still blocks game archiving. Start, Stop and Remove verify the hash and ownership tag through the original connection. Remove keeps torrent files in place by default. The confirmation's delete option also checks the original save and payload paths and the identity of the job folder.
+
+[qBittorrent queue source](../../../avalonia/LGLauncher.Desktop/WebTransfers.Qbittorrent.cs) · [WebUI requests](../core.md#srcqbittorrentconnectioncs)
 
 ## `avalonia/LGLauncher.Desktop/WebDhtEngine.cs`
 
@@ -100,7 +114,7 @@ Uses a fresh launcher profile and a loopback server to check Web navigation, tab
 
 [Web fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
-The Transfer Manager settings fixture checks invalid addresses, rejected credentials, and successful qBittorrent version discovery through a local WebUI test endpoint. It checks password masking and cleanup, compares the profile before and after, and captures the connection dialog at widths of 730, 1230, and 1600 DIPs.
+The Transfer Manager fixture checks invalid addresses, rejected credentials and authenticated version discovery against a loopback WebUI endpoint. It verifies Save requires a current test and that the password is masked, cleared and protected by Windows. The same fixture checks category reuse, mapped paths, ownership and duplicate protection, restart and engine changes, control through the original server, gameplay pause and resume, and deletion safeguards. The fixture captures the connection dialog and active backend switch at 730, 1230 and 1600 DIPs, limited by monitor size.
 
 The transfer-only fixture also reopens the profile after shutdown to check that an unfinished linked download displays **Transfer interrupted**, an earlier cancellation keeps its recorded outcome, and a transfer published while closing stays **Awaiting setup**.
 

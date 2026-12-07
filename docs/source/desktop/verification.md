@@ -102,7 +102,7 @@ The fixture opens Manage metadata from Edit game and captures its four file cont
 
 The game save fixture locks the profile’s temporary save file to exercise a failed Add game and Edit game. It checks the draft, the stored and in-memory library, discovery and Steam retry state, and the successful Edit game retry after release of the lock. It captures the error at all three widths.
 
-The notification history fixture checks that previously read rows remain visible when new unread events arrive. It also verifies the unread count and the mark-all-as-read action.
+The notification history fixture opens the footer bell over the current page and checks the empty state, unread count, live updates, update-row navigation, and the mark-all-as-read action. It checks that rows fit and captures the launcher and the flyout at 730, 1230, and up to 1600 DIPs within the work area. The narrow capture also shows the last row after scrolling. The optional Windows shell check exercises both single-event and summary callbacks.
 
 - **Depends on** `ShowGameEditor`, `Confirm`, the shared modal host, test event dispatch, and the fixture game and preview helpers.
 - **Used by** the main migration verifier to protect the modal and game editor flow.

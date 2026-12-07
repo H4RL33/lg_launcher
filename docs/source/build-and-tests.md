@@ -24,10 +24,10 @@ Run commands from the repository root. The default Windows product is `build/Loo
 
 ## Stable Windows releases
 
-1. Select changes for `next` and set `Version` in the [Desktop project](../../avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj) to the approved three-part version. Review the `next` → `main` pull request after Windows integration passes. [Development and release workflow](../workflow.md#publish-from-main)
+1. Select changes for `next`, set `Version` in the [Desktop project](../../avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj) to the approved three-part version, and commit `RELEASE-NOTES.md` for the stable tag. Review the notes in the `next` → `main` pull request after Windows integration passes. [Development and release workflow](../workflow.md#publish-from-main)
 2. Build and verify the Windows x64 portable executable from the resulting `main` commit. In a fresh PowerShell session, set `$env:IncludeSourceRevisionInInformationalVersion = 'false'` before running `pwsh -NoProfile -File ./build.ps1 -Smoke`. The publication workflow and Setup builder require the executable's `ProductVersion` to equal the three-part release version. Run the additional fixtures relevant to the release.
-3. Stage `LG-Launcher.exe`, its GNU-format `LG-Launcher.exe.sha256`, and `RELEASE-NOTES.md` on `release-assets/vX.Y.Z`. The workflow compiles Setup using the installer files from the tagged source commit. With release authorization, push the staging branch before pushing the matching `vX.Y.Z` tag from `main`.
-4. Wait for the read-only verification job to check the portable executable and smoke-test Windows Setup. On stable tags, it uploads the verified portable executable, checksum, Setup, and release notes as a GitHub Actions artifact. A separate write-enabled job downloads the artifact by ID, validates it, and publishes its files. It then checks public access to the three downloads and deletes the staging branch if it still points to the verified commit. The updater uses the GitHub digest for the package that matches the installation. Keep the LG-Launcher asset filenames so previously installed versions can discover the rebranded update.
+3. Stage `LG-Launcher.exe` and its GNU-format `LG-Launcher.exe.sha256` on `release-assets/vX.Y.Z`. The workflow uses Setup source and release notes from the tagged source commit. With release authorization, push the staging branch before pushing the matching `vX.Y.Z` tag from `main`.
+4. Wait for the read-only verification job to check the portable executable, the notes, and Windows Setup. It uploads the verified portable executable, checksum, Setup, and notes as a GitHub Actions artifact. A separate write-enabled job downloads the artifact by ID, validates it, and publishes the downloads and notes. It checks the published body and public access to the three downloads, then deletes the staging branch if it still points to the verified commit. The updater uses the GitHub digest for the package that matches the installation. Keep the LG-Launcher asset filenames so previously installed versions can discover the rebranded update.
 
 Packaging-only `verify-packaging-vX.Y.Z` tags can verify a candidate from `next`. They leave the staging branch available for publication. Add a numeric suffix such as `-2` to repeat the check. Restore the staging branch first if the release workflow has deleted it.
 
@@ -37,13 +37,19 @@ Packaging-only `verify-packaging-vX.Y.Z` tags can verify a candidate from `next`
 
 The publication workflow starts when a maintainer pushes `vX.Y.Z-next.N` for a first-parent commit on `next`. It checks the base against the Desktop project version, builds with `-PreviewRevision N`, and runs desktop, portable updater, and Setup smoke. It also tests upgrading a Setup-installed preview to a same-version stable release. Next previews are GitHub prereleases and stay out of the Stable feed.
 
-To build locally, run `pwsh -NoProfile -File ./build.ps1 -PreviewRevision 1 -Smoke`. The preview tag and About use `X.Y.Z-next.N`. Windows product metadata and the Setup asset filename use the numeric form `X.Y.Z.N`. The preview uses the base Windows file version so Setup can replace successive previews and promote to the stable build. GitHub builds the preview directly from the tagged source, generates notes with a link to the commit, and publishes the verified portable executable, SHA-256 checksum, and Setup. [Preview release procedure](../workflow.md#publish-a-next-preview)
+To build locally, run `pwsh -NoProfile -File ./build.ps1 -PreviewRevision 1 -Smoke`. The preview tag and About use `X.Y.Z-next.N`. Windows product metadata and the Setup asset filename use the numeric form `X.Y.Z.N`. The preview uses the base Windows file version so Setup can replace successive previews and promote to the stable build. GitHub builds the preview directly from the tagged source and publishes its reviewed `RELEASE-NOTES.md` with the verified portable executable, SHA-256 checksum, and Setup. [Preview release procedure](../workflow.md#publish-a-next-preview)
 
 ## `.github/workflows/publish-release.yml`
 
-Runs Windows packaging and Setup smoke in a read-only job. The tag’s base version must match the Desktop project. Stable tags must point to the first-parent history of `main` and their portable builds come from the staging branch. Next tags must point to the first-parent history of `next` and their portable builds are produced from that commit. A dependent write-enabled job verifies the artifact handoff and tag commit, publishes the release, and checks the public downloads. For stable releases it cleans up the staging branch with a lease on its verified commit.
+Runs Windows packaging and Setup smoke in a read-only job. The tag’s base version must match the Desktop project. Stable tags must point to the first-parent history of `main` and their portable builds come from the staging branch. Next tags must point to the first-parent history of `next` and their portable builds are produced from that commit. For both channels, the read-only job validates and stages the notes from the tag. A dependent write-enabled job verifies the artifact handoff, tag commit, and notes blob, then publishes the release and checks the GitHub API body and public downloads. For stable releases it cleans up the staging branch with a lease on its verified commit.
 
 [Stable release workflow](../../.github/workflows/publish-release.yml) · [Stable Windows releases](#stable-windows-releases)
+
+## `scripts/Test-ReleaseNotes.ps1`
+
+Checks that `RELEASE-NOTES.md` starts with the specified release tag heading, includes a visible bullet in Added, Changed, or Fixed, and stays within the 65,536-character limit in About. Release preparation pull requests and publication for both channels use this check. To check a preview locally from the repository root, run `pwsh -NoProfile -File ./scripts/Test-ReleaseNotes.ps1 -Tag vX.Y.Z-next.N` with the intended tag.
+
+[Release notes check](../../scripts/Test-ReleaseNotes.ps1) · [Release templates](../workflow.md#commit-pull-request-and-release-templates)
 
 ## `.github/workflows/publish-installer.yml`
 
@@ -83,7 +89,7 @@ Checks the repository files discovered by `lint.ps1`. It uses PowerShell's Markd
 
 ## `.github/workflows/pull-request-lint.yml`
 
-Checks pull request titles and routing for `dev`, `next`, and `main`, then runs lint and core fixtures on Windows. Pull requests to `next` and `main` and pushes to `next` also run desktop, portable updater, and Setup smoke. On a pull request into `main`, GitHub tests the proposed merge as **Release integration**. The job requires this repository's `next` branch as the source and checks the title against the version in the Desktop project. The `main` ruleset requires this GitHub Actions check. Other runs report **Lint**. New commits cancel earlier runs for the same pull request or push branch.
+Checks pull request titles and routing for `dev`, `next`, and `main`, then runs lint and core fixtures on Windows. Pull requests to `next` and `main` and pushes to `next` also run desktop, portable updater, and Setup smoke. A pull request into `next` titled `chore(release): prepare vX.Y.Z-next.N` checks the title and notes against the Desktop project base version. On a pull request into `main`, GitHub tests the proposed merge as **Release integration**. The job requires this repository's `next` branch as the source and checks the title and notes against the stable version in the Desktop project. The `main` ruleset requires this GitHub Actions check. Other runs report **Lint**. New commits cancel earlier runs for the same pull request or push branch.
 
 [Pull-request workflow](../../.github/workflows/pull-request-lint.yml) · [GitHub required status checks](https://docs.github.com/en/pull-requests/reference/status-checks)
 
@@ -143,7 +149,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 ## `tests/QbittorrentConnectionTests.cs`
 
-Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, and cancellation. Run with the core fixtures.
+Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, cancellation, optional category reuse, explicit save paths, magnet and descriptor submission, and hash-scoped commands. Run with the core fixtures.
 
 [qBittorrent fixture source](../../tests/QbittorrentConnectionTests.cs) · [Connection service](core.md#srcqbittorrentconnectioncs)
 
@@ -219,11 +225,17 @@ The same generated tone encoded as Ogg Opus. It checks that a supplied Opus trac
 
 Runs catalog, mod package, deployment, and recovery checks under `.build-work/mods-smoke/`. The default run uses synthetic fixtures, including the RenoDX index and release metadata and a test x64 DLL. Optional `-Archives` points to a directory containing the fixed official assets listed in the [reviewed package table](desktop/mods.md#avalonialglauncherdesktopmodsmodpackagescs) under their original filenames. Supply both the full add-on `ReShade_Setup_6.8.0_Addon.exe` and the standard `ReShade_Setup_6.8.0.exe` to exercise the upgrade. Optional `-Catalog` checks a generated OptiScaler wiki catalog through the launcher's downloader and cache. Both inputs can be used in the same run.
 
+The same fixture checks both managed mod staging paths used by game archives, including saved configurations and an uninstall preflight failure.
+
 The selected executable supplies the embedded fixtures. Any failed fixture fails the script, with the launcher report included in the error. The published v0.1.17 executable embeds an older DXGI spoofing fixture that can encounter a sharing violation after closing its disposable game process.
 
 [Mod harness](../../tests/Verify-AvaloniaMods.ps1)
 
 Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
+
+Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. It captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
+
+Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
 
 ## `tests/verify_torrent_pause.py`
 

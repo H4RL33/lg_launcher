@@ -22,13 +22,13 @@
 
 ## Publish a Next preview
 
-1. Set the Desktop project version on `next` to the intended three-part base version for the upcoming release. Wait for the Windows checks on the selected first-parent `next` commit.
+1. Set the Desktop project version on `next` to the intended three-part base version. Include and review `RELEASE-NOTES.md` in a pull request into `next` titled `chore(release): prepare vX.Y.Z-next.N`. The checks validate the preview tag against the project version and notes. Wait for the Windows checks on the selected first-parent `next` commit.
 2. With release authorization, push an annotated `vX.Y.Z-next.N` tag pointing to that commit. Start `N` at 1 for a new base version and choose a higher revision for subsequent previews of that version. The range is 1–65534. For example, the first preview for `0.1.18` uses `v0.1.18-next.1`.
-3. Check the publication workflow. It builds the portable executable and Setup for that commit, runs the smoke tests, and publishes a GitHub prerelease for users who selected **Next preview**. Ordinary pushes to `next` run integration only. [Next preview packaging](source/build-and-tests.md#next-preview-windows-releases)
+3. Check the publication workflow. It builds the portable executable and Setup for that commit, runs the smoke tests, and publishes a GitHub prerelease with the checked-in notes for users who selected **Next preview**. Ordinary pushes to `next` run integration only. [Next preview packaging](source/build-and-tests.md#next-preview-windows-releases)
 
 ## Publish from main
 
-1. Bring `next` up to date with `main`, set the approved three-part version, and open `next` → `main` with the title `chore(release): vX.Y.Z`. Include the tested `next` commit and the user-facing release notes.
+1. Bring `next` up to date with `main`, set the approved three-part version, and commit `RELEASE-NOTES.md` for the stable tag. Open `next` → `main` with the title `chore(release): vX.Y.Z`. Include the tested `next` commit and review the notes in the pull request.
 2. Wait for the required **Release integration** check and review the results before creating the merge commit. Follow the [stable release procedure](source/build-and-tests.md#stable-windows-releases) to stage the assets and tag the resulting `main` commit as `vX.Y.Z`. Obtain authorization before publishing a release.
 3. Merge `main` back into `next` and `dev` after publication so both branches receive the released version and history. Preserve unslated changes on `dev` when resolving overlaps.
 
@@ -40,4 +40,4 @@ Use `type(scope): imperative summary` for commit subjects, pull request titles, 
 
 - **Commits** — Add the reason for the change and verification results in the body. For interactive commits, the [commit message template](../.gitmessage) can be enabled with `git config --local commit.template .gitmessage`.
 - **Pull requests** — Fill in Summary, Verification, and Release scope from the [pull request template](../.github/pull_request_template.md). Include an issue or originating commit when applicable.
-- **Release notes** — Use `# Loosey Launcher vX.Y.Z`, then short user-facing entries under `## Added`, `## Changed`, and `## Fixed` as applicable. Include upgrade instructions when users need to take action. Save the notes as `RELEASE-NOTES.md` on the release staging branch.
+- **Release notes** — Commit `RELEASE-NOTES.md` at the root of the source tree you will tag. Use `# Loosey Launcher vX.Y.Z` for stable or `# Loosey Launcher vX.Y.Z-next.N` for a preview. Include at least one short user-facing bullet under `## Added`, `## Changed`, or `## Fixed`. Include upgrade instructions when users need to take action. GitHub publishes this file as the release body that About reads.

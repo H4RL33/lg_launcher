@@ -109,6 +109,7 @@ internal sealed partial class Launcher
             Children =
             {
                 Section("Profile volume", usage),
+                BuildArchiveSettings(),
                 Section("Artwork", new StackPanel
                 {
                     Spacing = 10,

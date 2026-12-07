@@ -195,11 +195,13 @@ internal sealed partial class Launcher
             AutomationProperties.GetName(field) == "Friend code to add"), "Friends did not provide a request field.");
         await VerifyFriends(ActiveModDialog!, client, peer, peerProfile.FriendCode, code);
         ActiveModDialog!.Close();
-        Navigate(Page.Notifications);
-        await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label =>
-            label.IsEffectivelyVisible && label.Text == "Fixture Friend started playing"),
-            "The friend's game alert did not appear in the notification view.");
-        Capture(Path.Combine(captures, "social-notification-history.png"));
+        Press(OpenNotifications);
+        await WaitFor(() => IsFooterFlyoutOpen(OpenNotifications) && StatusFlyout.Content is Control history &&
+            history.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.IsEffectivelyVisible && label.Text == "Fixture Friend started playing"),
+            "The friend's game alert did not appear in the notification flyout.");
+        CaptureControl(StatusFlyout, Path.Combine(captures, "social-notification-history.png"));
+        CloseFooterFlyout();
         Navigate(Page.SocialSettings);
         SelectMenu(OpenMenu(), "View profile");
         await WaitFor(() => ActiveModDialog is { } shown &&

@@ -941,7 +941,7 @@ internal sealed partial class Launcher
                 rememberChoice = alwaysOpen.IsChecked == true;
             }
 
-            var destination = await PickWebDownloadFolder();
+            var destination = await PickWebDownloadFolder(torrent: true);
             if (destination == null || _closed) return;
             await WebTransferQueue.AddMagnetAsync(address, destination);
             if (_closed) return;
@@ -951,6 +951,7 @@ internal sealed partial class Launcher
             }
             if (_page == Page.Web) SelectWebView(WebView.Downloads);
         }
+        catch (OperationCanceledException) when (_closed) { }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             if (!_closed) SetWebBrowserStatus(error.Message);
