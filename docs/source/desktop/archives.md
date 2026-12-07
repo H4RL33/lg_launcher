@@ -32,7 +32,7 @@ Records one pending transaction in the active profile before publishing anything
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs`
 
-The Archives-only desktop fixture uses an isolated profile and game folder. It changes the per-game defaults, archives alongside the installation, checks both profile copies, and restores from Storage. It checks legacy size lookup, collision and codec mismatch handling, cancellation, and interrupted publication recovery. It also inspects grayscale card artwork and the Restore action. It requests widths of 730, 1230 and 1600 DIPs for the options dialog, Storage, Home, a collection, and Game Details, capped by the display's working area. The fixture also runs the codec round-trip checks.
+The Archives-only desktop fixture uses an isolated profile and game folder. It changes the per-game defaults, archives alongside the installation, checks both profile copies, and restores from Storage. It checks legacy size lookup, collision and codec mismatch handling, cancellation, and interrupted publication recovery. It also inspects grayscale card artwork and the Restore action. It scrolls to the Home Library before checking the archived badge on the virtualized portrait. It requests widths of 730, 1230 and 1600 DIPs for the options dialog, Storage, Home, a collection, and Game Details, capped by the display's working area. The fixture also runs the codec round-trip checks.
 
 [Desktop archive fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
