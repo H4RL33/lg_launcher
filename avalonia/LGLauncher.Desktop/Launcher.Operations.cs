@@ -2,9 +2,11 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using LGLauncher.Components;
 
 namespace LGLauncher;
 
@@ -12,8 +14,10 @@ internal sealed partial class Launcher
 {
     private sealed class FooterOperation(string title, string target, Action cancel)
     {
+        internal Guid Id { get; } = Guid.NewGuid();
         internal string Title { get; } = title;
         internal string Target { get; } = target;
+        internal string? TargetLabel { get; init; }
         internal Action Cancel { get; } = cancel;
         internal Stopwatch Elapsed { get; } = Stopwatch.StartNew();
         internal string Stage { get; set; } = "";
@@ -21,6 +25,7 @@ internal sealed partial class Launcher
         internal bool CanCancel { get; set; } = true;
         internal bool PausedForGameplay { get; set; }
         internal bool Finished { get; set; }
+        internal bool ShowEstimate { get; init; } = true;
     }
 
     private sealed record FooterOperationRow(TextBlock Stage, TextBlock Estimate, ProgressBar Progress, Button Cancel);
@@ -28,6 +33,7 @@ internal sealed partial class Launcher
     private readonly List<FooterOperation> _footerOperations = [];
     private readonly Dictionary<FooterOperation, FooterOperationRow> _footerOperationRows = [];
     private readonly DispatcherTimer _operationsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private FooterOperation? _libraryScanOperation;
 
     private void InitializeOperations()
     {
@@ -41,9 +47,13 @@ internal sealed partial class Launcher
         Closed += (_, _) => _operationsTimer.Stop();
     }
 
-    private FooterOperation BeginFooterOperation(string title, string target, string stage, Action cancel, bool pausedForGameplay = false)
+    private FooterOperation BeginFooterOperation(string title, string target, string stage, Action cancel,
+        bool pausedForGameplay = false, bool openFlyout = true, bool showEstimate = true, string? targetLabel = null)
     {
-        var operation = new FooterOperation(title, target, cancel) { Stage = stage, PausedForGameplay = pausedForGameplay };
+        var operation = new FooterOperation(title, target, cancel)
+        {
+            Stage = stage, PausedForGameplay = pausedForGameplay, ShowEstimate = showEstimate, TargetLabel = targetLabel
+        };
         if (pausedForGameplay) operation.Elapsed.Stop();
         _footerOperations.Insert(0, operation);
         while (_footerOperations.Count > 12)
@@ -53,8 +63,32 @@ internal sealed partial class Launcher
             _footerOperations.RemoveAt(lastFinished);
         }
         RefreshOperationCount();
-        OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
+        if (openFlyout) OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
+        else RefreshFooterFlyout(OpenOperations);
         return operation;
+    }
+
+    private FooterOperation TrackLibraryScan(string folder, bool paused)
+    {
+        if (_libraryScanOperation is { Finished: false, CanCancel: true } active &&
+            String.Equals(active.Target, folder, StringComparison.OrdinalIgnoreCase))
+        {
+            if (active.PausedForGameplay != paused)
+            {
+                active.PausedForGameplay = paused;
+                if (paused) active.Elapsed.Stop();
+                else active.Elapsed.Start();
+                UpdateOperationRow(active);
+            }
+            return active;
+        }
+
+        // Automatic watcher scans share one history slot.
+        if (_libraryScanOperation is { } previous) _footerOperations.Remove(previous);
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+        return _libraryScanOperation = BeginFooterOperation("Library scan", folder, "Looking for game executables…",
+            CancelLibraryScan, pausedForGameplay: paused, openFlyout: false, showEstimate: false,
+            targetLabel: String.IsNullOrEmpty(name) ? folder : name);
     }
 
     private void FinishFooterOperation(FooterOperation operation, string status, bool succeeded = false)
@@ -83,10 +117,12 @@ internal sealed partial class Launcher
     private Control BuildOperations()
     {
         _footerOperationRows.Clear();
+        var list = new StackPanel { Spacing = 8, Children = { BuildLibraryWatchControls() } };
         if (_footerOperations.Count == 0)
-            return Label("No operations yet.", muted: true);
-
-        var list = new StackPanel { Spacing = 8 };
+        {
+            list.Children.Add(Label("No operations yet.", muted: true));
+            return list;
+        }
         foreach (var operation in _footerOperations)
         {
             var cancel = ActionButton("Cancel", () =>
@@ -97,8 +133,16 @@ internal sealed partial class Launcher
                 UpdateOperationRow(operation);
                 operation.Cancel();
             }, "quiet");
-            AutomationProperties.SetName(cancel, $"Cancel {operation.Title.ToLowerInvariant()} for {operation.Target}");
-            var title = Label(operation.Title + " · " + operation.Target);
+            var target = operation.TargetLabel ?? operation.Target;
+            AutomationProperties.SetName(cancel, $"Cancel {operation.Title.ToLowerInvariant()} for {target}");
+            AutomationProperties.SetAutomationId(cancel, $"operation-cancel-{operation.Id:N}");
+            var title = Label(operation.Title + " · " + target);
+            if (operation.TargetLabel != null)
+            {
+                title.TextWrapping = TextWrapping.NoWrap;
+                title.TextTrimming = TextTrimming.CharacterEllipsis;
+                ToolTip.SetTip(title, operation.Target);
+            }
             title.FontWeight = FontWeight.SemiBold;
             title.VerticalAlignment = VerticalAlignment.Center;
             var stage = Label("", muted: true);
@@ -129,8 +173,28 @@ internal sealed partial class Launcher
         row.Progress.IsVisible = !operation.Finished || operation.Progress.HasValue;
         row.Progress.IsIndeterminate = !paused && !operation.Finished && !operation.Progress.HasValue;
         row.Progress.Value = operation.Progress ?? 0;
-        row.Estimate.IsVisible = !operation.Finished && !paused;
+        row.Estimate.IsVisible = operation.ShowEstimate && !operation.Finished && !paused;
         row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
+    }
+
+    private HeaderedContentControl BuildLibraryWatchControls()
+    {
+        var folder = _library.Folder;
+        var status = new StatusIndicator
+        {
+            Tone = _watcher != null ? StatusTone.Active : folder == null ? StatusTone.Neutral : StatusTone.Warning,
+            Label = _watcher != null ? "Folder watch active" : folder == null ? "No folder watched" : "Folder unavailable"
+        };
+        var manage = ActionButton("", ManageLibraryFolder, "quiet");
+        manage.Content = status;
+        manage.IsEnabled = !_updateHandoff;
+        AutomationProperties.SetName(manage, "Manage library folder");
+        AutomationProperties.SetAutomationId(manage, "manage-library-folder");
+        ToolTip.SetTip(manage, folder ?? "Choose a library folder");
+        var rescan = ActionButton("Rescan", RescanLibraryFolder);
+        rescan.IsEnabled = folder != null && !_updateHandoff;
+        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
+        return Section("Library folder", Actions(manage, rescan));
     }
 
     private static string FormatOperationEstimate(int? percent, TimeSpan elapsed)

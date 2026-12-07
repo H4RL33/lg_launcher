@@ -50,7 +50,8 @@ internal sealed partial class Launcher
         UpdateAction.Content = busy ? "Cancel update" : "Install update";
         UpdateAction.IsEnabled = !_updateHandoff;
         UpdateDownloadProgress.IsVisible = busy;
-        MainShell.IsEnabled = ManageFolder.IsEnabled = !_updateHandoff;
+        MainShell.IsEnabled = !_updateHandoff;
+        RefreshFooterFlyout(OpenOperations);
 
         if (_settingsInstallAction != null)
         {

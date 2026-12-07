@@ -41,9 +41,13 @@ Archive games you want to keep without leaving them installed. Store the lossles
 
 Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory.
 
+On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
+
 Use **Restore** from the game or the **Archived games** list in Storage to return it to its original folder. The Storage list shows the original game size and the size of the archive on disk.
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
+
+Open **Operations** in the footer to manage the watched library folder, rescan it, or cancel a scan. **Items for review** opens Discoveries.
 
 ### Extensive Customisation
 

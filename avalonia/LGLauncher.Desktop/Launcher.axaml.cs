@@ -132,7 +132,6 @@ internal sealed partial class Launcher : Window
         Click(SupportButton, OpenSupportPage);
         Click(AddGame, () => EditGame(new Game { Title = "", Path = "" }, true));
         Click(AddCollection, () => _ = ChooseCollectionType());
-        Click(ManageFolder, ManageLibraryFolder);
         Click(UpdateAction, () =>
         {
             if (_updateInstall != null) _updateInstall.Cancel();
@@ -583,7 +582,7 @@ internal sealed partial class Launcher : Window
             PageBody.Children.Add(Section("Watch a library folder", ActionButton("Choose library folder", ChooseFolder, "primary")));
             return;
         }
-        PageBody.Children.Add(Actions(ActionButton("Rescan", () => { StartWatcher(); Scan(); }),
+        PageBody.Children.Add(Actions(ActionButton("Rescan", RescanLibraryFolder),
             ActionButton("Change folder", ChooseFolder, "quiet")));
         if (_discoveries.Count == 0)
         {
@@ -768,9 +767,13 @@ internal sealed partial class Launcher : Window
                 Status("Folder watching is unavailable. " + error.Message);
             }
         }
-        FolderStatus.Tone = _watcher != null ? StatusTone.Active : _library.Folder == null ? StatusTone.Neutral : StatusTone.Warning;
-        FolderStatus.Label = _watcher != null ? "Folder watch active" : _library.Folder == null ? "No folder watched" : "Folder unavailable";
-        ToolTip.SetTip(ManageFolder, _library.Folder ?? "Choose a library folder");
+        RefreshFooterFlyout(OpenOperations);
+    }
+
+    private void RescanLibraryFolder()
+    {
+        StartWatcher();
+        Scan();
     }
 
     private void Scan() => _ = ScanLibrary();
@@ -790,30 +793,52 @@ internal sealed partial class Launcher : Window
     private async Task ScanLibrary()
     {
         if (_library.Folder is not { } folder || _closed) return;
-        if (_playing.Count > 0) { _rescan = true; return; }
+        if (_playing.Count > 0)
+        {
+            _rescan = true;
+            TrackLibraryScan(folder, paused: true);
+            return;
+        }
         _scan?.Cancel();
-        if (!Directory.Exists(folder)) { StartWatcher(); _discoveries.Clear(); RefreshDiscoveriesAfterScan(); return; }
+        _scan = null;
+        var operation = TrackLibraryScan(folder, paused: false);
+        if (!Directory.Exists(folder))
+        {
+            StartWatcher();
+            _discoveries.Clear();
+            RefreshDiscoveriesAfterScan();
+            FinishFooterOperation(operation, "Library folder unavailable.");
+            return;
+        }
         if (_watcher == null) StartWatcher();
         var work = new CancellationTokenSource();
         _scan = work;
-        Status("Scanning library folder…");
         try
         {
             var found = await Task.Run(() => Discovery.Scan(folder, work.Token, IsWebDownloadIncomplete), work.Token);
-            if (_scan != work || _closed) return;
+            if (_scan != work || _closed || work.IsCancellationRequested) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
             var previous = _discoveries;
             _discoveries = found.Where(item => !excluded.Contains(item.Path)).ToList();
             RecordNewDiscoveries(previous);
             RefreshDiscoveriesAfterScan();
-            if (StatusText.Text == "Scanning library folder…") Status("");
+            FinishFooterOperation(operation, "Library scan complete.", succeeded: true);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            if (_scan == work && !_closed) Status("Could not scan this folder. " + error.Message);
+            if (_scan == work && !_closed) FinishFooterOperation(operation, "Could not scan this folder. " + error.Message);
         }
         finally { if (_scan == work) _scan = null; work.Dispose(); }
+    }
+
+    private void CancelLibraryScan()
+    {
+        _rescan = false;
+        _scan?.Cancel();
+        _scan = null;
+        if (_libraryScanOperation is { Finished: false } operation)
+            FinishFooterOperation(operation, "Library scan canceled.");
     }
 
     private void ChangeFolder(string? folder)
@@ -821,8 +846,7 @@ internal sealed partial class Launcher : Window
         if (!String.Equals(_library.Folder, folder, StringComparison.OrdinalIgnoreCase))
         {
             _library.Folder = folder;
-            _scan?.Cancel();
-            _scan = null;
+            CancelLibraryScan();
             _discoveries.Clear();
             StartWatcher();
             Render();
@@ -862,7 +886,13 @@ internal sealed partial class Launcher : Window
             UpdateArtworkOptimization();
             game.LastPlayedUtc = DateTime.UtcNow;
             if (Save()) Status("Launched " + game.Title + ".");
-            if (_scan != null) { _rescan = true; _scan.Cancel(); _scan = null; }
+            if (_scan != null && _library.Folder is { } folder)
+            {
+                _rescan = true;
+                _scan.Cancel();
+                _scan = null;
+                TrackLibraryScan(folder, paused: true);
+            }
             _background.Cancel();
             _background.Dispose();
             _background = new CancellationTokenSource();

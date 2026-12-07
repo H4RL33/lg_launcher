@@ -30,10 +30,18 @@ internal static class CoreTests
         var store = new LibraryStore(directory);
         var library = store.Load();
         var game = library.Games[0];
-        Check(game.Archive.Algorithm == null && game.Archive.OriginalSize == null && !library.Preferences.ArchiveInPlace,
+        Check(game.Archive.Algorithm == null && game.Archive.OriginalSize == null && game.Archive.AccessControlDigest == null &&
+            !game.Archive.UseCurrentOwner && !library.Preferences.ArchiveInPlace && !library.Preferences.ArchiveUseCurrentOwner,
             "Older archives can be detected from their headers and keep their saved destination defaults");
-        game.Archive = game.Archive with { Algorithm = ArchiveAlgorithm.Lzma2, OriginalSize = 150L * 1024 * 1024 * 1024 };
+        game.Archive = game.Archive with
+        {
+            Algorithm = ArchiveAlgorithm.Lzma2,
+            OriginalSize = 150L * 1024 * 1024 * 1024,
+            AccessControlDigest = new string('a', 64),
+            UseCurrentOwner = true
+        };
         library.Preferences.ArchiveInPlace = true;
+        library.Preferences.ArchiveUseCurrentOwner = true;
         store.Save(library);
         using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
         var data = json.RootElement;
@@ -41,14 +49,17 @@ internal static class CoreTests
             archive.GetProperty("InstallRoot").GetString() == "C:/Games/Fixture" &&
             archive.GetProperty("File").GetString() == "D:/Archives/fixture.tar.xz" &&
             archive.GetProperty("Algorithm").GetInt32() == 0 &&
-            archive.GetProperty("OriginalSize").GetInt64() == game.Archive.OriginalSize,
+            archive.GetProperty("OriginalSize").GetInt64() == game.Archive.OriginalSize &&
+            archive.GetProperty("AccessControlDigest").GetString() == game.Archive.AccessControlDigest &&
+            archive.GetProperty("UseCurrentOwner").GetBoolean(),
             "Archive profile retains the completed archive and original install across saves");
         var preferences = data.GetProperty("Preferences");
         Check(preferences.GetProperty("ArchiveDirectory").GetString() == "D:/Archives" &&
             preferences.GetProperty("ArchiveAlgorithm").GetInt32() == 1 &&
             preferences.GetProperty("ArchiveEffort").GetInt32() == 2 &&
-            preferences.GetProperty("ArchiveInPlace").GetBoolean(),
-            "Archive directory, algorithm, effort and location default persist independently");
+            preferences.GetProperty("ArchiveInPlace").GetBoolean() &&
+            preferences.GetProperty("ArchiveUseCurrentOwner").GetBoolean() && store.Load().Preferences.ArchiveUseCurrentOwner,
+            "Archive directory, algorithm, effort, location and owner defaults persist independently");
     }
 
     private sealed class SteamImageResponse : HttpMessageHandler

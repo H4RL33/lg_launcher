@@ -10,6 +10,7 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private const string ArchiveOwnerLabel = "Use my Windows account as owner on restore";
     private bool _archiveOperation;
     private string? _activeArchiveGameId;
     private volatile GameArchiveRecord? _activeArchivePaths;
@@ -39,6 +40,10 @@ internal sealed partial class Launcher
             ArchiveAlgorithmLabel, selected => SavePreference(prefs.ArchiveAlgorithm, selected, value => prefs.ArchiveAlgorithm = value, null));
         var effort = BuildChoicePicker("Default effort", Enum.GetValues<ArchiveEffort>(), DefaultArchiveEffort,
             value => value.ToString(), selected => SavePreference(prefs.ArchiveEffort, selected, value => prefs.ArchiveEffort = value, null));
+        var owner = PreferenceToggle(ArchiveOwnerLabel,
+            "Set the default for new archives. You can change it for each game.",
+            prefs.ArchiveUseCurrentOwner, value => prefs.ArchiveUseCurrentOwner = value);
+        owner.IsVisible = OperatingSystem.IsWindows();
         var archivedGames = new ContentControl { Content = BuildArchivedGames() };
         archivedGames.AttachedToVisualTree += (_, _) => ArchiveActivityChanged += RefreshArchivedGames;
         archivedGames.DetachedFromVisualTree += (_, _) => ArchiveActivityChanged -= RefreshArchivedGames;
@@ -52,6 +57,7 @@ internal sealed partial class Launcher
                 PreferenceRow("Default archive folder", directory, "Used when archiving in place is off."),
                 PreferenceRow("Default algorithm", algorithm, "LZMA2 prioritizes smaller archives. Zstandard restores faster."),
                 PreferenceRow("Default effort", effort, "Higher effort uses more processing time and memory."),
+                owner,
                 PreferenceToggle("Pause archives during gameplay", "Resume archiving and restoring after the last game closes.",
                     prefs.PauseArchivesDuringGameplay, value => prefs.PauseArchivesDuringGameplay = value, ApplyGameplayArchivePreference),
                 archivedGames
@@ -184,15 +190,19 @@ internal sealed partial class Launcher
         {
             if (game.Archive is { } archive)
             {
-                if (await Confirm("Restore game", $"Restore “{game.Title}” to {archive.InstallRoot}?", "Restore"))
+                var message = $"Restore “{game.Title}” to {archive.InstallRoot}?";
+                if (archive.UseCurrentOwner)
+                    message += "\n\nWindows will assign your account as owner. The archive's supported access rules will be restored.";
+                if (await Confirm("Restore game", message, "Restore"))
                     await StartGameArchive(game, archive, restoring: true, removeMods: false, installation: null);
                 return;
             }
 
             var mods = _modTransactions.FindForGame(game.Path);
-            var start = mods.Count == 1 ? mods[0].Target.Root : Path.GetDirectoryName(game.Path);
-            if (await PickLocalPath("Choose the folder that contains " + game.Title, start) is not { } selectedRoot) return;
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedRoot));
+            var installFolder = mods.Count == 1 ? mods[0].Target.Root : Path.GetDirectoryName(game.Path);
+            if (installFolder == null || !Path.IsPathFullyQualified(installFolder))
+                throw new IOException("The game executable does not have a known installation folder.");
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installFolder));
             ValidateArchiveSource(game, root);
             var installation = _modTransactions.FindArchiveInstallation(root);
             if (await ShowArchiveOptions(game, root, installation != null) is not { } options) return;
@@ -203,7 +213,8 @@ internal sealed partial class Launcher
                 File = Path.Combine(options.Directory, $"{name}-{Guid.NewGuid():N}.looseyarchive"),
                 InstallRoot = root,
                 ModInstallationId = options.RemoveMods ? null : installation?.Id,
-                Algorithm = options.Algorithm
+                Algorithm = options.Algorithm,
+                UseCurrentOwner = options.UseCurrentOwner
             };
             await StartGameArchive(game, record, restoring: false, options.RemoveMods, installation, options.Effort);
         }
@@ -213,7 +224,7 @@ internal sealed partial class Launcher
         }
     }
 
-    private sealed record ArchiveOptions(string Directory, ArchiveAlgorithm Algorithm, ArchiveEffort Effort, bool RemoveMods);
+    private sealed record ArchiveOptions(string Directory, ArchiveAlgorithm Algorithm, ArchiveEffort Effort, bool RemoveMods, bool UseCurrentOwner);
 
     private async Task<ArchiveOptions?> ShowArchiveOptions(Game game, string root, bool hasManagedMods)
     {
@@ -226,12 +237,13 @@ internal sealed partial class Launcher
         var inPlace = CompactToggle(prefs.ArchiveInPlace);
         AutomationProperties.SetName(inPlace, "Archive in place");
         var chooseFolder = ActionButton("Choose folder", null);
-        var siblingName = Path.GetFileName(siblingFolder);
-        var sibling = Label(String.IsNullOrEmpty(siblingName) ? siblingFolder : siblingName, muted: true);
-        sibling.VerticalAlignment = VerticalAlignment.Center;
-        ToolTip.SetTip(sibling, siblingFolder);
-        var destinationField = new Panel { Children = { chooseFolder, sibling } };
+        ToolTip.SetShowOnDisabled(chooseFolder, true);
         var removeMods = new CheckBox { Content = "Remove launcher-managed mods before archiving" };
+        var retainRulesWithNewOwner = new CheckBox
+        {
+            Content = ArchiveOwnerLabel,
+            IsChecked = OperatingSystem.IsWindows() && prefs.ArchiveUseCurrentOwner
+        };
         var error = Label("");
         error.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         error.IsVisible = false;
@@ -246,7 +258,13 @@ internal sealed partial class Launcher
             BuildChoicePicker("Archive effort", Enum.GetValues<ArchiveEffort>(), effort,
                 value => value.ToString(), selected => { effort = selected; return true; })));
         dialog.Body.Children.Add(PreferenceRow("Archive in place", inPlace, "Store the archive beside the game folder."));
-        dialog.Body.Children.Add(PreferenceRow("Archive folder", destinationField));
+        dialog.Body.Children.Add(PreferenceRow("Archive folder", chooseFolder));
+        if (OperatingSystem.IsWindows())
+        {
+            if (!GameArchiveAccessControl.HasReproducibleOwner(root, directory: true))
+                dialog.Body.Children.Add(Label("This folder has a different Windows owner. Choose the option below to archive it and preserve its supported access rules.", muted: true));
+            dialog.Body.Children.Add(retainRulesWithNewOwner);
+        }
         if (hasManagedMods) dialog.Body.Children.Add(removeMods);
         dialog.Body.Children.Add(error);
         var submit = DialogActions(dialog, "Archive", Accept, defaultAction: false);
@@ -258,9 +276,10 @@ internal sealed partial class Launcher
         void UpdateFolder()
         {
             var storeBesideGame = inPlace.IsChecked == true;
-            SetArchiveFolderLabel(chooseFolder, chosenFolder, "Choose archive folder");
-            chooseFolder.IsVisible = !storeBesideGame;
-            sibling.IsVisible = storeBesideGame;
+            var destination = storeBesideGame ? siblingFolder : chosenFolder;
+            SetArchiveFolderLabel(chooseFolder, destination, "Choose archive folder");
+            AutomationProperties.SetHelpText(chooseFolder, destination ?? "");
+            chooseFolder.IsEnabled = !storeBesideGame;
             submit.IsEnabled = storeBesideGame || chosenFolder != null;
             error.IsVisible = false;
         }
@@ -279,7 +298,7 @@ internal sealed partial class Launcher
             try
             {
                 ValidateArchiveDestination(root, destination);
-                options = new(destination, algorithm, effort, removeMods.IsChecked == true);
+                options = new(destination, algorithm, effort, removeMods.IsChecked == true, retainRulesWithNewOwner.IsChecked == true);
                 dialog.Close(true);
             }
             catch (Exception exception) when (IsArchiveError(exception))
@@ -312,14 +331,14 @@ internal sealed partial class Launcher
     {
         if (!Path.IsPathFullyQualified(root) || !Directory.Exists(root) || !File.Exists(game.Path) ||
             Path.GetDirectoryName(root) == null || !GameArchiveFiles.Contains(root, game.Path))
-            throw new IOException("Choose the dedicated game folder containing the executable.");
+            throw new IOException("The executable must be in a dedicated game folder.");
         if (GameArchiveFiles.Overlaps(root, ArchiveProfile) ||
             _library.Folder is { } libraryFolder && GameArchiveFiles.Contains(root, libraryFolder) ||
             _library.Games.Any(other => other != game &&
                 (Path.IsPathFullyQualified(other.Path ?? "") && GameArchiveFiles.Contains(root, other.Path) ||
                     other.Archive is { } archive && Path.IsPathFullyQualified(archive.File ?? "") &&
                     GameArchiveFiles.Contains(root, archive.File))))
-            throw new IOException("The chosen folder overlaps the library or contains another game or archive.");
+            throw new IOException("The game folder overlaps the library or contains another game or archive.");
         GameArchiveFiles.CheckAncestors(root);
         if (IsWebDownloadIncomplete(game.Path) || _webTransfers?.IsTorrentPayloadActive(root) == true)
             throw new IOException("Stop the active download or seed before archiving this game.");
@@ -483,6 +502,7 @@ internal sealed partial class Launcher
                 string? originalGame = null;
                 string? originalMods = null;
                 long? originalSize = null;
+                string? accessControlDigest = null;
                 if (restoring)
                 {
                     identity = GameArchiveIdentity.Read(archive.File);
@@ -491,7 +511,7 @@ internal sealed partial class Launcher
                     Directory.CreateDirectory(Path.GetDirectoryName(archive.InstallRoot)!);
                     if (transaction.ModsStage is { } modsStage) Directory.CreateDirectory(Path.GetDirectoryName(modsStage)!);
                     await GameArchive.ExtractAsync(archive.File, transaction.GameStage, transaction.ModsStage, progress, token,
-                        archive.Algorithm, checkpoint);
+                        archive.Algorithm, checkpoint, archive.AccessControlDigest);
                     if (!File.Exists(Path.Combine(transaction.GameStage, executable)))
                         throw new InvalidDataException("The archived game executable is missing.");
                     if (archive.ModInstallationId is { } id)
@@ -503,15 +523,15 @@ internal sealed partial class Launcher
                     var algorithm = archive.Algorithm ?? throw new InvalidDataException("The archive algorithm was not selected.");
                     if (_modTransactions.FindArchiveInstallation(archive.InstallRoot)?.Id != installation?.Id)
                         throw new IOException("The game’s managed mods changed. Review the archive options again.");
-                    await GameArchive.ValidateSourceAsync(archive.InstallRoot, token, checkpoint);
+                    await GameArchive.ValidateSourceAsync(archive.InstallRoot, token, checkpoint, archive.UseCurrentOwner);
                     await checkpoint(token);
                     var source = archive.InstallRoot;
                     if (installation != null) await GameArchive.ValidateSourceAsync(installation.LiveFolder, token, checkpoint);
                     originalMods = installation == null ? null : await GameArchiveFiles.SnapshotAsync(installation.LiveFolder, token, checkpoint);
                     if (removeMods)
                     {
-                        originalGame = await GameArchiveFiles.SnapshotAsync(source, token, checkpoint);
-                        GameArchiveFiles.CopyDirectory(source, transaction.GameStage, token, checkpoint);
+                        originalGame = await GameArchiveFiles.SnapshotAsync(source, token, checkpoint, archive.UseCurrentOwner);
+                        GameArchiveFiles.CopyDirectory(source, transaction.GameStage, token, checkpoint, archive.UseCurrentOwner);
                         source = transaction.GameStage;
                     }
                     await checkpoint(token);
@@ -519,12 +539,15 @@ internal sealed partial class Launcher
                         _modTransactions.StageArchiveInstallation(installation, archive.InstallRoot, removeMods ? source : null,
                             transaction.StagedInstallation!, token, checkpoint);
                     var modData = installation != null && !removeMods ? transaction.ModsStage : null;
-                    originalSize = await GameArchive.CreateAsync(source, executable, transaction.ArchiveStage,
-                        algorithm, effort, modData, progress, token, checkpoint);
+                    var created = await GameArchive.CreateAsync(source, executable, transaction.ArchiveStage,
+                        algorithm, effort, modData, progress, token, checkpoint, archive.UseCurrentOwner);
+                    originalSize = created.OriginalSize;
+                    accessControlDigest = created.AccessControlDigest;
                     identity = GameArchiveIdentity.Read(transaction.ArchiveStage);
                 }
                 await checkpoint(token);
-                return (Identity: identity, OriginalGame: originalGame, OriginalMods: originalMods, OriginalSize: originalSize);
+                return (Identity: identity, OriginalGame: originalGame, OriginalMods: originalMods,
+                    OriginalSize: originalSize, AccessControlDigest: accessControlDigest);
             }, token);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
@@ -543,18 +566,18 @@ internal sealed partial class Launcher
             await Task.Run(async () =>
             {
                 await checkpoint(token);
-                transaction.Publish(verified.Identity, verified.OriginalSize);
+                transaction.Publish(verified.Identity, verified.OriginalSize, verified.AccessControlDigest);
                 if (restoring) return;
 
                 if (verified.OriginalGame == null)
                 {
                     await GameArchive.VerifySourceAsync(archive.File, transaction.GameBackup,
-                        archive.ModInstallationId == null ? null : transaction.ModsStage, token, checkpoint);
+                        archive.ModInstallationId == null ? null : transaction.ModsStage, token, checkpoint, archive.UseCurrentOwner);
                 }
                 else
                 {
-                    await GameArchive.ValidateSourceAsync(transaction.GameBackup, token, checkpoint);
-                    if (await GameArchiveFiles.SnapshotAsync(transaction.GameBackup, token, checkpoint) != verified.OriginalGame)
+                    await GameArchive.ValidateSourceAsync(transaction.GameBackup, token, checkpoint, archive.UseCurrentOwner);
+                    if (await GameArchiveFiles.SnapshotAsync(transaction.GameBackup, token, checkpoint, archive.UseCurrentOwner) != verified.OriginalGame)
                         throw new IOException("The game changed while creating the archive.");
                 }
                 if (transaction.ModsBackup is { } modBackup)

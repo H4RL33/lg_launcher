@@ -6,11 +6,13 @@ Storage sets defaults for new archives. LZMA2 uses XZ presets 1, 6 and 9, while 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Archives.cs`
 
-Builds the Storage settings and game archive actions using the shared settings rows, preference pickers, folder picker and dialogs. Archive first asks for the dedicated game folder, then lets users override the defaults for that job. The game folder must contain the executable and be separate from the profile and library root. It cannot contain another registered title, another archive or the chosen archive destination. In-place storage writes to the game folder's parent. The operation checks active transfers, game sessions and mod transactions before moving files. It stages the verified archive or restored files off the UI thread, saves the updated game through the existing library store, and reconciles the transaction. Archived games retain their ID, original executable path, metadata, artwork and collections. Their game details action is Restore, and portrait and landscape cards display grayscale artwork with an Archived badge.
+Builds the Storage settings and game archive actions using the shared settings rows, preference pickers, folder picker and dialogs. Archive opens the options directly. It uses the enclosing folder of the recorded executable or the known installation root when exactly one managed mod installation matches. The options show the source folder and let users override the defaults for that job. The game folder must contain the executable and be separate from the profile and library root. It cannot contain another registered title, another archive or the chosen archive destination. In-place storage writes to the game folder's parent and displays its full path in the disabled destination chooser without changing the row height. The operation checks active transfers, game sessions and mod transactions before moving files. It stages the verified archive or restored files off the UI thread, saves the updated game through the existing library store, and reconciles the transaction. Archived games retain their ID, original executable path, metadata, artwork and collections. Their game details action is Restore, and portrait and landscape cards display grayscale artwork with an Archived badge.
 
 The Archive and Restore actions run in the background and report progress, estimated time remaining and cancellation in Operations. New library records store the selected codec and original game size. Restore checks the detected codec against that record. For older archives it detects the format from the file header. [Operations](operations.md)
 
 Storage lists archived games with a Restore action, the original size of the game content that was compressed, and the length of the compressed file on disk, including any mod data kept with the game. It reads legacy game sizes from the bounded archive manifest in the background. The list marks unavailable sizes and refreshes when archive or restore completes.
+
+On Windows, **Use my Windows account as owner on restore** in Storage sets the initial choice for new archives. It starts off and the Archive dialog can override it for each game. Opting in leaves the live installation untouched while the archive is written, preserves supported access rules, and uses the restore process's Windows owner for the new files. Restore repeats the choice stored with that archive before extracting. The option applies to game files, while managed mod records follow their existing ownership rules.
 
 If the installation has managed mods, the confirmation offers an opt-in to remove them. Keeping mods archives their profile records and rollback files alongside the game. Removing mods applies the uninstall rules to a folder copy and retains edited managed configurations through the usual mod recovery data. [Managed mod transactions](mods.md#avalonialglauncherdesktopmodsmodtransactionsarchivescs)
 
@@ -20,7 +22,7 @@ If the installation has managed mods, the confirmation offers an opt-in to remov
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveFiles.cs`
 
-Checks directory boundaries and reparse points. Copies staged inputs with timestamps and attributes, compares game and mod trees using SHA-256, and retires scratch or quarantined trees without following links. Staging copies and fingerprints check for a gameplay pause between files and between chunks of a large file.
+Checks directory boundaries and reparse points. Copies staged inputs with timestamps, attributes and supported Windows access permissions, compares game and mod trees using SHA-256, and retires scratch or quarantined trees without following links. The fingerprints include explicit permissions so an ACL change can trigger recovery. Staging copies and fingerprints check for a gameplay pause between files and between chunks of a large file.
 
 [File helpers](../../../avalonia/LGLauncher.Desktop/GameArchiveFiles.cs)
 
@@ -35,6 +37,8 @@ Records one pending transaction in the active profile before publishing anything
 The Archives-only desktop fixture uses an isolated profile and game folder. It changes the per-game defaults, archives alongside the installation, checks both profile copies, and restores from Storage. It checks legacy size lookup, collision and codec mismatch handling, cancellation, and interrupted publication recovery. It also inspects grayscale card artwork and the Restore action. It scrolls to the Home Library before checking the archived badge on the virtualized portrait. It requests widths of 730, 1230 and 1600 DIPs for the options dialog, Storage, Home, a collection, and Game Details, capped by the display's working area. The fixture also runs the codec round-trip checks.
 
 [Desktop archive fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs) · [Build and test guide](../build-and-tests.md)
+
+The fixture also verifies that Storage saves the ownership default, an individual archive can override it, and changing it leaves existing archives governed by their recorded choice.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ArchivePause.Verification.cs`
 

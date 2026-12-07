@@ -2,8 +2,6 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.Versioning;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
 namespace LGLauncher;
@@ -14,12 +12,11 @@ internal static class GameArchiveFileSystem
         FileAttributes.Hidden | FileAttributes.Normal | FileAttributes.NotContentIndexed |
         FileAttributes.ReadOnly | FileAttributes.System | FileAttributes.Temporary;
 
-    public static void ValidateSource(string path, bool directory, FileAttributes attributes)
+    public static string? ValidateSource(string path, bool directory, FileAttributes attributes, bool allowGameOwnerReplacement)
     {
         if ((attributes & ~SupportedAttributes) != 0)
             throw new IOException($"The archive cannot preserve these file attributes at {path}: {attributes & ~SupportedAttributes}");
-        if (OperatingSystem.IsWindows())
-            ValidateWindowsSource(path, directory);
+        return OperatingSystem.IsWindows() ? ValidateWindowsSource(path, directory, allowGameOwnerReplacement) : null;
     }
 
     public static void ValidateFileHandle(string path, SafeFileHandle handle, long length)
@@ -31,26 +28,16 @@ internal static class GameArchiveFileSystem
     }
 
     [SupportedOSPlatform("windows")]
-    private static void ValidateWindowsSource(string path, bool directory)
+    private static string? ValidateWindowsSource(string path, bool directory, bool allowGameOwnerReplacement)
     {
         ValidateStreams(path);
-        const AccessControlSections sections = AccessControlSections.Access | AccessControlSections.Owner;
-        FileSystemSecurity security = directory ? new DirectoryInfo(path).GetAccessControl(sections) :
-            new FileInfo(path).GetAccessControl(sections);
-        if (security.AreAccessRulesProtected ||
-            security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)).Count != 0)
-            throw new IOException($"The archive cannot preserve explicit access permissions: {path}");
-
-        using var identity = WindowsIdentity.GetCurrent();
-        if (security.GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner &&
-            !Equals(owner, identity.Owner) && !Equals(owner, identity.User))
-            throw new IOException($"The archive cannot preserve the file owner: {path}");
-
+        var access = GameArchiveAccessControl.ReadSource(path, directory, allowGameOwnerReplacement);
         if (!directory)
         {
             using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             ValidateWindowsHandle(path, handle);
         }
+        return access;
     }
 
     private static void ValidateWindowsHandle(string path, SafeFileHandle handle)
