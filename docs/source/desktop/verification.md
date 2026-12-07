@@ -18,6 +18,8 @@ Implements the main desktop smoke check. It covers saved library data, the Loose
 
 The Collections fixture checks full-width card rows, the 5:4 card aspect ratio, and single-line, multiline, and wrapped tooltips at narrow, typical, and wide window widths.
 
+The sidebar fixture checks independent Archive sorting, section order, animated collapse, and shared row height. It scrolls the shared sidebar to the bottom after the Archived section finishes expanding, waits for the virtualized archive rows to appear, and then measures them.
+
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
 
 The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
