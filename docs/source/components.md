@@ -16,6 +16,8 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 `GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width.
 
+`GameCard.IsArchived` and `LandscapeGameCard.IsArchived` display the archive box using the same badge styling. The desktop host supplies desaturated artwork and selects the applicable portrait badge.
+
 `LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. `LogoVerticalPosition` distributes the free space above and below the left-aligned logo on a 0–100 scale. When a logo is unavailable, the title stays vertically centred with a small dark backing for contrast on bright artwork. The title supplies the accessible action label in both display states. The host owns the media and command.
 
 [Source](../../avalonia/LGLauncher.Components/Widgets.cs)
@@ -29,6 +31,12 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 Displays a square account image clipped to the user's widget corner radius. When the account has no image, the same frame holds the existing user icon. Profile and titlebar callers supply their display size and share the same clipping and surface style.
 
 [Avatar view](../../avalonia/LGLauncher.Components/SocialAvatarView.cs)
+
+## `avalonia/LGLauncher.Components/FooterFlyout.cs`
+
+The status-bar fly-out is a headered content control with an optional Close command. Its shared theme uses the existing raised surface, rounded border, popup shadow, and quiet icon button. The host chooses the anchor and height limit. The body scrolls below the fixed header.
+
+[Fly-out component](../../avalonia/LGLauncher.Components/FooterFlyout.cs) · [Status-bar host](desktop/operations.md)
 
 ## `avalonia/LGLauncher.Components/MediaFileField.cs`
 

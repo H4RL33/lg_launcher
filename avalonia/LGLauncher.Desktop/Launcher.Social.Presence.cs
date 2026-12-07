@@ -210,8 +210,7 @@ internal sealed partial class Launcher
         _socialNotificationRecipient = recipient;
         if (_closed) return;
         _windowsNotifications?.RefreshVisibility();
-        RefreshNotificationCount();
-        if (_page == Page.Notifications) Render();
+        RefreshNotifications();
     }
 
     private void RecordFriendActivity(SocialFriendActivity[] events)

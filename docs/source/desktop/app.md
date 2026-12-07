@@ -1,5 +1,7 @@
 # Application shell and startup
 
+The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. [Footer fly-outs](operations.md)
+
 [Desktop source index](README.md)
 
 ## `avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj`
@@ -15,7 +17,9 @@ The project enables unsafe blocks for the Windows Graphics Capture and Windows I
 
 [Project file](../../../avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj)
 
-Desktop uses Avalonia `12.2.0`, SkiaSharp `4.157.1` for image decoding, and SharpCompress `0.50.12` for 7z archives. The managed SkiaSharp package and explicit Linux and Windows native references share `SkiaSharpVersion` so Dependabot can propose the update together. The managed package also resolves its matching macOS native dependency. [Dependency maintenance](../build-and-tests.md#githubdependabotyml)
+Desktop uses Avalonia `12.2.0` and SkiaSharp `4.157.1` for image decoding. The managed SkiaSharp package and explicit Linux and Windows native references share `SkiaSharpVersion` so Dependabot can propose the update together. The managed package also resolves its matching macOS native dependency. [Dependency maintenance](../build-and-tests.md#githubdependabotyml)
+
+SharpCompress `0.50.12` handles 7z mod packages and Zstandard game archives. Lzma.Net `5.8.4.3` handles XZ game archives. Both managed codecs are published inside the single-file executable. [Game archive codecs](archive-codec.md#avalonialglauncherdesktopgamearchivecompressioncs)
 
 ### Windows x64 Expat assessment
 
@@ -51,6 +55,8 @@ The renderer restart launches a replacement process that waits for the single-in
 [Program source](../../../avalonia/LGLauncher.Desktop/Program.cs) · [Updates](updates.md) · [Verification](verification.md)
 
 ## `avalonia/LGLauncher.Desktop/App.axaml`
+
+Application-level font styles read the selected interface font resource for controls and text, including controls hosted in a separate popup. Explicit local fonts continue to take precedence.
 
 Assembles the application's dark Fluent theme and shared Loosey Launcher styles. It also makes the window decoration template available to the compositor-frame bridge.
 

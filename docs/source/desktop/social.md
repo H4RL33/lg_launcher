@@ -39,7 +39,7 @@ Displays the player's nine-digit shareable code and an input that accepts numeri
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Presence.cs`
 
-Synchronises the signed-in session with the Friends service every 30 seconds and after changes to the active game or activity preference. A separate session lifetime keeps this request independent of the launcher's paused game-time background work. Requests run in order and honour the service's retry delay. A bounded 20-second launch queue lets short games publish a start before the launcher sends its current status. Signing out or turning off sharing clears the queue. The initial snapshot establishes the game-start notification baseline. Request alerts can arrive on any successful sync, including the first, so recent requests and acceptances can show up after sign-in.
+Synchronises the signed-in session with the Friends service every 30 seconds and after changes to the active game or activity preference. A separate session lifetime keeps this request independent of the launcher's paused game-time background work. Requests run in order and honour the service's retry delay. A bounded 20-second launch queue lets short games publish a start before the launcher sends its current status. Signing out or turning off sharing clears the queue. The initial snapshot establishes the game-start notification baseline. Request alerts can arrive on any successful sync, including the first, so recent requests and acceptances can show up after sign-in. Switching the signed-in recipient refreshes both the footer bell count and an open notification history.
 
 Activity sharing starts on for accepted friends and can be turned off for the current launcher profile in Friends. The launcher sends the latest tracked game title while playing, Away after five minutes without input, and Online during active use. Windows supplies idle duration for the current desktop session. Other platforms use input in the launcher window. The service expires stale presence after 90 seconds. [Notification history](notifications.md) · [Windows platform bridge](app.md#avalonialglauncherdesktopwindowsdesktopcs)
 
@@ -71,7 +71,7 @@ Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a 
 
 Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch in its shared settings panel. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. The proof fixture checks the CPU notice and holds verified submissions to inspect progress during new UIN creation and sign-in. It captures the account views and both switch states at 730, 1230, and up to 1600 DIPs within the current display's work area. Run the harness with `-SocialOnly`.
 
-Review images include the friend request states, accepted-friend presence changes, removal confirmation and empty roster, and the launcher notification history.
+Review images include the friend request states, accepted-friend presence changes, removal confirmation and empty roster, and the notification history flyout.
 
 [Desktop fixture source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs) · [Build and test guide](../build-and-tests.md)
 

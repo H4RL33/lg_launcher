@@ -151,14 +151,24 @@ internal sealed partial class Launcher
         var results = SuggestionList(popup);
         var dropdown = SuggestionDropdown(popup);
         var previousMotion = _motion;
+        var preferences = _library.Preferences;
+        var previousFont = preferences.InterfaceFont;
         var windowSize = (Width, Height);
         try
         {
             _motion = true;
+            preferences.InterfaceFont = "Consolas";
+            ApplyFont();
             field.Focus();
             field.Text = "open";
             await WaitFor(() => popup.IsOpen && results.Items.OfType<string>().SequenceEqual(["Open Exploration", "Open World"]) &&
                 dropdown.Bounds.Height > 65, "Steam tag suggestions did not use the deduplicated library values.");
+            Require(results.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.Text == "Open World" && text.FontFamily.Name == "Consolas"),
+                "Rule suggestions did not use the selected interface font.");
+            Require(((Border)dropdown.Children[0]).Padding == new Thickness(4) &&
+                    results.GetVisualDescendants().OfType<ListBoxItem>().First().Padding == new Thickness(9, 5),
+                "Rule suggestions did not use the same panel and row padding as the choice picker.");
             var expanded = dropdown.Bounds.Height;
             field.Text = "opne wrld";
             await WaitFor(() => results.ItemCount == 1 && dropdown.Bounds.Height < expanded && dropdown.Bounds.Height > 43,
@@ -185,6 +195,8 @@ internal sealed partial class Launcher
         finally
         {
             _motion = previousMotion;
+            preferences.InterfaceFont = previousFont;
+            ApplyFont();
             (Width, Height) = windowSize;
         }
     }

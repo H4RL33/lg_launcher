@@ -52,6 +52,8 @@ public sealed class GameCard : TemplatedControl
         AvaloniaProperty.Register<GameCard, bool>(nameof(ShowPlaytime), true);
     public static readonly StyledProperty<bool> IsModdedProperty =
         AvaloniaProperty.Register<GameCard, bool>(nameof(IsModded));
+    public static readonly StyledProperty<bool> IsArchivedProperty =
+        AvaloniaProperty.Register<GameCard, bool>(nameof(IsArchived));
     public static readonly StyledProperty<IImage?> ArtworkProperty =
         AvaloniaProperty.Register<GameCard, IImage?>(nameof(Artwork));
     public static readonly StyledProperty<Stretch> ArtworkStretchProperty =
@@ -82,6 +84,7 @@ public sealed class GameCard : TemplatedControl
     public string Playtime { get => GetValue(PlaytimeProperty); set => SetValue(PlaytimeProperty, value); }
     public bool ShowPlaytime { get => GetValue(ShowPlaytimeProperty); set => SetValue(ShowPlaytimeProperty, value); }
     public bool IsModded { get => GetValue(IsModdedProperty); set => SetValue(IsModdedProperty, value); }
+    public bool IsArchived { get => GetValue(IsArchivedProperty); set => SetValue(IsArchivedProperty, value); }
     public IImage? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
     public Stretch ArtworkStretch { get => GetValue(ArtworkStretchProperty); set => SetValue(ArtworkStretchProperty, value); }
     public double ArtworkHeight { get => GetValue(ArtworkHeightProperty); private set => SetValue(ArtworkHeightProperty, value); }
@@ -95,6 +98,8 @@ public sealed class LandscapeGameCard : Button
         AvaloniaProperty.Register<LandscapeGameCard, string>(nameof(Title), "");
     public static readonly StyledProperty<IImage?> ArtworkProperty =
         AvaloniaProperty.Register<LandscapeGameCard, IImage?>(nameof(Artwork));
+    public static readonly StyledProperty<bool> IsArchivedProperty =
+        AvaloniaProperty.Register<LandscapeGameCard, bool>(nameof(IsArchived));
     public static readonly StyledProperty<IImage?> LogoProperty =
         AvaloniaProperty.Register<LandscapeGameCard, IImage?>(nameof(Logo));
     public static readonly StyledProperty<int> LogoVerticalPositionProperty =
@@ -106,6 +111,7 @@ public sealed class LandscapeGameCard : Button
 
     public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public IImage? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
+    public bool IsArchived { get => GetValue(IsArchivedProperty); set => SetValue(IsArchivedProperty, value); }
     public IImage? Logo { get => GetValue(LogoProperty); set => SetValue(LogoProperty, value); }
     public int LogoVerticalPosition { get => GetValue(LogoVerticalPositionProperty); set => SetValue(LogoVerticalPositionProperty, value); }
 

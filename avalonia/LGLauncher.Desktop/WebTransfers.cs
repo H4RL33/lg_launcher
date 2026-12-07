@@ -50,7 +50,8 @@ internal readonly record struct TorrentPeerCounts(int ConnectedSeeds, int Connec
 
 internal sealed record WebTransferSnapshot(string Name, WebDownloadProgress Progress, string? OutputPath = null);
 
-internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, string targetDirectory, InfoHashes? torrentHash = null)
+internal sealed class WebTransfer(WebTransferSnapshot initial, Action? cancel, string targetDirectory, InfoHashes? torrentHash = null,
+    string? persistedId = null)
 {
     private readonly SemaphoreSlim _commands = new(1, 1);
     private WebTransferSnapshot _snapshot = initial;
@@ -63,8 +64,18 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
     }
 
     internal InfoHashes? TorrentHash { get; } = torrentHash;
-    internal string Id { get; } = Guid.NewGuid().ToString("N");
+    internal string Id { get; } = persistedId ?? Guid.NewGuid().ToString("N");
     internal string TargetDirectory { get; } = targetDirectory;
+    internal bool IsQbittorrent { get; init; }
+    internal bool LocalTargetAvailable { get; set; } = true;
+    internal bool RemoteCommandsAvailable { get; set; }
+    internal bool RemotePollingFailed { get; set; }
+    internal Func<bool>? CanSuspendForGameplay { get; set; }
+    internal string? RemotePayloadPath { get; set; }
+    internal bool RemotePayloadComplete { get; set; }
+    internal string? RemoteLocalIssue { get; set; }
+    internal bool IsTorrentPayloadActive => (TorrentHash != null || IsQbittorrent) &&
+        Snapshot.Progress.State == WebDownloadState.Active;
     internal Func<Task>? Start { get; set; }
     internal Func<Task>? Stop { get; set; }
     internal Func<bool, Task>? HoldTorrent { get; set; }
@@ -76,11 +87,14 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
         GameplayActive = HeldForGameplay = true;
         Snapshot = Snapshot with { Progress = Snapshot.Progress with { State = WebDownloadState.Stopped } };
     }
+    internal void RestoreGameplayHold() => HeldForGameplay = true;
     internal string? Stage { get; set; }
     internal string? RetainedStage { get; set; }
     internal Action? DeleteOutput { get; set; }
-    internal bool CanStart => !GameplayActive && Start != null && Snapshot.Progress.State == WebDownloadState.Stopped;
-    internal bool CanStop => Stop != null && (HeldForGameplay || Snapshot.Progress.State == WebDownloadState.Active);
+    internal bool CanStart => !GameplayActive && Start != null && (!IsQbittorrent || RemoteCommandsAvailable) &&
+        (Snapshot.Progress.State == WebDownloadState.Stopped || IsQbittorrent && Snapshot.Progress.State == WebDownloadState.Failed);
+    internal bool CanStop => Stop != null && (!IsQbittorrent || RemoteCommandsAvailable) &&
+        (HeldForGameplay || Snapshot.Progress.State == WebDownloadState.Active);
     internal bool CanCancel => Volatile.Read(ref _cancel) != null &&
         Snapshot.Progress.State is WebDownloadState.Active or WebDownloadState.Stopped;
 
@@ -99,14 +113,14 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
         var start = Start;
         var stop = Stop;
         var hold = HoldTorrent;
-        if (Volatile.Read(ref _cancel) == null || start == null || stop == null) return;
+        if ((!IsQbittorrent && Volatile.Read(ref _cancel) == null) || start == null || stop == null) return;
         GameplayActive = active;
         if (active == HeldForGameplay) return;
-        if (active && Snapshot.Progress.State != WebDownloadState.Active) return;
+        if (active && (Snapshot.Progress.State != WebDownloadState.Active || CanSuspendForGameplay?.Invoke() == false)) return;
         if (hold != null) await hold(active);
         else if (active) await stop();
         else if (Snapshot.Progress.State == WebDownloadState.Stopped) await start();
-        HeldForGameplay = active && Volatile.Read(ref _cancel) != null;
+        HeldForGameplay = active && (IsQbittorrent || Volatile.Read(ref _cancel) != null);
     });
 
     internal async Task RunCommandAsync(Func<Task> command)
@@ -150,8 +164,9 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action cancel, st
     }
 }
 
-internal sealed class WebTransfers(string directory, string dataDirectory,
-    Func<(bool EnableDht, string? BindAddress, string? Protocol)>? networkSettings = null)
+internal sealed partial class WebTransfers(string directory, string dataDirectory,
+    Func<(bool EnableDht, string? BindAddress, string? Protocol)>? networkSettings = null,
+    QbittorrentProfile? qbittorrent = null)
 {
     internal const string StagingDirectoryName = ".transfers";
     private const string StageOwnerFileName = ".owner";
@@ -361,12 +376,14 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
             return;
         }
 
-        var (_, torrent) = await DownloadTorrentDescriptorAsync(ParseTorrentUrl(address), CancellationToken.None);
-        await AddTorrentAsync(torrent, destination);
+        var (descriptor, torrent) = await DownloadTorrentDescriptorAsync(ParseTorrentUrl(address), CancellationToken.None);
+        await AddTorrentAsync(torrent, descriptor, destination);
     }
 
-    internal Task AddTorrentAsync(Torrent torrent, string? destination = null) =>
-        AddTorrentDownload(torrent.InfoHashes, torrent.Name, link: null, torrent, destination);
+    internal Task AddTorrentAsync(Torrent torrent, byte[] descriptor, string? destination = null) =>
+        QbittorrentDefaultServer is { } server
+            ? AddQbittorrentAsync(server, torrent.InfoHashes, torrent.Name, null, descriptor, destination)
+            : AddTorrentDownload(torrent.InfoHashes, torrent.Name, link: null, torrent, destination);
 
     internal static async Task<(byte[] Bytes, Torrent Torrent)> DownloadTorrentDescriptorAsync(Uri url,
         CancellationToken token, HttpClient? client = null)
@@ -428,7 +445,10 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     internal Task AddMagnetAsync(string input, string? destination = null)
     {
         ObjectDisposedException.ThrowIf(_stopping, this);
-        var link = ParseMagnet(input.Trim());
+        var address = input.Trim();
+        var link = ParseMagnet(address);
+        if (QbittorrentDefaultServer is { } server)
+            return AddQbittorrentAsync(server, link.InfoHashes, link.Name, address, null, destination);
         return AddTorrentDownload(link.InfoHashes, link.Name, link, torrent: null, destination);
     }
 
@@ -453,8 +473,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     private Task AddTorrentDownload(InfoHashes hashes, string? suggestedName, MagnetLink? link, Torrent? torrent, string? destination)
     {
         ObjectDisposedException.ThrowIf(_stopping, this);
-        if (_items.Any(item => item.Snapshot.Progress.State is WebDownloadState.Active or WebDownloadState.Stopped &&
-            item.TorrentHash is { } hash && SharesHash(hash, hashes)))
+        if (HasTorrent(hashes))
             throw new InvalidOperationException("This torrent is already in Downloads.");
 
         var target = ResolveTargetDirectory(destination);
@@ -487,7 +506,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     private string ResolveTargetDirectory(string? directory)
     {
         var target = directory == null ? _directory : Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        if (IsStagingDestination(target) || IsIncompletePath(target))
+        if (IsStagingDestination(target) || IsIncompletePath(target) || IsQbittorrentDownloadIncomplete(target))
             throw new IOException("Choose a folder outside the transfer staging area.");
 
         if (!PathComparer.Equals(target, _directory))
@@ -954,6 +973,11 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     private async Task RemoveTransferAsync(WebTransfer transfer, bool deleteFiles)
     {
         if (!_items.Contains(transfer)) return;
+        if (_qbittorrentJobs.ContainsKey(transfer))
+        {
+            await RemoveQbittorrentAsync(transfer, deleteFiles);
+            return;
+        }
 
         PollBrowserDownloads();
         if (_browserDownloads.FirstOrDefault(download => download.Transfer == transfer) is { } browser)
@@ -1778,6 +1802,7 @@ internal sealed class WebTransfers(string directory, string dataDirectory,
     {
         if (_shutdown != null) return _shutdown;
         _stopping = true;
+        _qbittorrentLifetime.Cancel();
         _shutdown = StopTransfersAsync();
         return _shutdown;
     }

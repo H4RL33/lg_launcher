@@ -19,6 +19,7 @@ internal static class ModVerification
             VerifyPackageUpdate(root).GetAwaiter().GetResult();
             VerifyTransactions(root).GetAwaiter().GetResult();
             VerifyProviderUninstall(root).GetAwaiter().GetResult();
+            VerifyGameArchive(root).GetAwaiter().GetResult();
             Reject(() => Task.FromResult(ModDxgiConfiguration.Read("[Spoofing]\nDxgi=true ; note"u8.ToArray()))).GetAwaiter().GetResult();
             Reject(() => Task.FromResult(ModDxgiConfiguration.Read("[Spoofing]\nDxgi=false # note"u8.ToArray()))).GetAwaiter().GetResult();
             VerifyManagedSpoofing(root).GetAwaiter().GetResult();
@@ -631,6 +632,77 @@ internal static class ModVerification
             "Removing a second provider touched another provider's files.");
         await service.UninstallAsync(record.Id, false, token, third);
         Require(service.FindInstallations().Count == 0, "Removing the last provider left a managed installation.");
+    }
+
+    private static async Task VerifyGameArchive(string root)
+    {
+        var profile = Path.Combine(root, "archive-mod-profile");
+        var game = Directory.CreateDirectory(Path.Combine(root, "archive-mod-game")).FullName;
+        var executable = Path.Combine(game, "archive-mod.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), executable);
+        var dll = Path.Combine(game, "original.dll");
+        File.WriteAllText(dll, "vendor DLL");
+        var ini = Path.Combine(game, "OptiScaler.ini");
+        File.WriteAllText(Path.Combine(game, "unmanaged.txt"), "user file");
+        var service = new ModTransactions(profile);
+        var token = CancellationToken.None;
+        var target = GameInstallTarget.Capture(game, executable);
+        var owner = ModProviderId.OptiScaler;
+        await service.InstallAsync(new(target,
+            [new("original.dll", ModFileSnapshot.Read(dll)?.Hash, "mod DLL"u8.ToArray(), owner),
+                new("OptiScaler.ini", null, "default INI"u8.ToArray(), owner)],
+            [ModPackageStore.Approved(owner).Key]), token);
+        File.WriteAllText(ini, "edited INI");
+        var installation = service.FindArchiveInstallation(game) ?? throw new InvalidOperationException("No archive mod record found.");
+        var keepGame = CopyGame("archive-mod-keep-game");
+        var keepRecord = Path.Combine(root, "archive-mod-keep-record");
+        await service.WithArchiveLockAsync(() =>
+        {
+            service.StageArchiveInstallation(installation, game, null, keepRecord, token);
+            return Task.FromResult(true);
+        }, token);
+        Directory.Move(game, Path.Combine(root, "archive-mod-held-game"));
+        Directory.Move(installation.LiveFolder, Path.Combine(root, "archive-mod-held-record"));
+        service.ValidateArchiveInstallation(installation.Id, keepRecord, game, keepGame, token);
+        Directory.Move(keepGame, game);
+        Directory.Move(keepRecord, installation.LiveFolder);
+        var restored = await service.InspectAsync(installation.Id, token);
+        Require(restored.Installation?.Id == installation.Id && !restored.BuildChanged && !restored.RecoveryNeeded &&
+            File.ReadAllText(ini) == "edited INI" && restored.Changed.SequenceEqual(["OptiScaler.ini"]),
+            "Restoring kept mods did not resume management with the edited settings.");
+
+        var removeGame = CopyGame("archive-mod-remove-game");
+        var removeRecord = Path.Combine(root, "archive-mod-remove-record");
+        service.StageArchiveInstallation(installation, game, removeGame, removeRecord, token);
+        Require(File.ReadAllText(Path.Combine(removeGame, "original.dll")) == "vendor DLL" &&
+            !File.Exists(Path.Combine(removeGame, "OptiScaler.ini")) &&
+            File.ReadAllText(Path.Combine(removeGame, "unmanaged.txt")) == "user file",
+            "Staged removal did not restore the original and exclude managed additions while preserving unmanaged files.");
+        Require(File.ReadAllText(Directory.GetFiles(Path.Combine(removeRecord, "saved-configuration"), "*", SearchOption.AllDirectories).Single()) == "edited INI",
+            "Staged removal discarded edited settings.");
+        Require(File.ReadAllText(dll) == "mod DLL" && File.ReadAllText(ini) == "edited INI" && service.FindInstallations().Count == 1,
+            "Preparing archive inputs changed the live game or installation record.");
+
+        var blockedGame = CopyGame("archive-mod-blocked-game");
+        File.WriteAllText(Path.Combine(blockedGame, "original.dll"), "external DLL");
+        await Reject(() => Task.Run(() => service.StageArchiveInstallation(installation, game, blockedGame,
+            Path.Combine(root, "archive-mod-blocked-record"), token), token));
+        Require(File.ReadAllText(Path.Combine(blockedGame, "OptiScaler.ini")) == "edited INI" && service.FindInstallations().Count == 1,
+            "A failed removal preflight changed the staged game or live records.");
+
+        Directory.Move(installation.LiveFolder, Path.Combine(root, "archive-mod-retired-record"));
+        Directory.Move(removeRecord, service.GetArchiveInstallationPath(installation.Id));
+        Require(service.FindArchiveInstallation(game) == null && service.FindInstallations().Count == 0 &&
+            Directory.Exists(Path.Combine(service.GetArchiveInstallationPath(installation.Id), "saved-configuration")),
+            "Retiring the managed installation lost the saved configuration or left active ownership.");
+
+        string CopyGame(string name)
+        {
+            var copy = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            foreach (var path in Directory.GetFiles(game)) File.Copy(path, Path.Combine(copy, Path.GetFileName(path)));
+            Directory.SetCreationTimeUtc(copy, Directory.GetCreationTimeUtc(game));
+            return copy;
+        }
     }
 
     private static async Task VerifyManagedSpoofing(string root)

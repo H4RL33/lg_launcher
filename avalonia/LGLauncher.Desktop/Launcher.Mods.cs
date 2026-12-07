@@ -685,7 +685,8 @@ internal sealed partial class Launcher
         {
             var records = _modTransactions.FindInstallations();
             foreach (var game in _library.Games)
-                game.IsModded = records.Any(record => record.Files.Length > 0 && ModTransactions.Contains(record.Target.Root, game.Path));
+                game.IsModded = game.Archive?.ModInstallationId != null ||
+                    records.Any(record => record.Files.Length > 0 && ModTransactions.Contains(record.Target.Root, game.Path));
         }
         catch (Exception error) when (ModUiFailure(error)) { Status("Could not read managed mods. " + error.Message); }
     }
@@ -1827,7 +1828,7 @@ internal sealed partial class Launcher
 
     private async Task RunModFileOperation(Func<CancellationToken, Task<ModOperationResult>> operation)
     {
-        if (_closed || _modFileOperation || _updateHandoff) return;
+        if (_closed || _modFileOperation || _archiveOperation || _updateHandoff) return;
         if (_playing.Count > 0) { await Notice("Close running games", "Close games launched from Loosey Launcher before changing mod files."); return; }
         _modFileOperation = true;
         RefreshGameMods();

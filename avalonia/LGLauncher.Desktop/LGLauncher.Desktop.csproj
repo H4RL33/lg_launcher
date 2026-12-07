@@ -31,11 +31,14 @@
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <PackageReference Include="Lzma.Net" Version="5.8.4.3" GeneratePathProperty="true" />
     <EmbeddedResource Include="../../assets/welcome.jpg" LogicalName="LGLauncher.Welcome.jpg" />
     <EmbeddedResource Include="../../assets/launcher.ico" LogicalName="LGLauncher.Icon.ico" />
     <EmbeddedResource Include="../../LICENSE" LogicalName="LGLauncher.LICENSE.txt" />
     <EmbeddedResource Include="Mods/mod-catalog.json" LogicalName="LGLauncher.ModCatalog.json" />
     <EmbeddedResource Include="Mods/SharpCompress.LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgLzma_Net)/LICENSE" LogicalName="LGLauncher.Lzma.Net.LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgLzma_Net)/NOTICE" LogicalName="LGLauncher.Lzma.Net.NOTICE.txt" />
     <EmbeddedResource Include="Markdig.LICENSE.txt" />
     <EmbeddedResource Include="$(PkgMagick_NET-Q8-x64)/Notice.txt" LogicalName="LGLauncher.Magick.NET.NOTICE.txt" />
     <EmbeddedResource Include="ThemeAudio.LICENSE.txt" />

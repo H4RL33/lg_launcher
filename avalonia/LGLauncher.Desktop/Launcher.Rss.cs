@@ -488,14 +488,14 @@ internal sealed partial class Launcher
         {
             if (_library.Preferences.OpenRssTransfersInternally)
             {
-                var destination = await PickWebDownloadFolder();
+                var destination = await PickWebDownloadFolder(torrent: true);
                 if (destination == null || _closed) return;
                 if (address.Scheme == "magnet") await WebTransferQueue.AddMagnetAsync(address.AbsoluteUri, destination);
                 else
                 {
-                    var (_, torrent) = await WebTransfers.DownloadTorrentDescriptorAsync(address, token);
+                    var (descriptor, torrent) = await WebTransfers.DownloadTorrentDescriptorAsync(address, token);
                     if (_closed) return;
-                    await WebTransferQueue.AddTorrentAsync(torrent, destination);
+                    await WebTransferQueue.AddTorrentAsync(torrent, descriptor, destination);
                 }
                 if (_closed) return;
                 Navigate(Page.Web);

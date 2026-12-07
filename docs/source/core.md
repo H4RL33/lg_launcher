@@ -28,6 +28,8 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
+Archive preferences optionally store a directory, algorithm and effort. An archive record associates a title with its compressed file, original install folder and optional managed-mod installation identifier. Older profiles load their titles as installed and use LZMA2 and Balanced when archiving is configured. [Game archives](desktop/archives.md)
+
 The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. `DisableCaptureShutterSound` records a preference for silent capture. Older profiles play the shutter after successful captures when the overlay is enabled. [Loosey Overlay](desktop/capture.md)
 
 An omitted `Colourway`, `WidgetRadius`, or `WidgetShadowStrength` uses Tokyo Night, 4 px, or 100% respectively. A radius of `-1` selects the original per-component theme radii. The optional `DisableContextMenuTranslucency` flag records the user's menu preference independently from `DisableTranslucency`. With both fields absent, glass is enabled globally and for menus. [Appearance settings](desktop/settings.md#avalonialglauncherdesktoplaunchersettingscs)
@@ -58,7 +60,7 @@ Steam images are staged beside the target cache entry and decoded before publica
 
 ## `src/QbittorrentConnection.cs`
 
-Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client and cookie jar. It accepts HTTPS addresses and HTTP loopback, preserves a reverse proxy path, and rejects URLs with embedded credentials, queries, or fragments. It checks that the version endpoint requires authentication before posting form-encoded credentials. It follows no redirects and verifies the resulting session with the application version and Web API version endpoints. The server controls the cookie name. Requests and response bodies are bounded. The client attempts logout after a session is issued, including on cancellation, and then discards the cookie jar.
+Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client and cookie jar. It accepts HTTPS addresses and HTTP loopback, preserves a reverse proxy path, and rejects URLs with embedded credentials, queries, or fragments. It checks that the version endpoint requires authentication before posting form-encoded credentials. It follows no redirects and verifies the resulting session with the application version and Web API version endpoints. The server controls the cookie name. Requests and response bodies are bounded. The client attempts logout after a session is issued, including on cancellation, and then discards the cookie jar. Saved connections use the same address and cookie handling to query explicit torrent hashes, create missing categories, upload descriptors or submit magnets, and control launcher-owned torrents. Submissions use explicit save paths and accept both the older text response and the result object introduced in qBittorrent 5.2.
 
 - **Depends on** .NET HTTP and cookie handling and the qBittorrent Web API.
 - **Used by** Transfer Manager's connection dialog and the loopback core fixtures.
