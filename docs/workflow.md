@@ -22,9 +22,9 @@
 
 ## Publish a Next preview
 
-1. Set the Desktop project version on `next` to the intended three-part base version. Include and review `RELEASE-NOTES.md` in a pull request into `next` titled `chore(release): prepare vX.Y.Z-next.N`. The checks validate the preview tag against the project version and notes. Wait for the Windows checks on the selected first-parent `next` commit.
-2. With release authorization, push an annotated `vX.Y.Z-next.N` tag pointing to that commit. Start `N` at 1 for a new base version and choose a higher revision for subsequent previews of that version. The range is 1–65534. For example, the first preview for `0.1.18` uses `v0.1.18-next.1`.
-3. Check the publication workflow. It builds the portable executable and Setup for that commit, runs the smoke tests, and publishes a GitHub prerelease with the checked-in notes for users who selected **Next preview**. Ordinary pushes to `next` run integration only. [Next preview packaging](source/build-and-tests.md#next-preview-windows-releases)
+1. Set the Desktop project version on `next` to the intended three-part base version. Include and review `RELEASE-NOTES.md` in a pull request into `next` titled `chore(release): prepare vX.Y.Z-next.N`. Wait for the pull request's Windows integration and release notes checks before merging.
+2. With release authorization, push an annotated `vX.Y.Z-next.N` tag pointing to the selected first-parent `next` commit. The tag workflow verifies that exact commit. The lint and core run on the branch push can finish in parallel. Start `N` at 1 for a new base version and choose a higher revision for subsequent previews of that version. The range is 1–65534. For example, the first preview for `0.1.18` uses `v0.1.18-next.1`.
+3. Check the publication workflow. It packages and smoke-tests the portable executable and Setup on one runner while another runs lint, core fixtures, and the preview-to-stable Setup upgrade. Both must pass for the same commit before GitHub publishes the prerelease. **Confirm the public release body matches the tagged `RELEASE-NOTES.md`** so users see the reviewed notes in About. [Next preview packaging](source/build-and-tests.md#next-preview-windows-releases)
 
 ## Publish from main
 
