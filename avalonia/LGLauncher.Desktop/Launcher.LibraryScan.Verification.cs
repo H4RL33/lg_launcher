@@ -95,8 +95,30 @@ internal sealed partial class Launcher
         UpdateOperationRow(operation);
         Require(FormatOperationEstimate(42, TimeSpan.FromSeconds(30)).Contains("42 s left", StringComparison.Ordinal),
             "The Operations ETA did not use elapsed time and progress.");
-        await WaitFor(() => _footerOperationRows[operation].Estimate.Text?.Contains(" s left", StringComparison.Ordinal) == true,
-            "The active operation did not replace its estimating state with a countdown.");
+        var rate = new CompressionRate(200);
+        rate.Record(TimeSpan.Zero, 0);
+        rate.Record(TimeSpan.FromSeconds(5), 10);
+        rate.Record(TimeSpan.FromSeconds(10), 20);
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(10)) == 90, "Compression ETA did not use bytes remaining.");
+        rate.Record(TimeSpan.FromSeconds(15), 60);
+        rate.Record(TimeSpan.FromSeconds(20), 100);
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(20)) == 12.5, "Compression ETA kept outdated throughput.");
+        rate.Restart(TimeSpan.FromSeconds(20));
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(20)) == null, "Compression ETA kept samples across a pause.");
+        rate.Record(TimeSpan.FromSeconds(24), 140);
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(24)) == 6 &&
+            rate.SecondsRemaining(TimeSpan.FromSeconds(34)) == null, "Compression ETA did not expire after progress stalled.");
+        Require(FormatCompressionEstimate(42, 3723.2) == "42% · About 1 hr 2 min 4 s left to compress",
+            "Compression ETA did not format hours, minutes, and seconds.");
+
+        operation.CompressionOnlyEstimate = true;
+        operation.Compression = new CompressionRate(5000);
+        var elapsed = operation.Elapsed.Elapsed;
+        operation.Compression.Record(elapsed - TimeSpan.FromSeconds(5), 0);
+        operation.Compression.Record(elapsed, 5);
+        UpdateOperationRow(operation);
+        Require(_footerOperationRows[operation].Estimate.Text?.EndsWith("left to compress", StringComparison.Ordinal) == true,
+            "The Operations row did not show the compression estimate.");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
         {
             var size = FitVerificationWindow(requested.Item1, requested.Item2);

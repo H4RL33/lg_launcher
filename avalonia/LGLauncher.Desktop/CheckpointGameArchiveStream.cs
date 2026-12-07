@@ -38,7 +38,8 @@ internal static class CheckpointGameArchiveStream
     }
 
     internal static Writer OpenWriter(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
-        Func<CancellationToken, Task> checkpoint, CancellationToken token, int memoryMiB, Action<int>? frameWritten, long? estimatedBytes)
+        Func<CancellationToken, Task> checkpoint, CancellationToken token, int memoryMiB, Action<int>? frameWritten,
+        long? estimatedBytes, Func<long?>? availableMemoryMiB = null)
     {
         var algorithmId = algorithm switch
         {
@@ -51,7 +52,8 @@ internal static class CheckpointGameArchiveStream
             throw new ArgumentException("A checkpointed game archive needs a seekable destination.", nameof(output));
         output.Write(Magic);
         output.WriteByte((byte)algorithmId);
-        return new Writer(output, algorithm, effort, checkpoint, token, memoryMiB, frameWritten, estimatedBytes);
+        return new Writer(output, algorithm, effort, checkpoint, token, memoryMiB, frameWritten, estimatedBytes,
+            availableMemoryMiB ?? GameArchiveCompression.AvailableMemoryMiB);
     }
 
     internal static Stream OpenReader(Stream input, out ArchiveAlgorithm algorithm,
@@ -68,7 +70,7 @@ internal static class CheckpointGameArchiveStream
 
     internal sealed class Writer(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
         Func<CancellationToken, Task> checkpoint, CancellationToken operationToken, int memoryMiB,
-        Action<int>? frameWritten, long? estimatedBytes) : Stream
+        Action<int>? frameWritten, long? estimatedBytes, Func<long?> availableMemoryMiB) : Stream
     {
         private readonly ChecksumOutput _packed = new(output);
         private readonly Queue<(ArchiveCompressionWorker Worker, int RawLength)> _pending = new();
@@ -77,6 +79,7 @@ internal static class CheckpointGameArchiveStream
         private readonly byte[] _copyBuffer = new byte[ChecksumBufferSize];
         private readonly int _workerMiB = GameArchiveCompression.WorkerMemoryMiB(algorithm, effort);
         private int _maxWorkers;
+        private long _nextGrowthCheck;
         private byte[]? _raw;
         private int _rawLength;
         private long _sentBytes;
@@ -106,7 +109,10 @@ internal static class CheckpointGameArchiveStream
                 _rawLength += count;
                 buffer = buffer[count..];
                 if (_rawLength == frameLimit)
+                {
+                    TryGrowWorkerPool();
                     await QueueCurrentAsync(token);
+                }
             }
         }
 
@@ -129,6 +135,7 @@ internal static class CheckpointGameArchiveStream
             while (_idle.TryPop(out var worker)) worker.Dispose();
             _raw = null;
             _maxWorkers = 0;
+            _nextGrowthCheck = 0;
             await output.FlushAsync(token);
             if (output is FileStream file) file.Flush(flushToDisk: true);
             await ready;
@@ -158,7 +165,8 @@ internal static class CheckpointGameArchiveStream
         private void PrimeWorkers(CancellationToken token)
         {
             if (_maxWorkers != 0) return;
-            _maxWorkers = GameArchiveCompression.WorkerCount(algorithm, effort, memoryMiB);
+            var available = memoryMiB == GameArchiveCompression.SystemMemoryBudget ? availableMemoryMiB() : null;
+            _maxWorkers = GameArchiveCompression.WorkerCount(_workerMiB, memoryMiB, available, Environment.ProcessorCount);
             if (estimatedBytes is not { } total) return;
             var frames = Math.Ceiling(Math.Max(0, total - _sentBytes) / (double)FrameSize(algorithm));
             var workers = (int)Math.Min(_maxWorkers, frames);
@@ -167,6 +175,22 @@ internal static class CheckpointGameArchiveStream
                 token.ThrowIfCancellationRequested();
                 _idle.Push(StartWorker());
             }
+        }
+
+        private void TryGrowWorkerPool()
+        {
+            if (memoryMiB != GameArchiveCompression.SystemMemoryBudget || _pending.Count < _maxWorkers ||
+                _maxWorkers >= Environment.ProcessorCount - 1)
+                return;
+
+            var now = Environment.TickCount64;
+            if (_nextGrowthCheck > now) return;
+            _nextGrowthCheck = now + 1000;
+
+            // All worker slots are busy. Keep room for the rest of each worker's allowance as well as the new one.
+            var outstandingMiB = _pending.Sum(frame => frame.Worker.UnusedAllowanceMiB(_workerMiB));
+            if (availableMemoryMiB() >= GameArchiveCompression.SystemReserveMiB + outstandingMiB + _workerMiB)
+                _maxWorkers++;
         }
 
         private async Task WriteNextFrameAsync(CancellationToken token)

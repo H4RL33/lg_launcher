@@ -580,12 +580,17 @@ internal sealed partial class Launcher
             restoring ? "Verifying and restoring files…" : "Preparing and verifying the archive…", cancellation.Cancel,
             pausedForGameplay: ShouldPauseArchivesForGameplay);
         if (queuedOperation != null) BeginQueuedArchiveOperation(operation, cancellation.Cancel);
+        operation.CompressionOnlyEstimate = !restoring;
         var pause = _archiveGameplayPause = new(paused =>
         {
             if (operation.Finished || !operation.CanCancel || operation.PausedForGameplay == paused) return;
             operation.PausedForGameplay = paused;
             if (paused) operation.Elapsed.Stop();
-            else operation.Elapsed.Start();
+            else
+            {
+                operation.Compression?.Restart(operation.Elapsed.Elapsed);
+                operation.Elapsed.Start();
+            }
             UpdateOperationRow(operation);
         });
         ApplyGameplayArchivePreference();
@@ -595,6 +600,7 @@ internal sealed partial class Launcher
             operation.Progress = value;
             if (!restoring)
             {
+                if (value >= 74) operation.Compression = null;
                 operation.Stage = value switch
                 {
                     < 29 => "Reading and checking game files…",
@@ -607,9 +613,12 @@ internal sealed partial class Launcher
         var frames = new Progress<(long Written, long EstimatedTotal)>(frame =>
         {
             if (operation.Finished || !operation.CanCancel || operation.Progress >= 74) return;
+            operation.Compression ??= new CompressionRate(frame.EstimatedTotal);
+            operation.Compression.Record(operation.Elapsed.Elapsed, frame.Written);
             var fraction = Math.Min(1, frame.Written / (double)frame.EstimatedTotal);
             operation.Progress = Math.Max(operation.Progress ?? 0, 29 + 44 * fraction);
-            operation.Stage = $"Compressing game files · {frame.Written / (1024 * 1024d):N1} MiB processed";
+            operation.Stage = frame.Written > 0 ? $"Compressing game files · {frame.Written / (1024 * 1024d):N1} MiB processed"
+                : "Compressing game files…";
             UpdateOperationRow(operation);
         });
         var token = cancellation.Token;

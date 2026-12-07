@@ -79,6 +79,7 @@ internal static class GameArchive
                     // Account for a PAX header, its metadata block and the entry header for each item.
                     static long TarBytes(long bytes) => 1536 + ((bytes + 511) / 512) * 512;
                     var compressionBytes = TarBytes(metadata.Length) + entries.Sum(entry => TarBytes(entry.Length)) + 1024;
+                    frames?.Report((0, compressionBytes));
                     long compressed = 0;
                     var compressionPercent = 29;
                     await GameArchiveCompression.WriteAsync(output, algorithm, effort, async (stream, writeToken) =>
