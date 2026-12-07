@@ -280,6 +280,16 @@ internal sealed partial class Launcher
         Require(fallbackResult.Installer?.Url.Segments[^1] == "LG-Launcher.exe" &&
             fallbackResult.SetupInstaller?.Url.Segments[^1] == "LG-Launcher-Setup-99.2.0.10.exe",
             "The updater did not fall back to valid legacy assets when the branded URLs were invalid.");
+        const string setupOnlyPreview = """
+            [{"tag_name":"v99.2.0-next.10","prerelease":true,"assets":[{
+                "name":"Loosey-Launcher-Setup-99.2.0.10.exe","state":"uploaded","size":456,
+                "digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "browser_download_url":"https://github.com/H4RL33/lg_launcher/releases/download/v99.2.0-next.10/Loosey-Launcher-Setup-99.2.0.10.exe"
+            }]}]
+            """;
+        var setupOnlyResult = UpdateFeed.Read(setupOnlyPreview, new Version(99, 2, 0, 9), includePreviews: true);
+        Require(setupOnlyResult.UpdateAvailable && setupOnlyResult.SetupInstaller?.Length == 456 &&
+            setupOnlyResult.Installer == null, "The installer-only preview was not offered to installed launchers.");
         using (var client = new HttpClient(new ReleaseFixture()))
         {
             var check = await UpdateFeed.Check(CancellationToken.None, client);
