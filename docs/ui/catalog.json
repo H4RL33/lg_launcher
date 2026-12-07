@@ -2112,7 +2112,7 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Gives game search and rule suggestions the same frame and fixed row height, and animates the container height under lg-motion.",
+      "summary": "Gives search and rule suggestions a framed animated list. Rule suggestions use the choice picker insets and the selected interface font.",
       "selectors": [
         "Border.lg-search-frame",
         ".lg-motion Grid.lg-search-dropdown[IsVisible=True]",
@@ -2126,12 +2126,24 @@
         "lg-motion"
       ],
       "resourceKeys": [
-        "LG.SearchResultRowHeight"
+        "LG.SearchResultRowHeight",
+        "LG.ChoicePopupPadding"
       ],
       "symbols": [
         "SearchDropdown",
         "SearchResults"
       ]
+    },
+    {
+      "id": "style.rule-suggestion",
+      "kind": "style",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
+      "summary": "Uses the shared choice row padding in the editable rule suggestion list.",
+      "selectors": ["ListBox.lg-rule-suggestions ListBoxItem"],
+      "classes": ["lg-rule-suggestions"],
+      "resourceKeys": ["LG.ChoiceItemPadding"],
+      "related": ["style.desktop.search-results", "style.choice-picker"]
     },
     {
       "id": "style.heading",
@@ -2751,7 +2763,7 @@
       "kind": "token",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Publishes the selected font family for shared text, including popups that use the desktop resource.",
+      "summary": "Publishes the selected font family for launcher controls and text through the application styles, including detached popups.",
       "resourceKey": "LG.InterfaceFont",
       "symbols": [
         "ApplyFont"

@@ -56,6 +56,8 @@ The modal searches the bundled names, aliases, and keywords. Its virtualized row
 
 ## `avalonia/LGLauncher.Desktop/Launcher.CollectionRules.cs`
 
+Rule value suggestions use the selected interface font and the same insets as the animated choice menus. They keep focus in the text field while users type or move through suggestions with the keyboard. Opening and updating the suggestion panel animates when motion is enabled.
+
 Builds the create and edit dialog for manual or dynamic collections and displays readable rule descriptions. Dynamic rules select a genre, Steam tag, developer, publisher, or Modded status, a comparison operator, and a value, with match-all or match-any behaviour. Modded values are Yes and No. The editor converts legacy genre filters into rule rows and restores the original model if the save fails.
 
 - **Depends on** `GameCollection`, `CollectionRule`, the shared modal and select controls, compact row layout, the common dialog field helpers, and the main window's save and navigation methods.

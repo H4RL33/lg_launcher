@@ -526,6 +526,9 @@
         <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
         <Setter Property="Padding" Value="8,6"/>
     </Style>
+    <Style Selector="ListBox.lg-rule-suggestions ListBoxItem">
+        <Setter Property="Padding" Value="{DynamicResource LG.ChoiceItemPadding}"/>
+    </Style>
     <Style Selector="ListBox.web-file-list ListBoxItem">
         <Setter Property="Theme" Value="{StaticResource LG.WebFileRowItem}"/>
     </Style>

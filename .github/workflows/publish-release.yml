@@ -64,20 +64,22 @@ jobs:
             throw 'The tagged Desktop project version does not match the release version.'
           }
           $stage = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'release-assets')).FullName
+          if ($env:GITHUB_REF_NAME -ceq $tag) {
+            $notes = Join-Path $stage 'RELEASE-NOTES.md'
+            git cat-file blob "${sourceCommit}:RELEASE-NOTES.md" > $notes
+            & ./scripts/Test-ReleaseNotes.ps1 -Tag $tag -Path $notes
+          }
           if ($preview) {
             pwsh -NoProfile -File ./build.ps1 -PreviewRevision $revision -Smoke
             $path = Join-Path $stage 'LG-Launcher.exe'
             Copy-Item -LiteralPath 'build/Loosey Launcher.exe' -Destination $path
             $hash = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
             "$hash  LG-Launcher.exe" | Set-Content -LiteralPath (Join-Path $stage 'LG-Launcher.exe.sha256')
-            $commitUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/commit/$sourceCommit"
-            @("# Loosey Launcher $tag", '', "Next preview built from this [source commit]($commitUrl).") |
-              Set-Content -LiteralPath (Join-Path $stage 'RELEASE-NOTES.md')
           } else {
             git fetch --quiet --no-tags --depth=1 $repository $assetRef
             $assetCommit = git rev-parse --verify FETCH_HEAD
             $archive = Join-Path $env:RUNNER_TEMP 'release-assets.tar'
-            git archive "--output=$archive" $assetCommit -- LG-Launcher.exe LG-Launcher.exe.sha256 RELEASE-NOTES.md
+            git archive "--output=$archive" $assetCommit -- LG-Launcher.exe LG-Launcher.exe.sha256
             tar.exe -xf $archive -C $stage
             "asset-commit=$assetCommit" >> $env:GITHUB_OUTPUT
           }
@@ -192,6 +194,10 @@ jobs:
           git fetch --quiet --no-tags --depth=1 $repository "refs/tags/$env:RELEASE_TAG"
           $tagCommit = git rev-parse 'FETCH_HEAD^{commit}'
           if ($tagCommit -cne $env:RELEASE_SOURCE_COMMIT) { throw 'The release tag changed during verification.' }
+          $taggedNotes = git rev-parse --verify "${tagCommit}:RELEASE-NOTES.md"
+          if ((git hash-object --no-filters $notes) -cne $taggedNotes) {
+            throw 'The artifact release notes do not match RELEASE-NOTES.md in the tagged commit.'
+          }
           $alreadyPublished = $found -and $draft -cne 'true'
           if (!$alreadyPublished) {
             if (!$found) {

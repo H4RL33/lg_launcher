@@ -56,6 +56,8 @@ The renderer restart launches a replacement process that waits for the single-in
 
 ## `avalonia/LGLauncher.Desktop/App.axaml`
 
+Application-level font styles read the selected interface font resource for controls and text, including controls hosted in a separate popup. Explicit local fonts continue to take precedence.
+
 Assembles the application's dark Fluent theme and shared Loosey Launcher styles. It also makes the window decoration template available to the compositor-frame bridge.
 
 - **Depends on** the Avalonia Fluent theme, the `WindowDrawnDecorations` template contract, and the shared component stylesheet.

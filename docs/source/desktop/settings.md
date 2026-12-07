@@ -99,6 +99,8 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs`
 
+The launcher publishes its selected font through the application styles so native popups, dialog fields, editable suggestions, menus and footer fly-outs use the same family. A local font choice still takes precedence for content such as RSS code. Choice menus and collection rule suggestions use the same panel and row padding tokens.
+
 The shared game menu offers Archive for eligible installed titles and Unarchive for archived titles. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
 
 Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
