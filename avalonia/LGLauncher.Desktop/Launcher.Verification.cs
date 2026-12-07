@@ -1550,8 +1550,9 @@ internal sealed partial class Launcher
                 AutomationProperties.GetName(button) == "Sort library");
             await ChoosePreference(librarySort, "Title Z–A");
             await WaitFor(() => _shownEntries[0].Game == played && PageBody.Children.OfType<ItemsControl>()
-                .Single(control => control.Name == "HomeLibraryGrid").Items.Cast<Game[]>().FirstOrDefault()?.FirstOrDefault() == played,
-                "The Library sort did not reorder Home and the sidebar together.");
+                .Single(control => control.Name == "HomeLibraryGrid").Items.Cast<Game[]>().SelectMany(row => row)
+                .SequenceEqual(SortedGames(_library.Games, 3)),
+                "The Library sort did not reorder both lists while keeping archived games on Home.");
             await ChoosePreference(PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
                 AutomationProperties.GetName(button) == "Sort library"), "Title A–Z");
             var archivedSort = ((Grid)ArchivedSectionHeader.Content!).Children.OfType<Button>().Last();
