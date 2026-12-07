@@ -1299,7 +1299,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation. Shows the destination path in the same chooser for in-place and custom archives. Storage sets defaults and gameplay pausing and lists archived games with sizes and Restore.",
+      "summary": "Opens archive options for the recorded installation. Shows the destination path in the same chooser for in-place and custom archives. Storage sets defaults, including the Windows restore ownership choice, and gameplay pausing. It lists archived games with sizes and Restore.",
       "symbols": ["BuildArchiveSettings", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "RunGameArchive", "ApplyGameplayArchivePreference"],
       "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive"]
     },
