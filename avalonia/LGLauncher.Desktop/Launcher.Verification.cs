@@ -1604,7 +1604,8 @@ internal sealed partial class Launcher
                 await VerifySidebarReveal(CollectionsSectionHeader, CollectionsSectionClip, CollectionsSection, "collections");
                 ArchivedSectionHeader.BringIntoView();
                 await VerifySidebarReveal(ArchivedSectionHeader, ArchivedSectionClip, ArchivedSection, "archived");
-                ArchivedGames.ScrollIntoView(ArchivedGames.ItemCount - 1);
+                UpdateLayout();
+                SidebarScroll.Offset = new Vector(0, Math.Max(0, SidebarScroll.Extent.Height - SidebarScroll.Viewport.Height));
                 var standardRowHeight = (double)this.FindResource("LG.SidebarRowHeight")!;
                 var selectedRows = 0;
                 Require(LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
@@ -1613,9 +1614,14 @@ internal sealed partial class Launcher
                 Require(CollectionsSection.TranslatePoint(new Point(0, CollectionsSection.Bounds.Height), SidebarLists)!.Value.Y <
                     ArchivedGames.TranslatePoint(default, SidebarLists)!.Value.Y,
                     "Archived did not follow Collections in the shared sidebar.");
-                await WaitFor(() => ArchivedGames.GetRealizedContainers().OfType<ListBoxItem>()
-                    .Any(row => row.Content is LibraryEntry entry && entry.Game == firstArchive &&
-                        Math.Abs(row.Bounds.Height - standardRowHeight) < 1), "Archived did not use the shared game row height.");
+                for (var index = 0; index < ArchivedGames.ItemCount; index++)
+                {
+                    await WaitFor(() => ArchivedGames.ContainerFromIndex(index) is ListBoxItem { Bounds.Height: > 0 },
+                        $"The Archived list did not realize row {index} at width {size.Width}.");
+                    var row = (ListBoxItem)ArchivedGames.ContainerFromIndex(index)!;
+                    Require(Math.Abs(row.Bounds.Height - standardRowHeight) < 1,
+                        $"The Archived row {index} measured {row.Bounds.Height} DIPs. Expected {standardRowHeight}.");
+                }
                 Capture(Path.Combine(previews, $"sidebar-archived-{size.Width}.png"));
                 for (var index = 0; index < LibraryCollections.ItemCount; index++)
                 {
