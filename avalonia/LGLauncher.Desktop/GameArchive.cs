@@ -106,7 +106,7 @@ internal static class GameArchive
                         if (percent == compressionPercent) return;
                         compressionPercent = percent;
                         progress?.Report(percent);
-                    });
+                    }, estimatedBytes: compressionBytes);
                     await output.FlushAsync(token);
                     output.Flush(flushToDisk: true);
                 }

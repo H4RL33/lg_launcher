@@ -1043,9 +1043,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
-      "summary": "Shows library scans and archive jobs with progress, cancellation, and ETA where available. Successful, failed, and canceled rows expire after a short interval.",
+      "summary": "Shows library scans and archive jobs with progress, cancellation, and ETA where available. Queued archive rows support drag and keyboard reordering. Successful, failed, and canceled rows expire after a short interval.",
       "symbols": ["BeginFooterOperation", "BuildOperations", "TrackLibraryScan", "FinishFooterOperation", "PruneExpiredFooterOperations"],
-      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "style.progress-bar", "icon.operations"]
+      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "helper.lucide-icon-catalog", "style.button.quiet", "style.progress-bar", "icon.operations"]
     },
     {
       "id": "pattern.desktop.game-card",
@@ -1301,7 +1301,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. Storage sets defaults and gameplay pausing. A separate Archived games section lists sizes and offers Move and Restore.",
+      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. Storage sets defaults and gameplay pausing. A separate Archived games section lists sizes and offers Move and Restore.",
       "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
       "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive", "icon.move"]
     },

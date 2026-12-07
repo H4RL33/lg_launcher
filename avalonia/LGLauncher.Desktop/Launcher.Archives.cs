@@ -31,10 +31,59 @@ internal sealed partial class Launcher
     private static string ArchiveAlgorithmLabel(ArchiveAlgorithm algorithm) =>
         algorithm == ArchiveAlgorithm.Lzma2 ? "LZMA2" : "Zstandard";
 
-    private int DefaultArchiveMemoryMiB => GameArchiveCompression.MemoryBudgetsMiB.Contains(_library.Preferences.ArchiveMemoryMiB)
-        ? _library.Preferences.ArchiveMemoryMiB : GameArchiveCompression.DefaultMemoryMiB;
+    private int DefaultArchiveMemoryMiB => GameArchiveCompression.NormalizeBudget(_library.Preferences.ArchiveMemoryMiB);
 
-    private static string ArchiveMemoryLabel(int memoryMiB) => $"{memoryMiB / 1024} GiB";
+    private static string ArchiveMemoryLabel(int memoryMiB) => memoryMiB switch
+    {
+        GameArchiveCompression.SystemMemoryBudget => "Use system memory",
+        _ when GameArchiveCompression.MemoryBudgetsMiB.Contains(memoryMiB) => $"{memoryMiB / 1024} GiB",
+        _ => $"{memoryMiB} MiB"
+    };
+
+    private Button BuildArchiveMemoryPicker(string title, int current, Func<int, bool> select) =>
+        BuildChoicePicker(title, GameArchiveCompression.MemoryBudgetsMiB.Append(GameArchiveCompression.SystemMemoryBudget),
+            current, ArchiveMemoryLabel, select, editCustom: EditArchiveMemoryBudget);
+
+    private void EditArchiveMemoryBudget(int current, Action<int> apply)
+    {
+        var dialog = new ModalDialog("Custom compression memory budget", 390);
+        var field = ModalTextField((current > 0 ? current : GameArchiveCompression.DefaultMemoryMiB).ToString(),
+            "Compression memory in MiB");
+        var error = Label($"Enter a whole number of at least {GameArchiveCompression.MinimumCustomMiB} MiB.", muted: true);
+        error.IsVisible = false;
+        var warning = Label("This limit would leave less than 4 GiB available for Windows and other apps.");
+        warning.Name = "ArchiveMemoryWarning";
+        warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Warning"));
+        Field(dialog.Body, "Memory budget (MiB)", field);
+        dialog.Body.Children.Add(error);
+        dialog.Body.Children.Add(warning);
+        field.TextChanged += (_, _) =>
+        {
+            error.IsVisible = false;
+            UpdateWarning();
+        };
+        DialogActions(dialog, "Apply", () =>
+        {
+            if (!TryRead(out var memoryMiB))
+            {
+                error.IsVisible = true;
+                field.Focus();
+                return;
+            }
+            dialog.Close(true);
+            apply(memoryMiB);
+        });
+        UpdateWarning();
+        dialog.InitialFocus = field;
+        field.SelectAll();
+        _ = ShowModal(dialog);
+
+        bool TryRead(out int memoryMiB) =>
+            Int32.TryParse(field.Text, out memoryMiB) && memoryMiB >= GameArchiveCompression.MinimumCustomMiB;
+
+        void UpdateWarning() => warning.IsVisible = TryRead(out var memoryMiB) &&
+            GameArchiveCompression.LeavesLessThanReserve(memoryMiB, GameArchiveCompression.AvailableMemoryMiB());
+    }
 
     private Control BuildArchiveSettings()
     {
@@ -46,8 +95,7 @@ internal sealed partial class Launcher
             ArchiveAlgorithmLabel, selected => SavePreference(prefs.ArchiveAlgorithm, selected, value => prefs.ArchiveAlgorithm = value, null));
         var effort = BuildChoicePicker("Default effort", Enum.GetValues<ArchiveEffort>(), DefaultArchiveEffort,
             value => value.ToString(), selected => SavePreference(prefs.ArchiveEffort, selected, value => prefs.ArchiveEffort = value, null));
-        var memory = BuildChoicePicker("Default compression memory budget", GameArchiveCompression.MemoryBudgetsMiB,
-            DefaultArchiveMemoryMiB, ArchiveMemoryLabel,
+        var memory = BuildArchiveMemoryPicker("Default compression memory budget", DefaultArchiveMemoryMiB,
             selected => SavePreference(prefs.ArchiveMemoryMiB, selected, value => prefs.ArchiveMemoryMiB = value, null));
         var owner = PreferenceToggle(ArchiveOwnerLabel,
             "Set the default for new archives. You can change it for each game.",
@@ -63,7 +111,7 @@ internal sealed partial class Launcher
                 PreferenceRow("Default archive folder", directory, "Used when archiving in place is off."),
                 PreferenceRow("Default algorithm", algorithm, "LZMA2 prioritizes smaller archives. Zstandard restores faster."),
                 PreferenceRow("Default effort", effort, "Higher effort uses more processing time and memory."),
-                PreferenceRow("Compression memory budget", memory, "Limits parallel compression workers. You can override it for each game."),
+                PreferenceRow("Compression memory budget", memory, "System memory mode leaves 4 GiB available. You can override the default for each game."),
                 owner,
                 PreferenceToggle("Pause archives during gameplay", "Resume archiving and restoring after the last game closes.",
                     prefs.PauseArchivesDuringGameplay, value => prefs.PauseArchivesDuringGameplay = value, ApplyGameplayArchivePreference)
@@ -293,13 +341,14 @@ internal sealed partial class Launcher
                 _activeArchivePaths = null;
                 _activeArchiveMoveSource = null;
                 ArchiveActivityChanged?.Invoke();
+                PumpArchiveQueue();
             }
         }
     }
 
     private async Task ManageGameArchive(Game game)
     {
-        if (!ArchiveAvailable(game))
+        if (!CanRequestGameArchive(game))
         {
             Status("Wait for the game or file operation to finish.");
             return;
@@ -334,7 +383,7 @@ internal sealed partial class Launcher
                 Algorithm = options.Algorithm,
                 UseCurrentOwner = options.UseCurrentOwner
             };
-            await StartGameArchive(game, record, restoring: false, options.RemoveMods, installation, options.Effort, options.MemoryMiB);
+            await EnqueueGameArchive(game, record, options.RemoveMods, installation, options.Effort, options.MemoryMiB);
         }
         catch (Exception error) when (IsArchiveError(error))
         {
@@ -378,8 +427,8 @@ internal sealed partial class Launcher
             BuildChoicePicker("Archive effort", Enum.GetValues<ArchiveEffort>(), effort,
                 value => value.ToString(), selected => { effort = selected; return true; })));
         dialog.Body.Children.Add(PreferenceRow("Compression memory budget",
-            BuildChoicePicker("Archive memory budget", GameArchiveCompression.MemoryBudgetsMiB, memoryMiB,
-                ArchiveMemoryLabel, selected => { memoryMiB = selected; return true; })));
+            BuildArchiveMemoryPicker("Archive memory budget", memoryMiB,
+                selected => { memoryMiB = selected; return true; })));
         dialog.Body.Children.Add(PreferenceRow("Archive in place", inPlace, "Store the archive beside the game folder."));
         dialog.Body.Children.Add(PreferenceRow("Archive folder", chooseFolder));
         if (OperatingSystem.IsWindows())
@@ -421,6 +470,7 @@ internal sealed partial class Launcher
             try
             {
                 ValidateArchiveDestination(root, destination);
+                _ = GameArchiveCompression.WorkerCount(algorithm, effort, memoryMiB);
                 options = new(destination, algorithm, effort, removeMods.IsChecked == true, retainRulesWithNewOwner.IsChecked == true, memoryMiB);
                 dialog.Close(true);
             }
@@ -514,7 +564,7 @@ internal sealed partial class Launcher
 
     private async Task RunGameArchive(Game game, GameArchiveRecord archive, bool restoring, bool removeMods,
         ModArchiveInstallation? installation, ArchiveEffort effort = ArchiveEffort.Balanced,
-        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB)
+        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB, FooterOperation? queuedOperation = null)
     {
         if (!ArchiveAvailable(game)) return;
         _archiveOperation = true;
@@ -527,9 +577,10 @@ internal sealed partial class Launcher
             UpdateGamePlayAction(game, _playing.Contains(game.Id));
         }
         using var cancellation = new CancellationTokenSource();
-        var operation = BeginFooterOperation(restoring ? "Restoring game" : "Archiving game", game.Title,
+        var operation = queuedOperation ?? BeginFooterOperation(restoring ? "Restoring game" : "Archiving game", game.Title,
             restoring ? "Verifying and restoring files…" : "Preparing and verifying the archive…", cancellation.Cancel,
             pausedForGameplay: ShouldPauseArchivesForGameplay);
+        if (queuedOperation != null) BeginQueuedArchiveOperation(operation, cancellation.Cancel);
         var pause = _archiveGameplayPause = new(paused =>
         {
             if (operation.Finished || !operation.CanCancel || operation.PausedForGameplay == paused) return;
@@ -610,6 +661,7 @@ internal sealed partial class Launcher
                 ContentScroll.Offset = position;
             }
             TryReviewMissingExecutables();
+            PumpArchiveQueue();
         }
     }
 

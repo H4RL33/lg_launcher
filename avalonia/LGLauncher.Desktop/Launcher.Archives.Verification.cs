@@ -18,6 +18,7 @@ internal sealed partial class Launcher
         var root = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(preview)!, "archive-fixture")).FullName;
         await VerifyOperationsFlyout(root);
         await VerifyArchiveGameplayPause(root);
+        await VerifyArchiveQueue(root);
         var games = Directory.CreateDirectory(Path.Combine(root, "games")).FullName;
         var install = Directory.CreateDirectory(Path.Combine(games, "Fixture")).FullName;
         var archives = Directory.CreateDirectory(Path.Combine(root, "archives")).FullName;
@@ -74,6 +75,29 @@ internal sealed partial class Launcher
         Require(_store.Load().Preferences.ArchiveUseCurrentOwner, "Storage did not save the owner default.");
         var memoryDefault = ArchiveButton(PageBody, "Default compression memory budget");
         Require(AutomationProperties.GetHelpText(memoryDefault) == "Current value 2 GiB", "The compression budget did not default to 2 GiB.");
+        await ChoosePreference(memoryDefault, "Use system memory");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == GameArchiveCompression.SystemMemoryBudget,
+            "Storage did not save the system memory option.");
+        await SelectPreferenceOption(memoryDefault, "Custom…");
+        await WaitFor(() => ActiveModDialog is { } editor &&
+            AutomationProperties.GetName(editor) == "Custom compression memory budget", "Custom did not open the archive budget editor.");
+        var budgetDialog = ActiveModDialog!;
+        var budgetField = budgetDialog.Body.GetVisualDescendants().OfType<TextBox>().Single(field =>
+            AutomationProperties.GetName(field) == "Compression memory in MiB");
+        budgetField.Text = Int32.MaxValue.ToString();
+        await WaitFor(() => budgetDialog.Body.Children.OfType<TextBlock>().Any(
+            label => label.Name == "ArchiveMemoryWarning" && label.IsVisible), "The custom budget did not warn below the memory reserve.");
+        foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
+        {
+            var size = FitVerificationWindow(requested.Item1, requested.Item2);
+            (Width, Height) = size;
+            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3, "The custom budget dialog did not resize.");
+            Capture(Path.Combine(root, $"archive-memory-warning-{size.Width}.png"));
+        }
+        budgetField.Text = "3072";
+        ArchiveSubmit(budgetDialog, "Apply");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == 3072 &&
+            AutomationProperties.GetHelpText(memoryDefault) == "Current value 3072 MiB", "Storage did not save the custom MiB budget.");
         await ChoosePreference(memoryDefault, "4 GiB");
         Require(_store.Load().Preferences.ArchiveMemoryMiB == 4096, "Storage did not save the compression budget.");
         var overrideWork = ShowArchiveOptions(game, install, hasManagedMods: false);
