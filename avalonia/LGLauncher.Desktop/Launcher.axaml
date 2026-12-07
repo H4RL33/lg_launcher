@@ -280,33 +280,37 @@
             </Grid>
         </Grid>
         <Border Grid.Row="2" x:Name="StatusSurface" Classes="artwork-chrome" BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="10,0,10,0">
-                <Button x:Name="OpenReviews" Classes="lg quiet" MinHeight="24" Padding="7,2" AutomationProperties.Name="Items for review" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="10,0,10,0">
+                <Button x:Name="ManageLibraryWatch" Classes="lg quiet" MinHeight="24" Padding="7,2"
+                        AutomationProperties.Name="Manage library folder" VerticalAlignment="Center">
+                    <lg:StatusIndicator x:Name="FolderWatchStatus" Label="No folder watched"/>
+                </Button>
+                <Button Grid.Column="1" x:Name="OpenReviews" Classes="lg quiet" MinHeight="24" Padding="7,2"
+                        AutomationProperties.Name="Items for review" VerticalAlignment="Center">
                     <TextBlock x:Name="ReviewCount" Classes="lg-muted"/>
                 </Button>
-                <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                    <TextBlock x:Name="StatusText" Classes="lg-muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                     <ProgressBar x:Name="UpdateDownloadProgress" Grid.Column="1" Width="65" Height="5" IsVisible="False"
                                  AutomationProperties.Name="Update download progress" VerticalAlignment="Center"/>
                     <Button x:Name="UpdateAction" Grid.Column="2" Classes="lg" MinHeight="24" Padding="7,2" IsVisible="False"
                             VerticalAlignment="Center"/>
                 </Grid>
-                <TextBlock Grid.Column="2" x:Name="GameCount" Classes="lg-muted" VerticalAlignment="Center"/>
-                <Button Grid.Column="3" x:Name="OpenNotifications" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
+                <TextBlock Grid.Column="3" x:Name="GameCount" Classes="lg-muted" VerticalAlignment="Center"/>
+                <Button Grid.Column="4" x:Name="OpenNotifications" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
                         VerticalAlignment="Center" AutomationProperties.Name="Notifications">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <ContentControl x:Name="NotificationIcon" VerticalAlignment="Center"/>
                         <TextBlock x:Name="NotificationCount" Classes="lg-muted" VerticalAlignment="Center" IsVisible="False"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="4" x:Name="OpenOperations" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
+                <Button Grid.Column="5" x:Name="OpenOperations" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
                         VerticalAlignment="Center" AutomationProperties.Name="Operations" ToolTip.Tip="Operations">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <lg:SymbolIcon Data="{DynamicResource LG.Icon.Operations}" Width="17" Height="17"/>
                         <TextBlock x:Name="ActiveOperationCount" Classes="lg-muted" VerticalAlignment="Center" IsVisible="False"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="5" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
+                <Button Grid.Column="6" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
                         VerticalAlignment="Center" AutomationProperties.Name="Support Loosey Launcher on Ko-fi" ToolTip.Tip="Support Loosey Launcher on Ko-fi">
                     <lg:SymbolIcon Data="{DynamicResource LG.Icon.KoFi}" Width="17" Height="17"/>
                 </Button>

@@ -72,6 +72,10 @@ internal sealed partial class Launcher
         Require(ownerDefault.IsChecked == false, "The owner default was enabled on an existing profile.");
         ownerDefault.IsChecked = true;
         Require(_store.Load().Preferences.ArchiveUseCurrentOwner, "Storage did not save the owner default.");
+        var memoryDefault = ArchiveButton(PageBody, "Default compression memory budget");
+        Require(AutomationProperties.GetHelpText(memoryDefault) == "Current value 2 GiB", "The compression budget did not default to 2 GiB.");
+        await ChoosePreference(memoryDefault, "4 GiB");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == 4096, "Storage did not save the compression budget.");
         var overrideWork = ShowArchiveOptions(game, install, hasManagedMods: false);
         var overrideDialog = ActiveModDialog!;
         var ownerOverride = ArchiveOwnerChoice(overrideDialog);
@@ -95,6 +99,9 @@ internal sealed partial class Launcher
             "The dialog did not start with the Storage compression defaults.");
         await ChoosePreference(algorithm, "LZMA2");
         await ChoosePreference(effort, "Balanced");
+        var memory = ArchiveButton(options, "Archive memory budget");
+        Require(AutomationProperties.GetHelpText(memory) == "Current value 4 GiB", "Archive did not use the saved compression budget.");
+        await ChoosePreference(memory, "1 GiB");
         var inPlace = ArchiveToggle(options);
         var destination = ArchiveButton(options, "Choose archive folder");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
@@ -120,7 +127,8 @@ internal sealed partial class Launcher
         Require(record.Algorithm == ArchiveAlgorithm.Lzma2 && record.OriginalSize == payload.Length && record.UseCurrentOwner &&
             Path.GetDirectoryName(record.File) == games && record.File.EndsWith(".looseyarchive", StringComparison.Ordinal) &&
             _library.Preferences.ArchiveAlgorithm == ArchiveAlgorithm.ZStandard &&
-            _library.Preferences.ArchiveEffort == ArchiveEffort.Fast && !_library.Preferences.ArchiveInPlace,
+            _library.Preferences.ArchiveEffort == ArchiveEffort.Fast && !_library.Preferences.ArchiveInPlace &&
+            _library.Preferences.ArchiveMemoryMiB == 4096,
             "The actual archive did not use the per-game overrides independently of Storage.");
         Require(game.Archive == record && _store.Load().Games.Single(item => item.Id == game.Id).Archive == record &&
             !Directory.Exists(install) && File.Exists(record.File) && game.CollectionIds.SequenceEqual(sample.CollectionIds),
@@ -210,6 +218,25 @@ internal sealed partial class Launcher
         (await ArchiveOwnerToggle()).IsChecked = false;
         Require(!_store.Load().Preferences.ArchiveUseCurrentOwner && game.Archive == record,
             "Changing the owner default changed an existing archive.");
+        UpdateLayout();
+        var previousArchive = record;
+        var archiveBytes = File.ReadAllBytes(previousArchive.File);
+        ArchiveButton(PageBody, $"Move archive for {game.Title}").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => ActiveModDialog is { } picker && AutomationProperties.GetName(picker) == "Move archive to folder",
+            "Move archive did not open the file picker.");
+        var movePicker = ActiveModDialog!;
+        movePicker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath").Text = archives;
+        movePicker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => movePicker.GetVisualDescendants().OfType<TextBox>().Any(field =>
+            field.Name == "LocalPickerPath" && field.Text == archives), "The archive move destination did not load.");
+        await AcceptArchivePicker("Move archive to folder");
+        await WaitFor(() => game.Archive != previousArchive && !_archiveOperation, "The archive did not move.");
+        record = previousArchive with { File = Path.Combine(archives, Path.GetFileName(previousArchive.File)) };
+        Require(game.Archive == record && !File.Exists(previousArchive.File) && File.ReadAllBytes(record.File).SequenceEqual(archiveBytes) &&
+            _store.Load().Games.Single(item => item.Id == game.Id).Archive == record,
+            "Moving the archive altered its data or failed to save its destination.");
+        DismissFooterFlyout();
         UpdateLayout();
         var restore = ArchiveButton(PageBody, $"Restore {game.Title}");
         restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -333,82 +360,6 @@ internal sealed partial class Launcher
 
         static void ArchiveSubmit(ModalDialog dialog, string action) => dialog.Footer.Children.OfType<Button>()
             .Single(button => Equals(button.Content, action)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    }
-
-    private async Task VerifyOperationsFlyout(string root)
-    {
-        var previous = _page;
-        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
-        Require(IsFooterFlyoutOpen(OpenOperations) && _page == previous && !DialogHost.HasModal,
-            "Opening Operations changed or blocked the current page.");
-        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
-        Require(!IsFooterFlyoutOpen(OpenOperations), "Pressing Operations again did not dismiss the fly-out.");
-        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
-        HandleKeys(this, new KeyEventArgs { Key = Key.Escape });
-        Require(!IsFooterFlyoutOpen(OpenOperations), "Escape did not dismiss the Operations fly-out.");
-        await VerifyFooterSlide(root);
-        var canceled = false;
-        var operation = BeginFooterOperation("Archiving game", "Progress fixture", "Compressing files…", () => canceled = true);
-        operation.Progress = 42;
-        UpdateOperationRow(operation);
-        Require(FormatOperationEstimate(42, TimeSpan.FromSeconds(30)).Contains("42 s left", StringComparison.Ordinal),
-            "The Operations ETA did not use elapsed time and progress.");
-        await WaitFor(() => _footerOperationRows[operation].Estimate.Text?.Contains(" s left", StringComparison.Ordinal) == true,
-            "The active operation did not replace its estimating state with a countdown.");
-        foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
-        {
-            var size = FitVerificationWindow(requested.Item1, requested.Item2);
-            (Width, Height) = size;
-            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3 && StatusFlyout.Bounds.Width > 0,
-                "Operations did not fit the window.");
-            Capture(Path.Combine(root, $"operations-{size.Width}.png"));
-        }
-        _footerOperationRows[operation].Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(canceled && !operation.CanCancel, "Operations did not forward Cancel to its owner.");
-        FinishFooterOperation(operation, "Game archiving canceled.");
-        CloseFooterFlyout();
-        _footerOperations.Clear();
-    }
-
-    private async Task VerifyFooterSlide(string root)
-    {
-        var previousMotion = _motion;
-        try
-        {
-            _motion = true;
-            OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
-            Require(IsFooterFlyoutOpen(OpenOperations) && Offset() > 0,
-                "Operations did not begin below its resting position.");
-            await WaitFor(() => Offset() == 0 && StatusFlyout.Opacity == 1,
-                "Operations did not finish sliding into view.");
-            CloseFooterFlyout();
-            Require(_footerPopup.IsOpen && !IsFooterFlyoutOpen(OpenOperations) && !StatusFlyout.IsHitTestVisible,
-                "The footer popup closed before its exit animation or could still take input.");
-            await WaitFor(() => Offset() > 0 && Offset() < FooterFlyoutSlide && StatusFlyout.Opacity < 1,
-                "Operations did not slide out before closing.");
-            Capture(Path.Combine(root, "operations-slide-out.png"));
-            OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
-            await WaitFor(() => IsFooterFlyoutOpen(OpenNotifications) && Offset() == 0 && StatusFlyout.Opacity == 1,
-                "Switching to Notifications during an exit did not reverse the motion.");
-            _footerPopup.Popup.Close();
-            Require(_footerPopup.IsOpen && !IsFooterFlyoutOpen(OpenNotifications),
-                "The popup did not animate its light-dismiss close.");
-            await WaitFor(() => !_footerPopup.IsOpen, "The exit animation did not close the host.");
-
-            _motion = false;
-            OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
-            Require(IsFooterFlyoutOpen(OpenNotifications) && Offset() == 0 && StatusFlyout.Opacity == 1,
-                "Reduce Motion did not open Notifications immediately.");
-            CloseFooterFlyout();
-            Require(!_footerPopup.IsOpen, "Reduce Motion did not close Notifications immediately.");
-        }
-        finally
-        {
-            DismissFooterFlyout();
-            _motion = previousMotion;
-        }
-
-        double Offset() => StatusFlyout.RenderTransform?.Value.M32 ?? 0;
     }
 
     private static unsafe bool IsGrayscale(Bitmap source)

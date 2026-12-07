@@ -18,6 +18,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--archive-compression-worker", var archiveAlgorithm, var archiveEffort] &&
+            Enum.TryParse<ArchiveAlgorithm>(archiveAlgorithm, out var algorithm) && Enum.IsDefined(algorithm) &&
+            Enum.TryParse<ArchiveEffort>(archiveEffort, out var effort) && Enum.IsDefined(effort))
+            return ArchiveCompressionWorker.Run(algorithm, effort);
         if (args is ["--verify-torrent-pause", var torrent, var output])
             return TorrentPauseVerification.RunAsync(torrent, output).GetAwaiter().GetResult();
         if (args is ["--verify-mods", var fixtureDirectory])

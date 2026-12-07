@@ -202,11 +202,38 @@ internal sealed partial class Launcher
 
         const int pageSize = 24;
         _offset = Math.Min(_offset, (collections.Length - 1) / pageSize * pageSize);
-        var grid = new UniformGrid { ColumnSpacing = 12, RowSpacing = 14, HorizontalAlignment = HorizontalAlignment.Left };
+        var grid = new CollectionBrowseGrid();
         foreach (var collection in collections.Skip(_offset).Take(pageSize))
             grid.Children.Add(new Border { Child = CollectionBrowseCard(collection), Tag = collection });
         ShowCardGrid(grid);
         AddPagination(collections.Length, pageSize);
+    }
+
+    private sealed class CollectionBrowseGrid : UniformGrid
+    {
+        private const double MinimumCardWidth = 162;
+        private const double CardAspectRatio = 5d / 4;
+
+        public CollectionBrowseGrid()
+        {
+            ColumnSpacing = 12;
+            RowSpacing = 14;
+            UseLayoutRounding = false;
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (double.IsFinite(availableSize.Width))
+            {
+                Columns = Math.Max(1, (int)((availableSize.Width + ColumnSpacing) / (MinimumCardWidth + ColumnSpacing)));
+                var width = (availableSize.Width - (Columns - 1) * ColumnSpacing) / Columns;
+                foreach (var tile in Children)
+                {
+                    if (tile is Border { Child: CollectionCard card }) card.Height = width / CardAspectRatio;
+                }
+            }
+            return base.MeasureOverride(availableSize);
+        }
     }
 
     private CollectionCard BuildCollectionCard(GameCollection collection)

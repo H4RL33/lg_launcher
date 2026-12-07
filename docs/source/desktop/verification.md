@@ -16,6 +16,8 @@ The artwork depth check verifies bounded widescreen sizing and renders a two-dep
 
 Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
+The Collections fixture checks full-width card rows, the 5:4 card aspect ratio, and single-line, multiline, and wrapped tooltips at narrow, typical, and wide window widths.
+
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
 
 The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
@@ -47,7 +49,7 @@ The sidebar fixture checks heading and sort label sizes, weight and alignment, a
 
 ## `avalonia/LGLauncher.Desktop/Launcher.LibraryScan.Verification.cs`
 
-The migration fixture opens Operations without navigating away, checks the watched-folder controls, and verifies that a startup scan did not open the fly-out. It cancels a scan deferred during gameplay, checks that the previous discoveries remain, and rescans from Operations. **Items for review** still opens Discoveries directly. The fixture captures the paused scan and watched-folder controls at 730, 1230 and 1600 DIPs.
+The migration fixture opens Operations without navigating away, checks the watched-folder indicator in the footer, and verifies that a startup scan did not open the fly-out. It cancels a scan deferred during gameplay, checks that the previous discoveries remain, and rescans from the Library folder dialog. **Items for review** still opens Discoveries directly. The fixture captures the paused scan and watched-folder controls at 730, 1230 and 1600 DIPs. The Archives-only fixture also verifies footer slide reversal and the lifetime of terminal operations.
 
 [Library scan fixture](../../../avalonia/LGLauncher.Desktop/Launcher.LibraryScan.Verification.cs) · [Operations](operations.md)
 
@@ -114,6 +116,8 @@ The notification history fixture opens the footer bell over the current page and
 
 - **Depends on** `ShowGameEditor`, `Confirm`, the shared modal host, test event dispatch, and the fixture game and preview helpers.
 - **Used by** the main migration verifier to protect the modal and game editor flow.
+
+The executable picker checks that its address field, **New Directory** button, and confirmation fit and are available at the three supported fixture widths. It creates a directory from the path bar and then selects the executable to confirm that the picker stays open and usable.
 
 [Modal smoke source](../../../avalonia/LGLauncher.Desktop/Launcher.Verification.Modals.cs) · [Dialogs](settings.md)
 

@@ -8,10 +8,10 @@ internal static class CheckpointGameArchiveStream
     internal static ReadOnlySpan<byte> Magic => "LooseyA1"u8;
     private const int FrameHeaderSize = 12;
     private const int ChecksumBufferSize = 128 * 1024;
-    private const int MaximumFrameOverhead = 1024 * 1024;
+    internal const int MaximumFrameOverhead = 1024 * 1024;
     private static readonly uint[] ChecksumTable = CreateChecksumTable();
 
-    private static int FrameSize(ArchiveAlgorithm algorithm) => algorithm == ArchiveAlgorithm.Lzma2
+    internal static int FrameSize(ArchiveAlgorithm algorithm) => algorithm == ArchiveAlgorithm.Lzma2
         ? GameArchiveCompression.XzBlockBytes
         : 32 * 1024 * 1024;
 
@@ -38,7 +38,7 @@ internal static class CheckpointGameArchiveStream
     }
 
     internal static Writer OpenWriter(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
-        Func<CancellationToken, Task> checkpoint, CancellationToken token)
+        Func<CancellationToken, Task> checkpoint, CancellationToken token, int memoryMiB, Action<int>? frameWritten)
     {
         var algorithmId = algorithm switch
         {
@@ -51,7 +51,7 @@ internal static class CheckpointGameArchiveStream
             throw new ArgumentException("A checkpointed game archive needs a seekable destination.", nameof(output));
         output.Write(Magic);
         output.WriteByte((byte)algorithmId);
-        return new Writer(output, algorithm, effort, checkpoint, token);
+        return new Writer(output, algorithm, effort, checkpoint, token, memoryMiB, frameWritten);
     }
 
     internal static Stream OpenReader(Stream input, out ArchiveAlgorithm algorithm,
@@ -67,11 +67,17 @@ internal static class CheckpointGameArchiveStream
     }
 
     internal sealed class Writer(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
-        Func<CancellationToken, Task> checkpoint, CancellationToken operationToken) : Stream
+        Func<CancellationToken, Task> checkpoint, CancellationToken operationToken, int memoryMiB,
+        Action<int>? frameWritten) : Stream
     {
         private readonly ChecksumOutput _packed = new(output);
-        private Stream? _encoder;
-        private long _headerOffset;
+        private readonly Queue<(ArchiveCompressionWorker Worker, int RawLength)> _pending = new();
+        private readonly Stack<ArchiveCompressionWorker> _idle = new();
+        private readonly byte[] _header = new byte[FrameHeaderSize];
+        private readonly byte[] _copyBuffer = new byte[ChecksumBufferSize];
+        private readonly int _workerMiB = GameArchiveCompression.WorkerMemoryMiB(algorithm, effort);
+        private readonly int _maxWorkers = GameArchiveCompression.WorkerCount(algorithm, effort, memoryMiB);
+        private ArchiveCompressionWorker? _current;
         private int _rawLength;
 
         public override bool CanRead => false;
@@ -92,27 +98,26 @@ internal static class CheckpointGameArchiveStream
             while (!buffer.IsEmpty)
             {
                 await PauseAsync(token);
-                if (_encoder == null)
+                if (_current == null)
                 {
-                    _headerOffset = output.Position;
-                    await output.WriteAsync(new byte[FrameHeaderSize], token);
-                    _packed.Reset();
-                    _encoder = GameArchiveCompression.OpenEncoder(_packed, algorithm, effort, boundedFrame: true);
+                    if (_pending.Count == _maxWorkers)
+                        await WriteNextFrameAsync(token);
+                    _current = _idle.TryPop(out var worker) ? worker : new ArchiveCompressionWorker(algorithm, effort, _workerMiB, operationToken);
                 }
 
-                var count = Math.Min(buffer.Length, frameLimit - _rawLength);
-                await _encoder.WriteAsync(buffer[..count], token);
+                var count = Math.Min(Math.Min(buffer.Length, ArchiveCompressionWorker.ChunkSize), frameLimit - _rawLength);
+                await _current.SendAsync(buffer[..count], token);
                 _rawLength += count;
                 buffer = buffer[count..];
                 if (_rawLength == frameLimit)
-                    await SealFrameAsync();
+                    await QueueCurrentAsync(token);
             }
         }
 
         internal async Task FinishAsync(CancellationToken token)
         {
             await PauseAsync(token);
-            await SealFrameAsync();
+            await DrainAsync(token);
             await output.WriteAsync(new byte[FrameHeaderSize], token);
         }
 
@@ -123,43 +128,79 @@ internal static class CheckpointGameArchiveStream
             if (ready.IsCompletedSuccessfully)
                 return;
 
-            // Persist even a partially filled frame before waiting, so no encoder remains live.
-            await SealFrameAsync();
+            // Complete the bounded work already in flight and release all codec processes.
+            await DrainAsync(token);
+            while (_idle.TryPop(out var worker)) worker.Dispose();
             await output.FlushAsync(token);
-            if (output is FileStream file)
-                file.Flush(flushToDisk: true);
+            if (output is FileStream file) file.Flush(flushToDisk: true);
             await ready;
         }
 
-        private async Task SealFrameAsync()
+        private async Task DrainAsync(CancellationToken token)
         {
-            var encoder = _encoder;
-            if (encoder == null)
-                return;
+            await QueueCurrentAsync(token);
+            while (_pending.Count > 0)
+                await WriteNextFrameAsync(token);
+        }
 
-            _encoder = null;
-            await encoder.DisposeAsync();
-            var end = output.Position;
-            var packedLength = end - _headerOffset - FrameHeaderSize;
-            if (_rawLength <= 0 || packedLength <= 0 || packedLength > FrameSize(algorithm) + MaximumFrameOverhead)
-                throw new InvalidDataException("The game archive encoder produced an invalid checkpoint frame.");
-            output.Position = _headerOffset;
-            Span<byte> header = stackalloc byte[FrameHeaderSize];
-            BinaryPrimitives.WriteInt32LittleEndian(header, _rawLength);
-            BinaryPrimitives.WriteInt32LittleEndian(header[4..], (int)packedLength);
-            BinaryPrimitives.WriteUInt32LittleEndian(header[8..], _packed.Checksum);
-            output.Write(header);
-            output.Position = end;
+        private async Task QueueCurrentAsync(CancellationToken token)
+        {
+            if (_current is not { } worker) return;
+            await worker.SendAsync(ReadOnlyMemory<byte>.Empty, token);
+            _pending.Enqueue((worker, _rawLength));
+            _current = null;
             _rawLength = 0;
+        }
+
+        private async Task WriteNextFrameAsync(CancellationToken token)
+        {
+            var (worker, rawLength) = _pending.Peek();
+            var result = worker.Result;
+            try
+            {
+                await result.ReadExactlyAsync(_header.AsMemory(0, sizeof(int)), token);
+                var packedLength = BinaryPrimitives.ReadInt32LittleEndian(_header);
+                if (packedLength <= 0 || packedLength > FrameSize(algorithm) + MaximumFrameOverhead)
+                    throw new InvalidDataException("The game archive encoder produced an invalid checkpoint frame.");
+
+                var headerOffset = output.Position;
+                await output.WriteAsync(new byte[FrameHeaderSize], token);
+                _packed.Reset();
+                var remaining = packedLength;
+                while (remaining > 0)
+                {
+                    var slice = _copyBuffer.AsMemory(0, Math.Min(remaining, _copyBuffer.Length));
+                    await result.ReadExactlyAsync(slice, token);
+                    await _packed.WriteAsync(slice, token);
+                    remaining -= slice.Length;
+                }
+
+                var end = output.Position;
+                output.Position = headerOffset;
+                BinaryPrimitives.WriteInt32LittleEndian(_header, rawLength);
+                BinaryPrimitives.WriteInt32LittleEndian(_header.AsSpan(4), packedLength);
+                BinaryPrimitives.WriteUInt32LittleEndian(_header.AsSpan(8), _packed.Checksum);
+                await output.WriteAsync(_header, token);
+                output.Position = end;
+                _pending.Dequeue();
+                _idle.Push(worker);
+                frameWritten?.Invoke(rawLength);
+            }
+            catch (EndOfStreamException error)
+            {
+                operationToken.ThrowIfCancellationRequested();
+                throw new IOException("The compression worker stopped. Try a higher memory budget or lower effort.", error);
+            }
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                var encoder = _encoder;
-                _encoder = null;
-                encoder?.Dispose();
+                _current?.Dispose();
+                _current = null;
+                while (_pending.TryDequeue(out var pending)) pending.Worker.Dispose();
+                while (_idle.TryPop(out var worker)) worker.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -171,7 +212,6 @@ internal static class CheckpointGameArchiveStream
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
     }
-
     private sealed class Reader(Stream input, ArchiveAlgorithm algorithm, Func<CancellationToken, Task>? checkpoint,
         CancellationToken operationToken) : Stream
     {

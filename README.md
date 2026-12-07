@@ -39,15 +39,15 @@ You can also mark a transfer as a game download, in which case it'll be added to
 
 Archive games you want to keep without leaving them installed. Store the lossless archive beside the game folder or in a separate folder, such as on a bulk-storage drive. Set your defaults in **Settings → Storage**, then choose the location, algorithm and effort for each game when you select **Archive**.
 
-Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory.
+Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory. Set a compression memory budget in Storage or in the Archive dialog to limit how many compression workers run together.
 
 On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
 
-Use **Restore** from the game or the **Archived games** list in Storage to return it to its original folder. The Storage list shows the original game size and the size of the archive on disk.
+Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
 
-Open **Operations** in the footer to manage the watched library folder, rescan it, or cancel a scan. **Items for review** opens Discoveries.
+Use the folder-watch indicator in the footer to manage or rescan the watched library folder. **Operations** shows progress and lets you cancel a scan. **Items for review** opens Discoveries.
 
 ### Extensive Customisation
 
