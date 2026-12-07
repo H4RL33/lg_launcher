@@ -35,11 +35,11 @@ Renders Appearance, Library, and About. About places release notes for the insta
 
 `CompactToggle` builds caption-free switches for settings, mod dialogs, and RSS subscription rows. The switch track occupies the full width of the control so it aligns with neighbouring buttons at the end of a row.
 
-`SettingsActionRow` and `AddSettingsActionRow` align actions to the right of their labels and insert a rule between consecutive rows. Mods and Storage share these builders.
+`SettingsActionRow` and `AddSettingsActionRow` align actions to the right and insert a rule between consecutive rows. `SettingsGameDetails` gives Managed installations and Archived games the same game icon frame, fallback symbol, and title layout.
 
 Library → Game Details contains the Windows **Theme music** toggle, off by default. When enabled, game details play a local custom or matched Steam soundtrack track while the launcher is active. [Theme music](steam.md)
 
-Library → General enables playtime tracking on new and existing profiles by default. Turning it off hides duration statistics and playtime sorts while keeping launch dates. The compact trash button sits at the right edge and shares the symbolic delete styling used in Mods. It opens the shared destructive confirmation and saves the cleared durations as one profile change.
+Library → General enables playtime tracking on new and existing profiles by default. Turning it off hides duration statistics and playtime sorts while keeping launch dates. Sidebar sections using a playtime sort return to A–Z. The compact trash button sits at the right edge and shares the symbolic delete styling used in Mods. It opens the shared destructive confirmation and saves the cleared durations as one profile change.
 
 Library → Game Tiles controls the mod indicator and playtime caption independently. Both default to visible. Disabling playtime tracking hides the caption and temporarily disables its visibility switch. Columns sets a maximum of one through ten. Minimum width selects a tile-width threshold from 32 to 256 px. Fresh and existing profiles default to six columns and 120 px. The layout subtracts a column at each successive threshold and restores columns as the view widens. At extremely narrow widths one tile can use the available space.
 

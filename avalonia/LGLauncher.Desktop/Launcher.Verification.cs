@@ -30,7 +30,8 @@ internal sealed partial class Launcher
             Require(WindowsDesktop.HasNativeCaption(this) &&
                 this.GetVisualDescendants().OfType<TextBlock>().Count(text => text.Text == Title && text.IsVisible) == 1,
                 "The main window lost its native caption style or drew more than one title.");
-        Require(LibraryGames.ItemCount == _library.Games.Count, "The sidebar did not load all games.");
+        Require(LibraryGames.ItemCount == _library.Games.Count(game => game.Archive == null) &&
+            ArchivedGames.ItemCount == _library.Games.Count(game => game.Archive != null), "The sidebar did not load all games.");
         if (_library.Preferences.InterfaceFont is { } savedFont)
             Require(FontFamily.Name == savedFont, "The persisted interface font was not applied.");
         if (!legacyFixture)
@@ -191,7 +192,7 @@ internal sealed partial class Launcher
         SearchBox.Focus();
         SearchBox.Text = "racing";
         await WaitFor(() => SearchDropdown.IsVisible, "Typing did not open the search dropdown.");
-        Require(LibraryGames.ItemCount == _library.Games.Count && PageTitle.Text == "Home" &&
+        Require(LibraryGames.ItemCount + ArchivedGames.ItemCount == _library.Games.Count && PageTitle.Text == "Home" &&
             SearchResults.ItemCount == 1 && SearchResults.Items[0] is LibraryEntry result && result.Game == game,
             "Genre search did not show the matching game independently of the sidebar and page.");
         SearchBox.Text = "legacy   racing";
@@ -890,7 +891,7 @@ internal sealed partial class Launcher
             await ChoosePreference(sort, "Title Z–A");
             UpdateLayout();
             Require(library.Items.Cast<Game[]>().SelectMany(row => row).SequenceEqual(SortedGames(_library.Games, 3)) &&
-                _shownEntries.Select(entry => entry.Game).SequenceEqual(SortedGames(_library.Games, 3)) &&
+                _shownEntries.Select(entry => entry.Game).SequenceEqual(SortedGames(_library.Games.Where(game => game.Archive == null), 3)) &&
                 shelves.All(PageBody.Children.Contains), "Sorting Home did not update the library and sidebar together.");
             Require(Math.Abs(ContentScroll.Offset.Y - homeScroll) < 1,
                 $"Sorting from Home moved the page from {homeScroll} to {ContentScroll.Offset.Y}.");
@@ -1515,8 +1516,13 @@ internal sealed partial class Launcher
         var motion = Classes.Contains("lg-motion");
         var motionEnabled = _motion;
         var sortMode = _sort;
+        var archiveSort = _archivedSort;
         var played = new Game { Title = "ZZ Sidebar sample", PlaySeconds = 1000000, CollectionIds = [manual.Id], IsModded = true };
+        var firstArchive = new Game { Title = "AAA Sidebar archive", Archive = new GameArchiveRecord() };
+        var lastArchive = new Game { Title = "ZZZ Sidebar archive", Archive = new GameArchiveRecord() };
         _library.Games.Add(played);
+        _library.Games.Add(firstArchive);
+        _library.Games.Add(lastArchive);
         try
         {
             _sort = 0;
@@ -1544,10 +1550,17 @@ internal sealed partial class Launcher
                 AutomationProperties.GetName(button) == "Sort library");
             await ChoosePreference(librarySort, "Title Z–A");
             await WaitFor(() => _shownEntries[0].Game == played && PageBody.Children.OfType<ItemsControl>()
-                .Single(control => control.Name == "HomeLibraryGrid").Items.Cast<Game[]>().FirstOrDefault()?.FirstOrDefault() == played,
-                "The Library sort did not reorder Home and the sidebar together.");
+                .Single(control => control.Name == "HomeLibraryGrid").Items.Cast<Game[]>().SelectMany(row => row)
+                .SequenceEqual(SortedGames(_library.Games, 3)),
+                "The Library sort did not reorder both lists while keeping archived games on Home.");
             await ChoosePreference(PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
                 AutomationProperties.GetName(button) == "Sort library"), "Title A–Z");
+            var archivedSort = ((Grid)ArchivedSectionHeader.Content!).Children.OfType<Button>().Last();
+            archivedSort.BringIntoView();
+            await ChoosePreference(archivedSort, "Title Z–A");
+            Require(_shownArchivedEntries.First().Game == lastArchive && _librarySort == 0 &&
+                _shownEntries.All(entry => entry.Game != firstArchive && entry.Game != lastArchive),
+                "The Archived sort did not reorder only the archived games.");
             Navigate(Page.Collections, manual);
             foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
@@ -1589,11 +1602,21 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 await VerifySidebarReveal(LibrarySectionHeader, LibrarySectionClip, LibrarySection, "library");
                 await VerifySidebarReveal(CollectionsSectionHeader, CollectionsSectionClip, CollectionsSection, "collections");
+                ArchivedSectionHeader.BringIntoView();
+                await VerifySidebarReveal(ArchivedSectionHeader, ArchivedSectionClip, ArchivedSection, "archived");
+                ArchivedGames.ScrollIntoView(ArchivedGames.ItemCount - 1);
                 var standardRowHeight = (double)this.FindResource("LG.SidebarRowHeight")!;
                 var selectedRows = 0;
                 Require(LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
                     LibraryCollections.TranslatePoint(default, SidebarLists)!.Value.Y,
                     "Collections did not follow the Library in the shared sidebar.");
+                Require(CollectionsSection.TranslatePoint(new Point(0, CollectionsSection.Bounds.Height), SidebarLists)!.Value.Y <
+                    ArchivedGames.TranslatePoint(default, SidebarLists)!.Value.Y,
+                    "Archived did not follow Collections in the shared sidebar.");
+                await WaitFor(() => ArchivedGames.GetRealizedContainers().OfType<ListBoxItem>()
+                    .Any(row => row.Content is LibraryEntry entry && entry.Game == firstArchive &&
+                        Math.Abs(row.Bounds.Height - standardRowHeight) < 1), "Archived did not use the shared game row height.");
+                Capture(Path.Combine(previews, $"sidebar-archived-{size.Width}.png"));
                 for (var index = 0; index < LibraryCollections.ItemCount; index++)
                 {
                     LibraryCollections.ScrollIntoView(index);
@@ -1628,7 +1651,11 @@ internal sealed partial class Launcher
         finally
         {
             _library.Games.Remove(played);
+            _library.Games.Remove(firstArchive);
+            _library.Games.Remove(lastArchive);
             _sort = sortMode;
+            _archivedSort = archiveSort;
+            PreferencesChanged?.Invoke();
             _motion = motionEnabled;
             Classes.Set("lg-motion", motion);
             (Width, Height) = windowSize;

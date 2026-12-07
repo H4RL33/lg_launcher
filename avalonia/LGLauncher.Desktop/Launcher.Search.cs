@@ -71,7 +71,7 @@ internal sealed partial class Launcher
 
         var selection = _displayedSearchQuery == query ? SearchResults.SelectedItem : null;
         var matchesQuery = CreateLibrarySearch(query);
-        var matches = _shownEntries.Where(entry => matchesQuery(entry.Game)).ToArray();
+        var matches = SortedGames(_library.Games.Where(matchesQuery), _librarySort).Select(GetEntry).ToArray();
         var changed = SearchResults.ItemsSource is not LibraryEntry[] previous || !previous.SequenceEqual(matches);
         if (changed)
             SearchResults.ItemsSource = matches;

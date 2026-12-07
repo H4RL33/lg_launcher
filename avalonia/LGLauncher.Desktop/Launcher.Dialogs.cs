@@ -717,8 +717,8 @@ internal sealed partial class Launcher
         menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
         var archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
             () => _ = ManageGameArchive(game), "LG.Icon.Archive");
-        archive.IsEnabled = ArchiveAvailable(game);
-        menu.Opening += (_, _) => archive.IsEnabled = ArchiveAvailable(game);
+        archive.IsEnabled = CanRequestGameArchive(game);
+        menu.Opening += (_, _) => archive.IsEnabled = CanRequestGameArchive(game);
         menu.AddSeparator();
         menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
         return menu;

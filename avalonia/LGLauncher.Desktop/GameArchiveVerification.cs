@@ -15,6 +15,13 @@ internal static class GameArchiveVerification
 {
     public static async Task RunAsync(string root, CancellationToken token)
     {
+        Require(GameArchiveCompression.WorkerCount(1024, 32768, null, 32) == 31,
+            "custom budget can use processors above the old worker ceiling");
+        Require(GameArchiveCompression.WorkerCount(1024, GameArchiveCompression.SystemMemoryBudget, 12288, 32) == 8,
+            "system memory mode leaves a 4 GiB reserve");
+        Require(GameArchiveCompression.LeavesLessThanReserve(6145, 10240) &&
+            !GameArchiveCompression.LeavesLessThanReserve(6144, 10240),
+            "custom memory warning starts below the 4 GiB reserve");
         var fixture = Directory.CreateDirectory(Path.Combine(root, "archive-codec"));
         var source = Directory.CreateDirectory(Path.Combine(fixture.FullName, "game"));
         var mods = Directory.CreateDirectory(Path.Combine(fixture.FullName, "mods"));
@@ -157,7 +164,7 @@ internal static class GameArchiveVerification
         {
             await stream.WriteAsync(frame, writeToken);
             await stream.WriteAsync(frame.AsMemory(1), writeToken);
-        }, token, _ => Task.CompletedTask, 1024, reported.Add);
+        }, token, _ => Task.CompletedTask, 1024, reported.Add, estimatedBytes: 2L * frameSize - 1);
         Require(reported.SequenceEqual(new[] { frameSize, frameSize - 1 }), "only written frames advance compression progress");
         using var decoder = GameArchiveCompression.OpenReader(archive, out _, token);
         var first = new byte[frameSize];

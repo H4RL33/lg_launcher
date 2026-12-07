@@ -860,7 +860,7 @@ internal sealed partial class Launcher
     private void RefreshVisibleIcons()
     {
         if (!CanFetch) return;
-        foreach (var entry in _shownEntries)
+        foreach (var entry in _shownEntries.Concat(_shownArchivedEntries))
             if (entry.Requested && !entry.Loading && !entry.LoadedOnline && entry.Game.SteamId > 0)
                 LoadIcon(entry);
     }
