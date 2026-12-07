@@ -41,6 +41,8 @@ Virtualizes Home's portrait rows inside the shared page scroller. It calculates 
 
 Builds collection cards and artwork mosaics and implements the searchable picker for manual membership. The picker edits a working selection and changes game memberships only after confirmation. Dynamic cards derive their members from collection rules and expose the rule summary in their tooltips.
 
+The Collections overview chooses its columns from the available page width and fits each complete row across the page. Cards keep a 5:4 aspect ratio and retain their column width in the final row. Fractional cell widths keep the rightmost edge aligned while resizing.
+
 Home and the collection browser draw up to four mosaic tiles from the collection’s current games. Games with custom portraits take priority. Each tile uses the same custom portrait, Steam portrait, and Steam header fallback as its game card. Saving or clearing a portrait refreshes visible mosaics and applies to later visits.
 
 - **Depends on** `GameCollection.Includes` and `Game.CollectionIds`, the collection rule editor, shared card and context menu controls, the modal helpers, and artwork loading for the mosaics.

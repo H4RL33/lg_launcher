@@ -108,7 +108,7 @@ The status-bar fly-out is a headered content control with an optional Close comm
 
 - **Purpose** — Animates a scroll viewer toward a bounded offset and lets new input adjust a running animation. Reads Windows wheel line/character settings, handles zero and page-at-a-time settings, and respects the host’s motion policy and scroll chaining.
 - **Depends on** — Avalonia routed input, popup roots, scroll viewers, animation-frame callbacks, plus a Windows-only `SystemParametersInfoW` call.
-- **Used by** — Desktop shell wheel handling, Home overflow arrows, motion settings, and desktop scroll smoke checks.
+- **Used by** — Desktop shell and footer fly-out wheel handling, Home overflow arrows, motion settings, and desktop scroll smoke checks.
 
 ## `avalonia/LGLauncher.Components/ViewMotion.cs`
 
@@ -147,6 +147,8 @@ Shared single-line text fields center text and placeholders vertically. Shared t
 - **Used by** — Both theme hosts through `Components.axaml`. Consumer views opt in via control classes or the shared factories. When changing a Fluent template selector, verify it against the configured Avalonia version.
 
 Caption-free `ToggleSwitch.lg-compact` controls lay the track and knob across Fluent's spacer column. This removes the trailing gap and aligns the track with neighbouring buttons without changing input handling or knob motion.
+
+Tooltips fit short labels and multiline text independently. Long text wraps within the 480 DIP maximum width. The popup uses the selected interface font and scale and rounds its layout to screen pixels, including when anchored to a grid with fractional columns.
 
 ## `avalonia/LGLauncher.Components/Theme/Tokens.axaml`
 

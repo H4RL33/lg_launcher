@@ -12,6 +12,8 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private static readonly TimeSpan OperationResultLifetime = TimeSpan.FromSeconds(6);
+
     private sealed class FooterOperation(string title, string target, Action cancel)
     {
         internal Guid Id { get; } = Guid.NewGuid();
@@ -21,10 +23,11 @@ internal sealed partial class Launcher
         internal Action Cancel { get; } = cancel;
         internal Stopwatch Elapsed { get; } = Stopwatch.StartNew();
         internal string Stage { get; set; } = "";
-        internal int? Progress { get; set; }
+        internal double? Progress { get; set; }
         internal bool CanCancel { get; set; } = true;
         internal bool PausedForGameplay { get; set; }
-        internal bool Finished { get; set; }
+        internal long? CompletedAt { get; set; }
+        internal bool Finished => CompletedAt.HasValue;
         internal bool ShowEstimate { get; init; } = true;
     }
 
@@ -40,6 +43,7 @@ internal sealed partial class Launcher
         Click(OpenOperations, () => ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations));
         _operationsTimer.Tick += (_, _) =>
         {
+            PruneExpiredFooterOperations(Stopwatch.GetTimestamp());
             if (!IsFooterFlyoutOpen(OpenOperations)) return;
             foreach (var operation in _footerOperations.Where(operation => !operation.Finished))
                 UpdateOperationRow(operation);
@@ -93,7 +97,7 @@ internal sealed partial class Launcher
 
     private void FinishFooterOperation(FooterOperation operation, string status, bool succeeded = false)
     {
-        operation.Finished = true;
+        operation.CompletedAt = Stopwatch.GetTimestamp();
         operation.CanCancel = false;
         operation.Stage = status;
         operation.Progress = succeeded ? 100 : null;
@@ -110,17 +114,25 @@ internal sealed partial class Launcher
         var label = active == 0 ? "Operations" : $"Operations, {active} active";
         AutomationProperties.SetName(OpenOperations, label);
         ToolTip.SetTip(OpenOperations, label);
-        if (active == 0) _operationsTimer.Stop();
+        if (_footerOperations.Count == 0) _operationsTimer.Stop();
         else _operationsTimer.Start();
+    }
+
+    private void PruneExpiredFooterOperations(long now)
+    {
+        if (_footerOperations.RemoveAll(operation => operation.CompletedAt is { } completedAt &&
+            Stopwatch.GetElapsedTime(completedAt, now) >= OperationResultLifetime) == 0) return;
+        RefreshOperationCount();
+        RefreshFooterFlyout(OpenOperations);
     }
 
     private Control BuildOperations()
     {
         _footerOperationRows.Clear();
-        var list = new StackPanel { Spacing = 8, Children = { BuildLibraryWatchControls() } };
+        var list = new StackPanel { Spacing = 8 };
         if (_footerOperations.Count == 0)
         {
-            list.Children.Add(Label("No operations yet.", muted: true));
+            list.Children.Add(Label("No current operations.", muted: true));
             return list;
         }
         foreach (var operation in _footerOperations)
@@ -177,29 +189,9 @@ internal sealed partial class Launcher
         row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
     }
 
-    private HeaderedContentControl BuildLibraryWatchControls()
+    private static string FormatOperationEstimate(double? percent, TimeSpan elapsed)
     {
-        var folder = _library.Folder;
-        var status = new StatusIndicator
-        {
-            Tone = _watcher != null ? StatusTone.Active : folder == null ? StatusTone.Neutral : StatusTone.Warning,
-            Label = _watcher != null ? "Folder watch active" : folder == null ? "No folder watched" : "Folder unavailable"
-        };
-        var manage = ActionButton("", ManageLibraryFolder, "quiet");
-        manage.Content = status;
-        manage.IsEnabled = !_updateHandoff;
-        AutomationProperties.SetName(manage, "Manage library folder");
-        AutomationProperties.SetAutomationId(manage, "manage-library-folder");
-        ToolTip.SetTip(manage, folder ?? "Choose a library folder");
-        var rescan = ActionButton("Rescan", RescanLibraryFolder);
-        rescan.IsEnabled = folder != null && !_updateHandoff;
-        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
-        return Section("Library folder", Actions(manage, rescan));
-    }
-
-    private static string FormatOperationEstimate(int? percent, TimeSpan elapsed)
-    {
-        var prefix = percent.HasValue ? $"{percent}% · " : "";
+        var prefix = percent.HasValue ? $"{Math.Floor(percent.Value)}% · " : "";
         if (percent is not (> 0 and < 100) || elapsed.TotalSeconds < 2)
             return prefix + "Estimating time remaining…";
         var seconds = elapsed.TotalSeconds * (100 - percent.Value) / percent.Value;

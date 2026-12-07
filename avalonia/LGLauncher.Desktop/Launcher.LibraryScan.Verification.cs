@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
@@ -32,12 +34,13 @@ internal sealed partial class Launcher
                     "Folder Operations did not fit the window.");
                 await Task.Delay(100);
                 UpdateLayout();
-                var watch = StatusFlyout.GetVisualDescendants().OfType<Button>().Single(button =>
-                    AutomationProperties.GetName(button) == "Manage library folder");
                 var title = StatusFlyout.GetVisualDescendants().OfType<TextBlock>().Single(label =>
                     Equals(ToolTip.GetTip(label), operation.Target));
                 var row = _footerOperationRows[operation];
-                Require(watch.Content is StatusIndicator { Tone: StatusTone.Active } &&
+                Require(ManageLibraryWatch.IsEffectivelyVisible && FolderWatchStatus.Tone == StatusTone.Active &&
+                    ManageLibraryWatch.Bounds.X < OpenReviews.Bounds.X &&
+                    !StatusFlyout.GetVisualDescendants().OfType<Button>().Any(button =>
+                        AutomationProperties.GetName(button) == "Manage library folder") &&
                     title.Text == "Library scan · " + Path.GetFileName(operation.Target) &&
                     row.Stage.Text == "Paused during gameplay" && row.Cancel.IsEnabled && !row.Estimate.IsVisible &&
                     OpenReviews.IsEffectivelyVisible,
@@ -49,16 +52,11 @@ internal sealed partial class Launcher
             Require(operation.Finished && !_rescan && _discoveries.Count == 1,
                 "Canceling a deferred scan changed existing discoveries or left a queued scan.");
             _playing.Remove(session);
-            var manage = StatusFlyout.GetVisualDescendants().OfType<Button>().Single(button =>
-                AutomationProperties.GetName(button) == "Manage library folder");
-            manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ManageLibraryWatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => DialogHost.HasModal && !IsFooterFlyoutOpen(OpenOperations),
                 "The folder control did not open its existing management dialog.");
-            DialogHost.DismissTop();
-
-            OpenOperations.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             UpdateLayout();
-            var rescan = StatusFlyout.GetVisualDescendants().OfType<Button>().Single(button =>
+            var rescan = DialogHost.GetVisualDescendants().OfType<Button>().Single(button =>
                 AutomationProperties.GetAutomationId(button) == "rescan-library-folder");
             rescan.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => _libraryScanOperation is { Finished: true } scan && scan != operation,
@@ -78,4 +76,95 @@ internal sealed partial class Launcher
             Navigate(Page.Home);
         }
     }
+
+    private async Task VerifyOperationsFlyout(string root)
+    {
+        var previous = _page;
+        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
+        Require(IsFooterFlyoutOpen(OpenOperations) && _page == previous && !DialogHost.HasModal,
+            "Opening Operations changed or blocked the current page.");
+        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
+        Require(!IsFooterFlyoutOpen(OpenOperations), "Pressing Operations again did not dismiss the fly-out.");
+        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
+        HandleKeys(this, new KeyEventArgs { Key = Key.Escape });
+        Require(!IsFooterFlyoutOpen(OpenOperations), "Escape did not dismiss the Operations fly-out.");
+        await VerifyFooterSlide(root);
+        var canceled = false;
+        var operation = BeginFooterOperation("Archiving game", "Progress fixture", "Compressing files…", () => canceled = true);
+        operation.Progress = 42;
+        UpdateOperationRow(operation);
+        Require(FormatOperationEstimate(42, TimeSpan.FromSeconds(30)).Contains("42 s left", StringComparison.Ordinal),
+            "The Operations ETA did not use elapsed time and progress.");
+        await WaitFor(() => _footerOperationRows[operation].Estimate.Text?.Contains(" s left", StringComparison.Ordinal) == true,
+            "The active operation did not replace its estimating state with a countdown.");
+        foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
+        {
+            var size = FitVerificationWindow(requested.Item1, requested.Item2);
+            (Width, Height) = size;
+            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3 && StatusFlyout.Bounds.Width > 0,
+                "Operations did not fit the window.");
+            Capture(Path.Combine(root, $"operations-{size.Width}.png"));
+        }
+        _footerOperationRows[operation].Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(canceled && !operation.CanCancel, "Operations did not forward Cancel to its owner.");
+        FinishFooterOperation(operation, "Game archiving canceled.");
+        var succeeded = BeginFooterOperation("Successful fixture", "Test", "Working", () => { }, openFlyout: false);
+        var failed = BeginFooterOperation("Failed fixture", "Test", "Working", () => { }, openFlyout: false);
+        var active = BeginFooterOperation("Active fixture", "Test", "Working", () => { }, openFlyout: false);
+        FinishFooterOperation(succeeded, "Done", succeeded: true);
+        FinishFooterOperation(failed, "Failed");
+        var now = Stopwatch.GetTimestamp();
+        PruneExpiredFooterOperations(now);
+        Require(_footerOperations.Contains(operation) && _footerOperations.Contains(succeeded) && _footerOperations.Contains(failed),
+            "Terminal operations did not remain visible briefly.");
+        PruneExpiredFooterOperations(now + (long)(Stopwatch.Frequency * OperationResultLifetime.TotalSeconds));
+        Require(!_footerOperations.Contains(operation) && !_footerOperations.Contains(succeeded) &&
+            !_footerOperations.Contains(failed) && _footerOperations.Contains(active),
+            "Expiring finished operations removed an active operation or left a terminal row behind.");
+        CloseFooterFlyout();
+        _footerOperations.Remove(active);
+        RefreshOperationCount();
+    }
+
+    private async Task VerifyFooterSlide(string root)
+    {
+        var previousMotion = _motion;
+        try
+        {
+            _motion = true;
+            OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
+            Require(IsFooterFlyoutOpen(OpenOperations) && Offset() > 0 && StatusFlyout.Opacity > 0,
+                "Operations did not begin visibly below its resting position.");
+            await WaitFor(() => Offset() == 0 && StatusFlyout.Opacity == 1,
+                "Operations did not finish sliding into view.");
+            CloseFooterFlyout();
+            Require(_footerPopup.IsOpen && !IsFooterFlyoutOpen(OpenOperations) && !StatusFlyout.IsHitTestVisible,
+                "The footer popup closed before its exit animation or could still take input.");
+            await WaitFor(() => Offset() > 0 && Offset() < FooterFlyoutSlide && StatusFlyout.Opacity < 1,
+                "Operations did not slide out before closing.");
+            Capture(Path.Combine(root, "operations-slide-out.png"));
+            OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+            await WaitFor(() => IsFooterFlyoutOpen(OpenNotifications) && Offset() == 0 && StatusFlyout.Opacity == 1,
+                "Switching to Notifications during an exit did not reverse the motion.");
+            _footerPopup.Popup.Close();
+            Require(_footerPopup.IsOpen && !IsFooterFlyoutOpen(OpenNotifications),
+                "The popup did not animate its light-dismiss close.");
+            await WaitFor(() => !_footerPopup.IsOpen, "The exit animation did not close the host.");
+
+            _motion = false;
+            OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+            Require(IsFooterFlyoutOpen(OpenNotifications) && Offset() == 0 && StatusFlyout.Opacity == 1,
+                "Reduce Motion did not open Notifications immediately.");
+            CloseFooterFlyout();
+            Require(!_footerPopup.IsOpen, "Reduce Motion did not close Notifications immediately.");
+        }
+        finally
+        {
+            DismissFooterFlyout();
+            _motion = previousMotion;
+        }
+
+        double Offset() => StatusFlyout.RenderTransform?.Value.M32 ?? 0;
+    }
+
 }

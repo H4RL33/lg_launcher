@@ -14,6 +14,7 @@ internal sealed partial class Launcher
     private bool _archiveOperation;
     private string? _activeArchiveGameId;
     private volatile GameArchiveRecord? _activeArchivePaths;
+    private string? _activeArchiveMoveSource;
     private bool _archiveRecoveryPending;
     private ArchiveGameplayPause? _archiveGameplayPause;
     private event Action? ArchiveActivityChanged;
@@ -30,6 +31,11 @@ internal sealed partial class Launcher
     private static string ArchiveAlgorithmLabel(ArchiveAlgorithm algorithm) =>
         algorithm == ArchiveAlgorithm.Lzma2 ? "LZMA2" : "Zstandard";
 
+    private int DefaultArchiveMemoryMiB => GameArchiveCompression.MemoryBudgetsMiB.Contains(_library.Preferences.ArchiveMemoryMiB)
+        ? _library.Preferences.ArchiveMemoryMiB : GameArchiveCompression.DefaultMemoryMiB;
+
+    private static string ArchiveMemoryLabel(int memoryMiB) => $"{memoryMiB / 1024} GiB";
+
     private Control BuildArchiveSettings()
     {
         var prefs = _library.Preferences;
@@ -40,13 +46,13 @@ internal sealed partial class Launcher
             ArchiveAlgorithmLabel, selected => SavePreference(prefs.ArchiveAlgorithm, selected, value => prefs.ArchiveAlgorithm = value, null));
         var effort = BuildChoicePicker("Default effort", Enum.GetValues<ArchiveEffort>(), DefaultArchiveEffort,
             value => value.ToString(), selected => SavePreference(prefs.ArchiveEffort, selected, value => prefs.ArchiveEffort = value, null));
+        var memory = BuildChoicePicker("Default compression memory budget", GameArchiveCompression.MemoryBudgetsMiB,
+            DefaultArchiveMemoryMiB, ArchiveMemoryLabel,
+            selected => SavePreference(prefs.ArchiveMemoryMiB, selected, value => prefs.ArchiveMemoryMiB = value, null));
         var owner = PreferenceToggle(ArchiveOwnerLabel,
             "Set the default for new archives. You can change it for each game.",
             prefs.ArchiveUseCurrentOwner, value => prefs.ArchiveUseCurrentOwner = value);
         owner.IsVisible = OperatingSystem.IsWindows();
-        var archivedGames = new ContentControl { Content = BuildArchivedGames() };
-        archivedGames.AttachedToVisualTree += (_, _) => ArchiveActivityChanged += RefreshArchivedGames;
-        archivedGames.DetachedFromVisualTree += (_, _) => ArchiveActivityChanged -= RefreshArchivedGames;
         return Section("Game archives", new StackPanel
         {
             Spacing = 10,
@@ -57,17 +63,12 @@ internal sealed partial class Launcher
                 PreferenceRow("Default archive folder", directory, "Used when archiving in place is off."),
                 PreferenceRow("Default algorithm", algorithm, "LZMA2 prioritizes smaller archives. Zstandard restores faster."),
                 PreferenceRow("Default effort", effort, "Higher effort uses more processing time and memory."),
+                PreferenceRow("Compression memory budget", memory, "Limits parallel compression workers. You can override it for each game."),
                 owner,
                 PreferenceToggle("Pause archives during gameplay", "Resume archiving and restoring after the last game closes.",
-                    prefs.PauseArchivesDuringGameplay, value => prefs.PauseArchivesDuringGameplay = value, ApplyGameplayArchivePreference),
-                archivedGames
+                    prefs.PauseArchivesDuringGameplay, value => prefs.PauseArchivesDuringGameplay = value, ApplyGameplayArchivePreference)
             }
         });
-
-        void RefreshArchivedGames()
-        {
-            if (!_archiveOperation) archivedGames.Content = BuildArchivedGames();
-        }
 
         async Task ChangeDirectory()
         {
@@ -84,14 +85,23 @@ internal sealed partial class Launcher
         }
     }
 
+    private Control BuildArchivedGamesSection()
+    {
+        var games = new ContentControl { Content = BuildArchivedGames() };
+        games.AttachedToVisualTree += (_, _) => ArchiveActivityChanged += Refresh;
+        games.DetachedFromVisualTree += (_, _) => ArchiveActivityChanged -= Refresh;
+        return Section("Archived games", games);
+
+        void Refresh()
+        {
+            if (!_archiveOperation) games.Content = BuildArchivedGames();
+        }
+    }
+
     private Control BuildArchivedGames()
     {
-        var heading = Label("Archived games");
-        heading.FontWeight = FontWeight.SemiBold;
-        heading.Margin = new Thickness(0, 6, 0, 0);
         var list = new StackPanel { Spacing = 10 };
-        var section = new StackPanel { Spacing = 10, Children = { heading, list } };
-        var rows = new List<(GameArchiveRecord Archive, Button Restore, TextBlock Sizes)>();
+        var rows = new List<(GameArchiveRecord Archive, Button Move, Button Restore, TextBlock Sizes)>();
         foreach (var game in _library.Games.Where(game => game.Archive != null)
             .OrderBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -101,15 +111,16 @@ internal sealed partial class Launcher
             var sizes = Label("Measuring sizes…", muted: true);
             var details = new StackPanel { Spacing = 4, Children = { title, sizes } };
             var restore = ActionButton("Restore", () => _ = ManageGameArchive(game));
+            var move = ModSymbolButton($"Move archive for {game.Title}", "LG.Icon.Move", () => _ = ManageArchiveMove(game), "quiet");
             AutomationProperties.SetName(restore, $"Restore {game.Title}");
-            AddSettingsActionRow(list, SettingsActionRow(details, restore));
-            rows.Add((archive, restore, sizes));
+            AddSettingsActionRow(list, SettingsActionRow(details, Actions(move, restore)));
+            rows.Add((archive, move, restore, sizes));
         }
 
         if (rows.Count == 0)
         {
             list.Children.Add(Label("No archived games.", muted: true));
-            return section;
+            return list;
         }
 
         CancellationTokenSource? measurement = null;
@@ -127,11 +138,12 @@ internal sealed partial class Launcher
             measurement?.Cancel();
             measurement = null;
         };
-        return section;
+        return list;
 
         void UpdateButtons()
         {
-            foreach (var row in rows) row.Restore.IsEnabled = !_archiveOperation && !_archiveRecoveryPending;
+            foreach (var row in rows)
+                row.Move.IsEnabled = row.Restore.IsEnabled = !_archiveOperation && !_archiveRecoveryPending;
         }
 
         async Task ReadSizes(CancellationTokenSource lifetime)
@@ -176,7 +188,113 @@ internal sealed partial class Launcher
     {
         var active = _activeArchivePaths;
         return active != null && (GameArchiveFiles.Overlaps(path, active.InstallRoot) || GameArchiveFiles.Overlaps(path, active.File) ||
+            _activeArchiveMoveSource is { } source && GameArchiveFiles.Overlaps(path, source) ||
             Path.GetFileName(path).StartsWith(".loosey-archive-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task ManageArchiveMove(Game game)
+    {
+        if (game.Archive is not { } original || !ArchiveAvailable(game)) return;
+        try
+        {
+            if (await PickLocalPath("Move archive to folder", Path.GetDirectoryName(original.File)) is not { } directory ||
+                !ArchiveAvailable(game) || game.Archive != original || !_library.Games.Contains(game))
+                return;
+            ValidateArchiveDestination(original.InstallRoot, directory);
+            var path = Path.Combine(directory, Path.GetFileName(original.File));
+            if (String.Equals(path, original.File, StringComparison.OrdinalIgnoreCase)) return;
+            if (Path.Exists(path)) throw new IOException("A file with that archive name already exists in the destination.");
+            await MoveGameArchive(game, original, original with { File = path });
+        }
+        catch (Exception error) when (IsArchiveError(error))
+        {
+            await Notice("Could not move archive", error.Message);
+        }
+    }
+
+    private async Task MoveGameArchive(Game game, GameArchiveRecord original, GameArchiveRecord destination)
+    {
+        _archiveOperation = true;
+        _activeArchiveGameId = game.Id;
+        _activeArchiveMoveSource = original.File;
+        _activeArchivePaths = destination;
+        ArchiveActivityChanged?.Invoke();
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        var operation = BeginFooterOperation("Moving archive", game.Title, "Copying the archive…", cancellation.Cancel);
+        var progress = new Progress<int>(value =>
+        {
+            if (operation.Finished || !operation.CanCancel) return;
+            operation.Progress = value;
+            if (value >= 80) operation.Stage = "Verifying the archive copy…";
+            UpdateOperationRow(operation);
+        });
+        GameArchiveTransaction? transaction = null;
+        var committed = false;
+        var backupUpdated = false;
+        try
+        {
+            var journal = new GameArchiveJournal(Guid.NewGuid(), game.Id, destination, false, null, MoveSource: original.File);
+            transaction = GameArchiveTransaction.Begin(ArchiveProfile, journal, _modTransactions.GetArchiveInstallationPath);
+            var move = transaction;
+            await Task.Run(() => move.CopyMoveAsync(progress, token), token);
+            token.ThrowIfCancellationRequested();
+            if (!_library.Games.Contains(game) || game.Archive != original)
+                throw new IOException("The game archive changed while it was being copied.");
+            operation.CanCancel = false;
+            operation.Progress = null;
+            operation.Stage = "Saving the archive location…";
+            UpdateOperationRow(operation);
+            await Task.Run(move.PublishMove);
+            game.Archive = destination;
+            if (!Save())
+            {
+                game.Archive = original;
+                throw new IOException("The library could not be saved.");
+            }
+            committed = true;
+            if (!Save()) throw new IOException("The recovery copy could not be updated. Reopen the launcher to finish the move.");
+            backupUpdated = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            FinishFooterOperation(operation, "Archive move canceled.");
+        }
+        catch (Exception error) when (IsArchiveError(error))
+        {
+            FinishFooterOperation(operation, error.Message);
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                if (committed && !backupUpdated)
+                    _archiveRecoveryPending = true;
+                else if (transaction != null)
+                    await Task.Run(() => transaction.Reconcile(committed));
+                if (backupUpdated)
+                {
+                    FinishFooterOperation(operation, "Archive moved.", succeeded: true);
+                    StorageChanged?.Invoke();
+                }
+            }
+            catch (Exception error) when (IsArchiveError(error))
+            {
+                _archiveRecoveryPending = true;
+                const string recovery = "Archive move recovery is pending. Check that both drives are available and reopen the launcher.";
+                FinishFooterOperation(operation, recovery);
+                throw new IOException(recovery, error);
+            }
+            finally
+            {
+                _archiveOperation = false;
+                _activeArchiveGameId = null;
+                _activeArchivePaths = null;
+                _activeArchiveMoveSource = null;
+                ArchiveActivityChanged?.Invoke();
+            }
+        }
     }
 
     private async Task ManageGameArchive(Game game)
@@ -216,7 +334,7 @@ internal sealed partial class Launcher
                 Algorithm = options.Algorithm,
                 UseCurrentOwner = options.UseCurrentOwner
             };
-            await StartGameArchive(game, record, restoring: false, options.RemoveMods, installation, options.Effort);
+            await StartGameArchive(game, record, restoring: false, options.RemoveMods, installation, options.Effort, options.MemoryMiB);
         }
         catch (Exception error) when (IsArchiveError(error))
         {
@@ -224,7 +342,8 @@ internal sealed partial class Launcher
         }
     }
 
-    private sealed record ArchiveOptions(string Directory, ArchiveAlgorithm Algorithm, ArchiveEffort Effort, bool RemoveMods, bool UseCurrentOwner);
+    private sealed record ArchiveOptions(string Directory, ArchiveAlgorithm Algorithm, ArchiveEffort Effort, bool RemoveMods,
+        bool UseCurrentOwner, int MemoryMiB = GameArchiveCompression.DefaultMemoryMiB);
 
     private async Task<ArchiveOptions?> ShowArchiveOptions(Game game, string root, bool hasManagedMods)
     {
@@ -233,6 +352,7 @@ internal sealed partial class Launcher
         var chosenFolder = prefs.ArchiveDirectory;
         var algorithm = DefaultArchiveAlgorithm;
         var effort = DefaultArchiveEffort;
+        var memoryMiB = DefaultArchiveMemoryMiB;
         var dialog = new ModalDialog("Archive game", 490);
         var inPlace = CompactToggle(prefs.ArchiveInPlace);
         AutomationProperties.SetName(inPlace, "Archive in place");
@@ -257,6 +377,9 @@ internal sealed partial class Launcher
         dialog.Body.Children.Add(PreferenceRow("Effort",
             BuildChoicePicker("Archive effort", Enum.GetValues<ArchiveEffort>(), effort,
                 value => value.ToString(), selected => { effort = selected; return true; })));
+        dialog.Body.Children.Add(PreferenceRow("Compression memory budget",
+            BuildChoicePicker("Archive memory budget", GameArchiveCompression.MemoryBudgetsMiB, memoryMiB,
+                ArchiveMemoryLabel, selected => { memoryMiB = selected; return true; })));
         dialog.Body.Children.Add(PreferenceRow("Archive in place", inPlace, "Store the archive beside the game folder."));
         dialog.Body.Children.Add(PreferenceRow("Archive folder", chooseFolder));
         if (OperatingSystem.IsWindows())
@@ -298,7 +421,7 @@ internal sealed partial class Launcher
             try
             {
                 ValidateArchiveDestination(root, destination);
-                options = new(destination, algorithm, effort, removeMods.IsChecked == true, retainRulesWithNewOwner.IsChecked == true);
+                options = new(destination, algorithm, effort, removeMods.IsChecked == true, retainRulesWithNewOwner.IsChecked == true, memoryMiB);
                 dialog.Close(true);
             }
             catch (Exception exception) when (IsArchiveError(exception))
@@ -390,7 +513,8 @@ internal sealed partial class Launcher
     private void ApplyGameplayArchivePreference() => _archiveGameplayPause?.SetRequested(ShouldPauseArchivesForGameplay);
 
     private async Task RunGameArchive(Game game, GameArchiveRecord archive, bool restoring, bool removeMods,
-        ModArchiveInstallation? installation, ArchiveEffort effort = ArchiveEffort.Balanced)
+        ModArchiveInstallation? installation, ArchiveEffort effort = ArchiveEffort.Balanced,
+        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB)
     {
         if (!ArchiveAvailable(game)) return;
         _archiveOperation = true;
@@ -417,8 +541,25 @@ internal sealed partial class Launcher
         ApplyGameplayArchivePreference();
         var codecProgress = new Progress<int>(value =>
         {
-            if (operation.Finished || operation.Progress == value || !operation.CanCancel) return;
+            if (operation.Finished || operation.Progress >= value || !operation.CanCancel) return;
             operation.Progress = value;
+            if (!restoring)
+            {
+                operation.Stage = value switch
+                {
+                    < 29 => "Reading and checking game files…",
+                    < 74 => "Compressing game files…",
+                    _ => "Verifying the compressed archive…"
+                };
+            }
+            UpdateOperationRow(operation);
+        });
+        var frames = new Progress<(long Written, long EstimatedTotal)>(frame =>
+        {
+            if (operation.Finished || !operation.CanCancel || operation.Progress >= 74) return;
+            var fraction = Math.Min(1, frame.Written / (double)frame.EstimatedTotal);
+            operation.Progress = Math.Max(operation.Progress ?? 0, 29 + 44 * fraction);
+            operation.Stage = $"Compressing game files · {frame.Written / (1024 * 1024d):N1} MiB processed";
             UpdateOperationRow(operation);
         });
         var token = cancellation.Token;
@@ -427,7 +568,7 @@ internal sealed partial class Launcher
             await pause.CheckpointAsync(token);
             await _modTransactions.WithArchiveLockAsync(async () =>
             {
-                await ExecuteArchive(game, archive, restoring, removeMods, installation, effort, codecProgress, token, pause.CheckpointAsync,
+                await ExecuteArchive(game, archive, restoring, removeMods, installation, effort, memoryMiB, codecProgress, frames, token, pause.CheckpointAsync,
                     saving =>
                     {
                         operation.CanCancel = !saving;
@@ -473,14 +614,16 @@ internal sealed partial class Launcher
     }
 
     private async Task StartGameArchive(Game game, GameArchiveRecord archive, bool restoring, bool removeMods,
-        ModArchiveInstallation? installation, ArchiveEffort effort = ArchiveEffort.Balanced)
+        ModArchiveInstallation? installation, ArchiveEffort effort = ArchiveEffort.Balanced,
+        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB)
     {
-        try { await RunGameArchive(game, archive, restoring, removeMods, installation, effort); }
+        try { await RunGameArchive(game, archive, restoring, removeMods, installation, effort, memoryMiB); }
         catch (Exception error) when (IsArchiveError(error)) { /* The operation shows its failure in the footer. */ }
     }
 
     private async Task ExecuteArchive(Game game, GameArchiveRecord archive, bool restoring, bool removeMods,
-        ModArchiveInstallation? installation, ArchiveEffort effort, IProgress<int> progress,
+        ModArchiveInstallation? installation, ArchiveEffort effort, int memoryMiB, IProgress<int> progress,
+        IProgress<(long Written, long EstimatedTotal)> frames,
         CancellationToken token, Func<CancellationToken, Task> checkpoint, Action<bool> committing)
     {
         var profile = ArchiveProfile;
@@ -540,7 +683,7 @@ internal sealed partial class Launcher
                             transaction.StagedInstallation!, token, checkpoint);
                     var modData = installation != null && !removeMods ? transaction.ModsStage : null;
                     var created = await GameArchive.CreateAsync(source, executable, transaction.ArchiveStage,
-                        algorithm, effort, modData, progress, token, checkpoint, archive.UseCurrentOwner);
+                        algorithm, effort, modData, progress, token, checkpoint, archive.UseCurrentOwner, memoryMiB, frames);
                     originalSize = created.OriginalSize;
                     accessControlDigest = created.AccessControlDigest;
                     identity = GameArchiveIdentity.Read(transaction.ArchiveStage);

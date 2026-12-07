@@ -1,6 +1,6 @@
 # Application shell and startup
 
-The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The folder watch status and controls sit in Operations. Items for review opens Discoveries. [Footer fly-outs](operations.md)
+The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The watched-folder indicator opens Library folder management. Items for review beside it opens Discoveries. [Footer fly-outs](operations.md)
 
 [Desktop source index](README.md)
 
@@ -49,7 +49,7 @@ Provides the desktop process entry point. It separates a normal single-instance 
 
 The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. The `--verify-capture` mode uses an isolated profile, while its `--verify-capture-game` child mode opens only the test game window. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode) · [Capture smoke](capture.md#avalonialglauncherdesktoplaunchercaptureverificationcs)
 
-The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately.
+The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately. The archive compression worker dispatches before Avalonia, the mutex, and profile loading. [Archive codecs](archive-codec.md)
 
 - **Depends on** Avalonia's desktop builder and Win32 platform options, `LibraryStore`, the platform profile directory, the Windows named mutex and activation event, `App`, `UpdateInstaller`, and `UpdateInstallVerification`.
 - **Used by** the generated executable entry point, `App.axaml.cs` for profile and preview settings, `Launcher.axaml.cs` for update restart acknowledgement, and the PowerShell verification scripts for the isolated launch modes.

@@ -10,7 +10,9 @@ Builds the Storage settings and game archive actions using the shared settings r
 
 The Archive and Restore actions run in the background and report progress, estimated time remaining and cancellation in Operations. New library records store the selected codec and original game size. Restore checks the detected codec against that record. For older archives it detects the format from the file header. [Operations](operations.md)
 
-Storage lists archived games with a Restore action, the original size of the game content that was compressed, and the length of the compressed file on disk, including any mod data kept with the game. It reads legacy game sizes from the bounded archive manifest in the background. The list marks unavailable sizes and refreshes when archive or restore completes.
+**Archived games** is a separate Storage section between **Game archives** and **Artwork**. Each row shows its original and compressed sizes, a Move archive icon, and Restore. Move selects a directory with the file picker, copies and verifies the archive, then updates both library copies before removing the old file. It rejects name collisions and can resume cleanup through archive recovery.
+
+**Compression memory budget** sets the default for new archives. Choose 1, 2, 4 or 8 GiB in Storage or override it in the Archive dialog. The codec and effort determine how many frame workers fit in the budget. The Operations row reports checking, compression, and verification separately. During compression it displays processed MiB and advances the progress bar with each frame written, including changes under one percentage point.
 
 On Windows, **Use my Windows account as owner on restore** in Storage sets the initial choice for new archives. It starts off and the Archive dialog can override it for each game. Opting in leaves the live installation untouched while the archive is written, preserves supported access rules, and uses the restore process's Windows owner for the new files. Restore repeats the choice stored with that archive before extracting. The option applies to game files, while managed mod records follow their existing ownership rules.
 

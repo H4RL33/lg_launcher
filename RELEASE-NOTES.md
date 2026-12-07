@@ -1,26 +1,20 @@
-# Loosey Launcher v0.2.0
+# Loosey Launcher v0.2.1-next.1
 
-This release brings game archiving, Social Tools, and qBittorrent routing to the Stable channel.
+To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Archive an installed game with lossless LZMA2 or Zstandard compression. Choose the effort, store the archive beside the game folder or in a separate directory, and decide whether to keep launcher-managed mods. **Settings → Storage → Game archives** sets the defaults.
-- Archived games stay in your library with desaturated artwork and an archive badge. **Restore** returns the game to its original folder and restores any managed mods you kept. Storage shows the original and compressed sizes and offers a Restore button.
-- New archives preserve supported Windows access rules. For folders owned by a different account, you can choose to make your Windows account the owner on restore. Set that choice per game or as a default in Storage. Open archives containing this permission information with v0.2.0 or later, or with v0.2.0-next.6.
-- Operations keeps archive and restore progress, estimated time remaining, and Cancel in the footer. The optional **Pause archives during gameplay** setting saves progress to disk and resumes after the last launcher-tracked game closes.
-- Social Tools lets you sign in with a private number, edit your profile, add friends by shareable code, and see shared play activity on Steam-matched Game Details. Loosey Launcher can remember your sign-in on the same Windows account and launcher profile.
-- The Loosey Overlay can capture screenshots with F12. My captures keeps full-size originals, and Community Hubs can share copies with friends or other signed-in players.
-- Save and test a qBittorrent WebUI connection in **Settings → Transfer Manager**. Enable **Use qBittorrent** to route new torrents through it, with an optional launcher category and download path mapping.
-- Enable **Depth Parallax** in **Settings → Appearance → Motion** for interactive depth on Game Details artwork. The first opt-in downloads the model and the launcher generates and caches depth maps locally.
+- Set a compression memory budget in **Settings → Storage → Game archives**, or override it for a single archive in the Archive dialog.
+- Move an existing archive from the new **Archived games** section in Storage. The launcher verifies the copy before changing its saved location.
+- Create a folder from the toolbar in Files and in file and folder pickers.
 
 ## Changed
 
-- Notifications and Operations open as footer fly-outs and slide in and out when motion is enabled. Use Operations to manage the watched library folder, rescan it, or cancel a scan.
-- Storage separates installed games, archives, game assets, and other launcher data in the profile volume bar.
-- Windows releases use **Loosey-Launcher-Setup-0.2.0.exe**. If you have an older portable copy, close it, run Setup, and open Loosey Launcher from the Start menu. Setup uses your existing library and settings. To switch from the preview channel, open **Settings**, then **About**, and choose **Stable** under **Version & Updates**.
+- Archive can compress multiple frames in parallel and reports progress as each frame is written. The launcher releases compression workers on cancellation and at gameplay checkpoints.
+- The folder-watch indicator and review count appear at the bottom left. Operations shows work in progress and clears completed, failed, and canceled rows after six seconds.
+- Operations and Notifications use smooth scrolling when motion is enabled.
 
 ## Fixed
 
-- Home and the Library sidebar prepare extra rows while scrolling to reduce artwork and row pop-in.
-- Popups use the selected interface font. Dynamic collection suggestions use the shared picker animation and padding.
-- Removing a game from your library also removes its managed-installation entry while keeping the files on disk. At startup you can review and remove entries whose executables are missing. Archived games and games awaiting setup stay in the library.
+- The Operations and Notifications fly-outs stay visible while sliding in and out.
+- Tooltips size to fit their content. Collection cards in the Collections view keep their rectangular proportions as the window changes width.
