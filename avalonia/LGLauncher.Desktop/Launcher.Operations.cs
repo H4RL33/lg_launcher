@@ -23,7 +23,7 @@ internal sealed partial class Launcher
         internal Action Cancel { get; } = cancel;
         internal Stopwatch Elapsed { get; } = Stopwatch.StartNew();
         internal string Stage { get; set; } = "";
-        internal int? Progress { get; set; }
+        internal double? Progress { get; set; }
         internal bool CanCancel { get; set; } = true;
         internal bool PausedForGameplay { get; set; }
         internal long? CompletedAt { get; set; }
@@ -189,9 +189,9 @@ internal sealed partial class Launcher
         row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
     }
 
-    private static string FormatOperationEstimate(int? percent, TimeSpan elapsed)
+    private static string FormatOperationEstimate(double? percent, TimeSpan elapsed)
     {
-        var prefix = percent.HasValue ? $"{percent}% · " : "";
+        var prefix = percent.HasValue ? $"{Math.Floor(percent.Value)}% · " : "";
         if (percent is not (> 0 and < 100) || elapsed.TotalSeconds < 2)
             return prefix + "Estimating time remaining…";
         var seconds = elapsed.TotalSeconds * (100 - percent.Value) / percent.Value;

@@ -541,7 +541,7 @@ internal sealed partial class Launcher
         ApplyGameplayArchivePreference();
         var codecProgress = new Progress<int>(value =>
         {
-            if (operation.Finished || operation.Progress == value || !operation.CanCancel) return;
+            if (operation.Finished || operation.Progress >= value || !operation.CanCancel) return;
             operation.Progress = value;
             if (!restoring)
             {
@@ -554,13 +554,21 @@ internal sealed partial class Launcher
             }
             UpdateOperationRow(operation);
         });
+        var frames = new Progress<(long Written, long EstimatedTotal)>(frame =>
+        {
+            if (operation.Finished || !operation.CanCancel || operation.Progress >= 74) return;
+            var fraction = Math.Min(1, frame.Written / (double)frame.EstimatedTotal);
+            operation.Progress = Math.Max(operation.Progress ?? 0, 29 + 44 * fraction);
+            operation.Stage = $"Compressing game files · {frame.Written / (1024 * 1024d):N1} MiB processed";
+            UpdateOperationRow(operation);
+        });
         var token = cancellation.Token;
         try
         {
             await pause.CheckpointAsync(token);
             await _modTransactions.WithArchiveLockAsync(async () =>
             {
-                await ExecuteArchive(game, archive, restoring, removeMods, installation, effort, memoryMiB, codecProgress, token, pause.CheckpointAsync,
+                await ExecuteArchive(game, archive, restoring, removeMods, installation, effort, memoryMiB, codecProgress, frames, token, pause.CheckpointAsync,
                     saving =>
                     {
                         operation.CanCancel = !saving;
@@ -615,6 +623,7 @@ internal sealed partial class Launcher
 
     private async Task ExecuteArchive(Game game, GameArchiveRecord archive, bool restoring, bool removeMods,
         ModArchiveInstallation? installation, ArchiveEffort effort, int memoryMiB, IProgress<int> progress,
+        IProgress<(long Written, long EstimatedTotal)> frames,
         CancellationToken token, Func<CancellationToken, Task> checkpoint, Action<bool> committing)
     {
         var profile = ArchiveProfile;
@@ -674,7 +683,7 @@ internal sealed partial class Launcher
                             transaction.StagedInstallation!, token, checkpoint);
                     var modData = installation != null && !removeMods ? transaction.ModsStage : null;
                     var created = await GameArchive.CreateAsync(source, executable, transaction.ArchiveStage,
-                        algorithm, effort, modData, progress, token, checkpoint, archive.UseCurrentOwner, memoryMiB);
+                        algorithm, effort, modData, progress, token, checkpoint, archive.UseCurrentOwner, memoryMiB, frames);
                     originalSize = created.OriginalSize;
                     accessControlDigest = created.AccessControlDigest;
                     identity = GameArchiveIdentity.Read(transaction.ArchiveStage);
