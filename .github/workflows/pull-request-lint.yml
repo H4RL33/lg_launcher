@@ -50,12 +50,15 @@ jobs:
           persist-credentials: false
 
       - name: Check release version and notes
-        if: github.base_ref == 'main' || (github.base_ref == 'next' && startsWith(github.event.pull_request.title, 'chore(release): prepare '))
+        if: github.base_ref == 'main' || github.base_ref == 'next'
         shell: pwsh
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BASE: ${{ github.base_ref }}
         run: |
+          if ($env:PR_BASE -ceq 'next' -and !$env:PR_TITLE.StartsWith('chore(release): prepare ', [StringComparison]::Ordinal)) {
+            return
+          }
           $project = [xml](Get-Content -Raw -LiteralPath 'avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj')
           $version = $project.Project.PropertyGroup.Version
           $tag = "v$version"
