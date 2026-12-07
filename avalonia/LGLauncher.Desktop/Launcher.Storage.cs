@@ -110,6 +110,7 @@ internal sealed partial class Launcher
             {
                 Section("Profile volume", usage),
                 BuildArchiveSettings(),
+                BuildArchivedGamesSection(),
                 Section("Artwork", new StackPanel
                 {
                     Spacing = 10,

@@ -38,7 +38,8 @@ internal static class GameArchive
     public static async Task<(long OriginalSize, string? AccessControlDigest)> CreateAsync(
         string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
         ArchiveEffort effort, string? modData, IProgress<int>? progress, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false,
+        int memoryMiB = GameArchiveCompression.DefaultMemoryMiB)
     {
         (long OriginalSize, string? AccessControlDigest) result = default;
         await RunAsync(async () =>
@@ -74,7 +75,11 @@ internal static class GameArchive
                 await using (var output = OpenFile(outputPath, FileMode.CreateNew, FileAccess.Write))
                 {
                     created = true;
-                    var compressionProgress = new ProgressRange(progress, 29, 74, entries);
+                    // Account for a PAX header, its metadata block and the entry header for each item.
+                    static long TarBytes(long bytes) => 1536 + ((bytes + 511) / 512) * 512;
+                    var compressionBytes = TarBytes(metadata.Length) + entries.Sum(entry => TarBytes(entry.Length)) + 1024;
+                    long compressed = 0;
+                    var compressionPercent = 29;
                     await GameArchiveCompression.WriteAsync(output, algorithm, effort, async (stream, writeToken) =>
                     {
                         await using var writer = new TarWriter(stream, TarEntryFormat.Pax, leaveOpen: true);
@@ -88,17 +93,23 @@ internal static class GameArchive
                             if (file != null)
                                 GameArchiveFileSystem.ValidateFileHandle(path, file.SafeFileHandle, entry.Length);
 
-                            using var reporting = file == null ? null : new ProgressSourceStream(file, compressionProgress);
                             var modified = new DateTime(Math.Max(DateTime.UnixEpoch.Ticks, entry.Modified), DateTimeKind.Utc);
-                            var tarEntry = MakeTarEntry(entry.Name, entry.Directory, modified, reporting);
+                            var tarEntry = MakeTarEntry(entry.Name, entry.Directory, modified, file);
                             await writer.WriteEntryAsync(tarEntry, writeToken);
-                            compressionProgress.Advance(0);
                         }
-                    }, token, checkpoint);
+                    }, token, checkpoint ?? (_ => Task.CompletedTask), memoryMiB, frameBytes =>
+                    {
+                        compressed += frameBytes;
+                        var percent = 29 + (int)(44 * Math.Min(1, compressed / (double)compressionBytes));
+                        if (percent == compressionPercent) return;
+                        compressionPercent = percent;
+                        progress?.Report(percent);
+                    });
                     await output.FlushAsync(token);
                     output.Flush(flushToDisk: true);
                 }
 
+                progress?.Report(74);
                 var verified = await ReadAsync(outputPath, null, progress, 74, token, checkpoint: checkpoint);
                 if (verified.Algorithm != algorithm || verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
                     throw new InvalidDataException("The compressed archive does not match the installation that was read.");
@@ -632,37 +643,5 @@ internal static class GameArchive
                 last = value;
             }
         }
-    }
-
-    private sealed class ProgressSourceStream(FileStream file, ProgressRange progress) : Stream
-    {
-        public override bool CanRead => true;
-        public override bool CanSeek => true;
-        public override bool CanWrite => false;
-        public override long Length => file.Length;
-        public override long Position
-        {
-            get => file.Position;
-            set => file.Position = value;
-        }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            var read = file.Read(buffer, offset, count);
-            progress.Bytes(read);
-            return read;
-        }
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            var read = await file.ReadAsync(buffer, cancellationToken);
-            progress.Bytes(read);
-            return read;
-        }
-
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => file.Seek(offset, origin);
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

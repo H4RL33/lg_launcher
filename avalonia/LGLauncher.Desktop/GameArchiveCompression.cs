@@ -8,12 +8,15 @@ namespace LGLauncher;
 internal static class GameArchiveCompression
 {
     internal const int XzBlockBytes = 16 * 1024 * 1024;
+    internal const int DefaultMemoryMiB = 2048;
+    internal static readonly int[] MemoryBudgetsMiB = [1024, 2048, 4096, 8192];
     private const int XzBlockLimit = 262_144;
     private static ReadOnlySpan<byte> XzMagic => [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0];
     private static ReadOnlySpan<byte> ZstandardMagic => [0x28, 0xb5, 0x2f, 0xfd];
 
     public static async Task WriteAsync(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
-        Func<Stream, CancellationToken, Task> writeTar, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
+        Func<Stream, CancellationToken, Task> writeTar, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null,
+        int memoryMiB = DefaultMemoryMiB, Action<int>? frameWritten = null)
     {
         if (checkpoint == null)
         {
@@ -22,9 +25,27 @@ internal static class GameArchiveCompression
             return;
         }
 
-        await using var framed = CheckpointGameArchiveStream.OpenWriter(output, algorithm, effort, checkpoint, token);
+        await using var framed = CheckpointGameArchiveStream.OpenWriter(output, algorithm, effort, checkpoint, token, memoryMiB, frameWritten);
         await writeTar(framed, token);
         await framed.FinishAsync(token);
+    }
+
+    internal static int WorkerMemoryMiB(ArchiveAlgorithm algorithm, ArchiveEffort effort) => (algorithm, effort) switch
+    {
+        (ArchiveAlgorithm.Lzma2, ArchiveEffort.Fast) => 256,
+        (ArchiveAlgorithm.Lzma2, ArchiveEffort.Balanced) => 384,
+        (ArchiveAlgorithm.Lzma2, ArchiveEffort.Maximum) => 1024,
+        (ArchiveAlgorithm.ZStandard, ArchiveEffort.Fast) => 192,
+        (ArchiveAlgorithm.ZStandard, ArchiveEffort.Balanced) => 256,
+        (ArchiveAlgorithm.ZStandard, ArchiveEffort.Maximum) => 1024,
+        _ => throw new ArgumentOutOfRangeException(nameof(effort))
+    };
+
+    internal static int WorkerCount(ArchiveAlgorithm algorithm, ArchiveEffort effort, int memoryMiB)
+    {
+        var budget = MemoryBudgetsMiB.Contains(memoryMiB) ? memoryMiB : DefaultMemoryMiB;
+        var processors = Math.Clamp(Environment.ProcessorCount - 1, 1, 16);
+        return Math.Min(processors, budget / WorkerMemoryMiB(algorithm, effort));
     }
 
     internal static Stream OpenEncoder(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,

@@ -81,6 +81,7 @@ internal sealed partial class Launcher
                 {
                     var scroll = FooterFlyoutScroll()
                         ?? throw new InvalidOperationException("The notification history did not provide a scrollable viewport.");
+                    await VerifyFooterWheel(scroll, History().Children.OfType<Button>().First());
                     scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
                     Require(scroll.Offset.Y > 0, "The narrow notification history did not scroll to the last row.");
                     Capture(Path.Combine(captures, $"notifications-scrolled-{captureWidth}.png"));
@@ -139,6 +140,36 @@ internal sealed partial class Launcher
 
         StackPanel History() => StatusFlyout.Content as StackPanel ??
             throw new InvalidOperationException("The notification history content is missing.");
+    }
+
+    private async Task VerifyFooterWheel(ScrollViewer scroll, Control source)
+    {
+        if (SmoothScroll.GetSystemWheelUnits(horizontal: false) == 0) return;
+        var previousMotion = Classes.Contains("lg-motion");
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        try
+        {
+            Classes.Set("lg-motion", true);
+            scroll.Offset = default;
+            Wheel();
+            Require(scroll.Offset.Y == 0, "The notification wheel jumped immediately with motion enabled.");
+            await WaitFor(() => scroll.Offset.Y > 0, "The notification wheel did not move the fly-out.");
+
+            SmoothScroll.Cancel(scroll);
+            Classes.Set("lg-motion", false);
+            scroll.Offset = default;
+            Wheel();
+            Require(scroll.Offset.Y > 0, "The notification wheel did not scroll immediately with Reduce Motion.");
+        }
+        finally
+        {
+            SmoothScroll.Cancel(scroll);
+            Classes.Set("lg-motion", previousMotion);
+        }
+
+        void Wheel() => source.RaiseEvent(new PointerWheelEventArgs(
+            source, pointer, TopLevel.GetTopLevel(source) ?? this, default, 0, new PointerPointProperties(),
+            KeyModifiers.None, new Vector(0, -1)));
     }
 
     private async Task VerifyLauncherModals(Game game, string preview)
@@ -341,12 +372,15 @@ internal sealed partial class Launcher
                 await WaitFor(() => choose.IsEnabled, "Selecting an executable did not enable confirmation.");
                 UpdateLayout();
                 var addressBar = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                var newDirectory = addressBar.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == "WebFilesCreateDirectory");
                 Require(addressBar.TranslatePoint(default, picker) is { Y: >= 0 and <= 1 } &&
                     !picker.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                         label.Text == "Choose a game executable" && label.IsEffectivelyVisible),
                     "The file picker reserved space for a title above its address bar.");
-                Require(FitsPicker(address, picker) && FitsPicker(choose, picker),
-                    $"The executable picker's address or confirmation was clipped at {size.Width} DIPs.");
+                Require(FitsPicker(address, picker) && FitsPicker(choose, picker) &&
+                    FitsPicker(newDirectory, picker) && newDirectory.IsEnabled,
+                    $"The executable picker's address, New Directory, or confirmation was unavailable at {size.Width} DIPs.");
                 Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-file-picker-{size.Width}.png"));
 
                 if (size != sizes[^1])
@@ -354,6 +388,19 @@ internal sealed partial class Launcher
                     DialogHost.DismissTop();
                     continue;
                 }
+
+                newDirectory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var prompt = DialogHost.Children.OfType<ModalDialog>().Single(dialog => dialog != picker && dialog != editor);
+                const string directoryName = "Picker test folder";
+                prompt.Body.GetVisualDescendants().OfType<TextBox>().Single().Text = directoryName;
+                prompt.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Create"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var created = Path.Combine(Program.DataDirectory, directoryName);
+                await WaitFor(() => Directory.Exists(created) && entries.Items.OfType<WebFileEntry>()
+                        .Any(entry => entry.FullPath == created && entry.IsFolder),
+                    "The executable picker toolbar did not create and display the folder.");
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == candidate);
+                await WaitFor(() => choose.IsEnabled, "The executable picker could not select a file after creating a directory.");
                 choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitFor(() => executable.Text == candidate, "The selected executable did not populate the draft.");
                 Require(editor.IsEffectivelyEnabled && game.Path == originalPath,

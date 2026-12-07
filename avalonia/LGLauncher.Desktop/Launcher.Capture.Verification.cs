@@ -83,7 +83,7 @@ internal sealed partial class Launcher
 
             await CaptureScreenshot(target);
             Require(NoticeHasText("Screenshot saved") && WindowsCaptureShortcut.IsForeground(target),
-                "The success notice did not appear, the game lost focus, or capture failed. " + StatusText.Text);
+                "The success notice did not appear, the game lost focus, or capture failed. " + _lastStatusMessage);
             CaptureNotice("06-overlay-saved.png");
             var saved = Originals();
             Require(saved is [{ }], "One shutter dispatch must create one original.");

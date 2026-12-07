@@ -579,7 +579,7 @@
       "kind": "icon",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Icons.axaml",
-      "summary": "Move or pan artwork.",
+      "summary": "Move an archive to another folder or pan artwork.",
       "resourceKey": "LG.Icon.Move",
       "targetType": "SymbolIcon"
     },
@@ -812,10 +812,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml.cs",
-      "summary": "Fills the content width with up to the configured game columns, reduces columns at the saved minimum tile width, and sizes the separate collection cover grid.",
+      "summary": "Fills the content width with up to the configured game columns and reduces columns at the saved minimum tile width. Tracks the current grid for card reorder animations.",
       "symbols": [
         "ShowCardGrid",
-        "SizeCardGrid",
         "AddPagination",
         "RenderDiscoveries"
       ],
@@ -829,10 +828,11 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Collections.cs",
-      "summary": "Populates collection cards with game counts, dynamic status, and artwork mosaics that prefer custom portraits, plus navigation and context menu actions.",
+      "summary": "Fills responsive rows with 5:4 collection cards. Shows game counts, dynamic status, and artwork mosaics that prefer custom portraits, plus navigation and context menu actions.",
       "symbols": [
         "BuildCollectionCard",
         "CollectionBrowseCard",
+        "CollectionBrowseGrid",
         "CollectionMosaic",
         "LoadCollectionArtwork",
         "RenderCollectionCards"
@@ -996,12 +996,13 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Surfaces Items for review, app status, library count, the Notification and Operations fly-out triggers, and the Ko-fi action.",
+      "summary": "Groups the library folder watcher and Items for review on the left. Provides update progress and actions, the library count, the Notifications and Operations fly-out triggers, and Ko-fi.",
       "symbols": [
         "StatusSurface",
+        "ManageLibraryWatch",
+        "FolderWatchStatus",
         "OpenReviews",
         "ReviewCount",
-        "StatusText",
         "UpdateDownloadProgress",
         "UpdateAction",
         "GameCount",
@@ -1015,7 +1016,8 @@
         "style.desktop.artwork-glass",
         "pattern.desktop.updates",
         "pattern.desktop.notifications",
-        "pattern.desktop.operations"
+        "pattern.desktop.operations",
+        "component.status-indicator"
       ]
     },
     {
@@ -1032,18 +1034,18 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.FooterFlyout.cs",
-      "summary": "Anchors the active fly-out above the status bar with light dismissal and focus restoration.",
+      "summary": "Anchors the active fly-out above the status bar with uninterrupted slide frames, motion-aware wheel scrolling, light dismissal, and focus restoration.",
       "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout", "SlideFooterFlyout"],
-      "related": ["component.footer-flyout", "pattern.desktop.footer"]
+      "related": ["component.footer-flyout", "pattern.desktop.footer", "helper.smooth-scroll"]
     },
     {
       "id": "pattern.desktop.operations",
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
-      "summary": "Groups the watched-folder status, folder management and Rescan controls separately from active work and recent results. Library scans and archive jobs show progress and cancellation, with ETA where available.",
-      "symbols": ["BeginFooterOperation", "BuildOperations", "BuildLibraryWatchControls", "TrackLibraryScan", "FinishFooterOperation"],
-      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "component.status-indicator", "style.progress-bar", "style.section", "icon.operations"]
+      "summary": "Shows library scans and archive jobs with progress, cancellation, and ETA where available. Successful, failed, and canceled rows expire after a short interval.",
+      "symbols": ["BeginFooterOperation", "BuildOperations", "TrackLibraryScan", "FinishFooterOperation", "PruneExpiredFooterOperations"],
+      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "style.progress-bar", "icon.operations"]
     },
     {
       "id": "pattern.desktop.game-card",
@@ -1299,9 +1301,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation. Shows the destination path in the same chooser for in-place and custom archives. Storage sets defaults, including the Windows restore ownership choice, and gameplay pausing. It lists archived games with sizes and Restore.",
-      "symbols": ["BuildArchiveSettings", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "RunGameArchive", "ApplyGameplayArchivePreference"],
-      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive"]
+      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. Storage sets defaults and gameplay pausing. A separate Archived games section lists sizes and offers Move and Restore.",
+      "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
+      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive", "icon.move"]
     },
     {
       "id": "pattern.desktop.library-settings",
@@ -1660,18 +1662,20 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Files.cs",
-      "summary": "Browses local folders in a table with left-aligned, resizable name, type, size, and modification columns. The top path bar has symbolic actions. The left Quick Access sidebar lists Downloads and user-pinned folders. Mouse Back and Forward follow the current session’s folder history. Directory navigation slides the listing across. Rows use the Transfers tint for selections and open context menus. Empty space or Escape clears the selection. Hidden and cut entries are dimmed, and folder icons use the active colourway’s yellow.",
+      "summary": "Browses local folders in a table with left-aligned, resizable name, type, size, and modification columns. The top path bar has symbolic actions, including New Directory for the current folder. The left Quick Access sidebar lists Downloads and user-pinned folders. Mouse Back and Forward follow the current session’s folder history. Directory navigation slides the listing across. Rows use the Transfers tint for selections and open context menus. Empty space or Escape clears the selection. Hidden and cut entries are dimmed, and folder icons use the active colourway’s yellow.",
       "symbols": [
         "BuildWebFiles",
         "WebFilesPath",
         "WebFilesEntries",
-        "WebFilesOpen"
+        "WebFilesOpen",
+        "WebFilesCreateDirectory"
       ],
       "related": [
         "pattern.desktop.web-workspace",
         "pattern.desktop.web-downloads",
         "style.text-box",
-        "component.modal-dialog"
+        "component.modal-dialog",
+        "icon.plus"
       ]
     },
     {
@@ -1690,7 +1694,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Files.Picker.cs",
-      "summary": "Uses the shared Files listing, directory slide, Quick Access, and context menus in a titleless, fixed-height file or folder picker with a flush top path bar. The footer shows the selected path beside Cancel and confirmation. File mode filters the selectable files to the caller’s accepted types.",
+      "summary": "Uses the shared Files listing, directory slide, Quick Access, and context menus in a titleless, fixed-height file or folder picker. New Directory is available in the flush top path bar. The footer shows the selected path beside Cancel and confirmation. File mode filters the selectable files to the caller’s accepted types.",
       "symbols": ["PickLocalPath", "PickWebDownloadFolder", "WebDownloadFolderFooter", "LocalPickerPath"],
       "related": ["pattern.desktop.web-files", "pattern.desktop.web-file-actions", "component.modal-dialog"]
     },
@@ -2441,7 +2445,7 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Styles tooltips with a rounded raised surface and the desktop-selected font and scale when available.",
+      "summary": "Sizes tooltips to their content and wraps long text within a 480 DIP limit. Uses the shared raised surface and the desktop-selected font and scale.",
       "selectors": [
         "ToolTip"
       ],
