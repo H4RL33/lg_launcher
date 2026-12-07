@@ -29,18 +29,26 @@ internal static class CoreTests
             """);
         var store = new LibraryStore(directory);
         var library = store.Load();
+        var game = library.Games[0];
+        Check(game.Archive.Algorithm == null && game.Archive.OriginalSize == null && !library.Preferences.ArchiveInPlace,
+            "Older archives can be detected from their headers and keep their saved destination defaults");
+        game.Archive = game.Archive with { Algorithm = ArchiveAlgorithm.Lzma2, OriginalSize = 150L * 1024 * 1024 * 1024 };
+        library.Preferences.ArchiveInPlace = true;
         store.Save(library);
         using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
         var data = json.RootElement;
         Check(data.GetProperty("Games")[0].TryGetProperty("Archive", out var archive) &&
             archive.GetProperty("InstallRoot").GetString() == "C:/Games/Fixture" &&
-            archive.GetProperty("File").GetString() == "D:/Archives/fixture.tar.xz",
+            archive.GetProperty("File").GetString() == "D:/Archives/fixture.tar.xz" &&
+            archive.GetProperty("Algorithm").GetInt32() == 0 &&
+            archive.GetProperty("OriginalSize").GetInt64() == game.Archive.OriginalSize,
             "Archive profile retains the completed archive and original install across saves");
         var preferences = data.GetProperty("Preferences");
         Check(preferences.GetProperty("ArchiveDirectory").GetString() == "D:/Archives" &&
             preferences.GetProperty("ArchiveAlgorithm").GetInt32() == 1 &&
-            preferences.GetProperty("ArchiveEffort").GetInt32() == 2,
-            "Archive directory, algorithm and effort persist independently");
+            preferences.GetProperty("ArchiveEffort").GetInt32() == 2 &&
+            preferences.GetProperty("ArchiveInPlace").GetBoolean(),
+            "Archive directory, algorithm, effort and location default persist independently");
     }
 
     private sealed class SteamImageResponse : HttpMessageHandler
@@ -271,12 +279,37 @@ internal static class CoreTests
             Directory.CreateDirectory(Path.Combine(profileRoot, "music"));
             File.WriteAllBytes(Path.Combine(profileRoot, "music", "sample.wav"), new byte[9]);
             File.WriteAllBytes(Path.Combine(profileRoot, "library.json"), new byte[20]);
-            var actualVolume = ProfileStorage.Measure(profileRoot);
-            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
+            var storageWatch = Directory.CreateDirectory(Path.Combine(root, "storage-fixture-games")).FullName;
+            var installed = Directory.CreateDirectory(Path.Combine(storageWatch, "Installed")).FullName;
+            var gameBin = Directory.CreateDirectory(Path.Combine(installed, "Bin")).FullName;
+            var installedExecutable = Path.Combine(gameBin, "game.exe");
+            var otherExecutable = Path.Combine(gameBin, "other.exe");
+            var looseExecutable = Path.Combine(storageWatch, "loose.exe");
+            var pending = Path.Combine(storageWatch, "pending.exe");
+            var archive = Path.Combine(installed, "archived.tar.zst");
+            var profileArchive = Path.Combine(profileRoot, "archived.tar.xz");
+            File.WriteAllBytes(installedExecutable, new byte[10]);
+            File.WriteAllBytes(otherExecutable, new byte[15]);
+            File.WriteAllBytes(Path.Combine(installed, "data.bin"), new byte[25]);
+            File.WriteAllBytes(looseExecutable, new byte[5]);
+            File.WriteAllBytes(pending, new byte[90]);
+            File.WriteAllBytes(archive, new byte[40]);
+            File.WriteAllBytes(profileArchive, new byte[60]);
+            File.WriteAllBytes(Path.Combine(storageWatch, "untracked.tar.zst"), new byte[80]);
+            ProfileStorage.GamePaths[] storageGames =
+            [
+                new(installedExecutable, null, true), new(otherExecutable, null, true), new(looseExecutable, null, true),
+                new(pending, null, false), new(pending, archive, false), new(null, archive, false),
+                new(null, profileArchive, false), new(null, Path.Combine(storageWatch, "missing.tar.zst"), false)
+            ];
+            var actualVolume = ProfileStorage.Measure(profileRoot, storageWatch, storageGames);
+            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Installed == 55 &&
+                actualVolume.Archives == 100 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
                 "Storage reads the volume containing the fixture profile");
-            var usage = ProfileStorage.Measure(profileRoot, 1000, 300);
-            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Other == 630 && usage.Free == 300,
-                "Volume categories count nested game media once and include other used and free space");
+            var usage = ProfileStorage.Measure(profileRoot, storageWatch, storageGames, 1000, 300);
+            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 100 &&
+                usage.Other == 475 && usage.Free == 300,
+                "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();

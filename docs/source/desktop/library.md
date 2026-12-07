@@ -50,9 +50,20 @@ Home and the collection browser draw up to four mosaic tiles from the collection
 
 The collapsible Library and Collections lists have separate sort controls and Add new actions. Home’s Library, Collections, and collection members use the shared choice picker. Games support title in either direction, playtime, last launched, newest added, and newest released. Collections support name in either direction, cumulative playtime, newest created, and quantity of games. Unknown dates sort after known dates. The Home library and collection browser share their sort choices with the corresponding sidebar list. Discoveries remains available through the status bar.
 
-Both sidebar headings use the same semibold title style and a smaller, light-weight sort label on the same vertical centre. An open section takes the height of its complete list and Add new button. Opening or closing animates that height with the Mods warning panel’s easing. Reduced Motion applies it immediately. The shared scroll area follows the resulting height, including when both sections are collapsed.
+Both sidebar headings use the same semibold title style and a smaller, light-weight sort label on the same vertical centre. An open section takes the height of its complete list and Add new button. Opening or closing animates that height with the Mods warning panel’s easing. Reduced Motion applies it immediately. The shared scroll area follows the resulting height, including when both sections are collapsed. Visible headings can anchor the scroll position when a section expands below them.
 
 With motion enabled, games on a collection member page that were also visible on the previous page move from their former positions. Changing the sort order still returns to page one. Reduce Motion applies the new order immediately.
+
+## `avalonia/LGLauncher.Desktop/SidebarGamePanel.cs`
+
+Realizes the sidebar game rows that intersect the shared viewport and one adjacent row on either side where available. Preparing an adjacent row starts the game icon request before the row scrolls into view. The panel keeps a focused row available during scrolling and reuses other containers as they leave the buffer.
+
+The panel estimates row positions with the shared standard row height and uses the measured heights of realized rows to account for wrapped transfer status. It stores those measurements for the current list order and available width. Visible rows can anchor the scroll position, and the sidebar’s existing clip controls what is drawn during section transitions.
+
+- **Depends on** Avalonia’s item container generator, focus tracking, and effective viewport, and the standard sidebar row-height resource supplied by `Launcher.axaml`.
+- **Used by** the `LibraryGames` list. The unified sidebar fixture checks buffered realization, wrapped transfer status, and access to each section in the shared scroll area.
+
+[Game row panel](../../../avalonia/LGLauncher.Desktop/SidebarGamePanel.cs) · [Sidebar template](app.md#avalonialglauncherdesktoplauncheraxaml) · [Verification](verification.md#avalonialglauncherdesktoplauncherverificationcs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.CollectionIcons.cs`
 

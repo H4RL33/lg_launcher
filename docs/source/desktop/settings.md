@@ -35,6 +35,8 @@ Renders Appearance, Library, and About. About places release notes for the insta
 
 `CompactToggle` builds caption-free switches for settings, mod dialogs, and RSS subscription rows. The switch track occupies the full width of the control so it aligns with neighbouring buttons at the end of a row.
 
+`SettingsActionRow` and `AddSettingsActionRow` align actions to the right of their labels and insert a rule between consecutive rows. Mods and Storage share these builders.
+
 Library → Game Details contains the Windows **Theme music** toggle, off by default. When enabled, game details play a local custom or matched Steam soundtrack track while the launcher is active. [Theme music](steam.md)
 
 Library → General enables playtime tracking on new and existing profiles by default. Turning it off hides duration statistics and playtime sorts while keeping launch dates. The compact trash button sits at the right edge and shares the symbolic delete styling used in Mods. It opens the shared destructive confirmation and saves the cleared durations as one profile change.
@@ -62,9 +64,11 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
 
-The Game archives section configures the destination, algorithm and effort for lossless game archives. [Game archives](archives.md)
+The Game archives section configures the destination, algorithm and effort defaults for lossless game archives. It also lists archived games with original and compressed sizes and a Restore action. [Game archives](archives.md)
 
-Builds the Storage destination in Settings. The segmented volume bar uses theme brushes, a readable name and a four-row legend with byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread and refreshes measured savings as the cache changes. The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
+Builds the Storage destination in Settings. The volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. It uses theme brushes, an accessible name, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
+
+The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
 
 The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
 
@@ -103,7 +107,7 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 The launcher publishes its selected font through the application styles so native popups, dialog fields, editable suggestions, menus and footer fly-outs use the same family. A local font choice still takes precedence for content such as RSS code. Choice menus and collection rule suggestions use the same panel and row padding tokens.
 
-The shared game menu offers Archive for eligible installed titles and Unarchive for archived titles. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
+The shared game menu offers Archive for eligible installed titles and Restore for archived titles. The Archive dialog starts with the Storage defaults and accepts independent choices for the current title. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
 
 Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 
@@ -119,7 +123,7 @@ The Steam App ID field accepts a numeric ID or a title query in Add game, Edit g
 
 **Manage metadata** opens from the game context menu and the left side of the **Edit game** footer. Opening it from Edit game preserves the parent form and returns focus there when the child dialog closes. [Game media](steam.md)
 
-Confirmation dialogs can use the shared red button treatment for the submit action. The cached mod download confirmation uses that treatment.
+Confirmation dialogs can use the shared red button treatment for the submit action. Removing a game, a cached mod download, or missing executable entries uses that treatment and focuses Cancel when the dialog opens. [Library maintenance](app.md#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
 
 `ShowFirstUsagePrompts` runs on startup for new and reset profiles. It presents the usage disclosure first and then offers automatic updates on builds that support in-app updates.
 

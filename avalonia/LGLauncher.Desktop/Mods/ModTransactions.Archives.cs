@@ -31,11 +31,11 @@ internal sealed partial class ModTransactions
     internal string GetArchiveInstallationPath(Guid id) => Folder(id);
 
     internal void StageArchiveInstallation(ModArchiveInstallation installation, string liveGameRoot, string? stagedGameRoot,
-        string stagedInstallation, CancellationToken token)
+        string stagedInstallation, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
     {
         if (FindArchiveInstallation(liveGameRoot) != installation)
             throw new InvalidDataException("The managed mod installation changed before archiving.");
-        GameArchiveFiles.CopyDirectory(installation.LiveFolder, stagedInstallation, token);
+        GameArchiveFiles.CopyDirectory(installation.LiveFolder, stagedInstallation, token, checkpoint);
         var record = ReadArchiveRecord(installation.Id, stagedInstallation, liveGameRoot);
         var liveTarget = CaptureArchiveTarget(record, liveGameRoot);
         if (!record.Target.SameFolder(liveTarget))

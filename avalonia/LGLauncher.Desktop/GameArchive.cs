@@ -30,10 +30,14 @@ internal static class GameArchive
 
     private sealed record Manifest(int Version, ArchiveAlgorithm Algorithm, string Executable, List<Entry> Entries);
 
-    public static Task CreateAsync(string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
-        ArchiveEffort effort, string? modData, IProgress<int>? progress, CancellationToken token) =>
-        RunAsync(async () =>
+    public static async Task<long> CreateAsync(string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
+        ArchiveEffort effort, string? modData, IProgress<int>? progress, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint = null)
+    {
+        long originalSize = 0;
+        await RunAsync(async () =>
         {
+            if (checkpoint != null) await checkpoint(token);
             var roots = Roots(source, modData);
             var outputPath = Path.GetFullPath(archivePath);
             foreach (var root in roots.Values)
@@ -42,16 +46,20 @@ internal static class GameArchive
 
             var executable = GameRoot + "/" + executableRelative.Replace('\\', '/');
             ValidateName(executable);
-            var entries = Scan(roots, token);
+            var entries = await ScanAsync(roots, token, checkpoint);
             if (!entries.Any(entry => PathComparer.Equals(entry.Name, executable) && !entry.Directory))
                 throw new InvalidDataException("The game executable is missing from the archive source.");
 
             progress?.Report(5);
-            entries = await HashSourcesAsync(roots, entries, new ProgressRange(progress, 5, 29, entries), token);
+            entries = await HashSourcesAsync(roots, entries, new ProgressRange(progress, 5, 29, entries), token, checkpoint);
             var manifest = new Manifest(Version, algorithm, executable, entries);
-            var metadata = JsonSerializer.SerializeToUtf8Bytes(manifest);
+            var metadataPath = Path.Combine(Path.GetDirectoryName(outputPath)!, $".loosey-archive-{Guid.NewGuid():N}.manifest");
+            await using var metadata = new FileStream(metadataPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+                BufferSize, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            await JsonSerializer.SerializeAsync(metadata, manifest, cancellationToken: token);
             if (metadata.Length > ManifestLimit)
                 throw new InvalidDataException("The game archive metadata is too large.");
+            metadata.Position = 0;
 
             var created = false;
             try
@@ -63,8 +71,7 @@ internal static class GameArchive
                     await GameArchiveCompression.WriteAsync(output, algorithm, effort, async (stream, writeToken) =>
                     {
                         await using var writer = new TarWriter(stream, TarEntryFormat.Pax, leaveOpen: true);
-                        using var metadataStream = new MemoryStream(metadata);
-                        await writer.WriteEntryAsync(MakeTarEntry(ManifestName, false, DateTime.UnixEpoch, metadataStream), writeToken);
+                        await writer.WriteEntryAsync(MakeTarEntry(ManifestName, false, DateTime.UnixEpoch, metadata), writeToken);
                         foreach (var entry in entries)
                         {
                             writeToken.ThrowIfCancellationRequested();
@@ -80,14 +87,15 @@ internal static class GameArchive
                             await writer.WriteEntryAsync(tarEntry, writeToken);
                             compressionProgress.Advance(0);
                         }
-                    }, token);
+                    }, token, checkpoint);
                     await output.FlushAsync(token);
                     output.Flush(flushToDisk: true);
                 }
 
-                var verified = await ReadAsync(outputPath, null, progress, 74, token);
+                var verified = await ReadAsync(outputPath, null, progress, 74, token, checkpoint: checkpoint);
                 if (verified.Algorithm != algorithm || verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
                     throw new InvalidDataException("The compressed archive does not match the installation that was read.");
+                originalSize = OriginalGameBytes(verified);
             }
             catch
             {
@@ -96,9 +104,40 @@ internal static class GameArchive
                 throw;
             }
         }, token);
+        return originalSize;
+    }
+
+    public static async Task<long> ReadOriginalSizeAsync(string path, CancellationToken token)
+    {
+        long originalSize = 0;
+        await RunAsync(async () =>
+        {
+            EnsureRealPath(path);
+            await using var input = OpenFile(path, FileMode.Open, FileAccess.Read);
+            await using var decoded = GameArchiveCompression.OpenReader(input, out var algorithm, token);
+            using var boundedTar = new GameArchiveTarStream(decoded);
+            using var reader = new TarReader(boundedTar, leaveOpen: true);
+            originalSize = OriginalGameBytes(await ReadManifestAsync(reader, algorithm, token));
+        }, token);
+        return originalSize;
+    }
+
+    private static long OriginalGameBytes(Manifest manifest)
+    {
+        try
+        {
+            return manifest.Entries.Where(entry => entry.Name.StartsWith(GameRoot + "/", StringComparison.Ordinal))
+                .Sum(entry => entry.Length);
+        }
+        catch (OverflowException error)
+        {
+            throw new InvalidDataException("The archive reports an invalid original size.", error);
+        }
+    }
 
     public static Task ExtractAsync(string archivePath, string destination, string? modDataDestination,
-        IProgress<int>? progress, CancellationToken token) => RunAsync(async () =>
+        IProgress<int>? progress, CancellationToken token, ArchiveAlgorithm? expectedAlgorithm = null,
+        Func<CancellationToken, Task>? checkpoint = null) => RunAsync(async () =>
         {
             var sourcePath = Path.GetFullPath(archivePath);
             var roots = Roots(destination, modDataDestination);
@@ -108,22 +147,19 @@ internal static class GameArchive
                 RequireNewPath(root);
             }
 
-            await ReadAsync(sourcePath, roots, progress, 0, token);
+            await ReadAsync(sourcePath, roots, progress, 0, token, expectedAlgorithm, checkpoint);
         }, token);
 
-    public static Task ValidateSourceAsync(string source, CancellationToken token) =>
-        RunAsync(() =>
-        {
-            Scan(Roots(source, null), token);
-            return Task.CompletedTask;
-        }, token);
+    public static Task ValidateSourceAsync(string source, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null) =>
+        RunAsync(() => ScanAsync(Roots(source, null), token, checkpoint), token);
 
-    public static Task VerifySourceAsync(string archivePath, string source, string? modData, CancellationToken token) =>
+    public static Task VerifySourceAsync(string archivePath, string source, string? modData, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint = null) =>
         RunAsync(async () =>
         {
-            var manifest = await ReadAsync(archivePath, null, null, 0, token);
+            var manifest = await ReadAsync(archivePath, null, null, 0, token, checkpoint: checkpoint);
             var roots = Roots(source, modData);
-            var entries = await HashSourcesAsync(roots, Scan(roots, token), null, token);
+            var entries = await HashSourcesAsync(roots, await ScanAsync(roots, token, checkpoint), null, token, checkpoint);
             var expected = manifest.Entries.ToDictionary(entry => entry.Name, StringComparer.Ordinal);
             if (entries.Count != expected.Count || entries.Any(entry =>
                     !expected.TryGetValue(entry.Name, out var previous) || previous with { Accessed = entry.Accessed } != entry))
@@ -152,7 +188,8 @@ internal static class GameArchive
         }
     }
 
-    private static List<Entry> Scan(Dictionary<string, string> roots, CancellationToken token)
+    private static async Task<List<Entry>> ScanAsync(Dictionary<string, string> roots, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint)
     {
         var entries = new List<Entry>();
         var pending = new Stack<(string Name, string Path)>(roots.Reverse().Select(root => (root.Key, root.Value)));
@@ -162,6 +199,7 @@ internal static class GameArchive
         while (pending.TryPop(out var item))
         {
             token.ThrowIfCancellationRequested();
+            if (checkpoint != null) await checkpoint(token);
             ValidateName(item.Name);
             if (!seen.Add(item.Name) || entries.Count >= EntryLimit)
                 throw new InvalidDataException($"The archive contains too many paths or conflicting names: {item.Path}");
@@ -180,6 +218,8 @@ internal static class GameArchive
             {
                 foreach (var child in Directory.EnumerateFileSystemEntries(item.Path))
                 {
+                    token.ThrowIfCancellationRequested();
+                    if (checkpoint != null) await checkpoint(token);
                     var name = Path.GetFileName(child);
                     if (entries.Count + pending.Count >= EntryLimit)
                         throw new InvalidDataException($"The archive contains too many paths: {item.Path}");
@@ -191,7 +231,7 @@ internal static class GameArchive
     }
 
     private static async Task<List<Entry>> HashSourcesAsync(Dictionary<string, string> roots, List<Entry> entries,
-        ProgressRange? progress, CancellationToken token)
+        ProgressRange? progress, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
@@ -199,6 +239,7 @@ internal static class GameArchive
             for (var index = 0; index < entries.Count; index++)
             {
                 token.ThrowIfCancellationRequested();
+                if (checkpoint != null) await checkpoint(token);
                 var entry = entries[index];
                 if (!entry.Directory)
                 {
@@ -206,7 +247,7 @@ internal static class GameArchive
                     EnsureRealPath(path);
                     await using var input = OpenFile(path, FileMode.Open, FileAccess.Read);
                     GameArchiveFileSystem.ValidateFileHandle(path, input.SafeFileHandle, entry.Length);
-                    var digest = await HashCopyAsync(input, null, buffer, entry.Length, progress, token);
+                    var digest = await HashCopyAsync(input, null, buffer, entry.Length, progress, token, checkpoint);
                     entries[index] = entry with { Digest = digest };
                 }
                 progress?.Advance(0);
@@ -221,11 +262,15 @@ internal static class GameArchive
     }
 
     private static async Task<Manifest> ReadAsync(string archivePath, Dictionary<string, string>? roots,
-        IProgress<int>? progress, int progressStart, CancellationToken token)
+        IProgress<int>? progress, int progressStart, CancellationToken token, ArchiveAlgorithm? expectedAlgorithm = null,
+        Func<CancellationToken, Task>? checkpoint = null)
     {
+        if (checkpoint != null) await checkpoint(token);
         EnsureRealPath(archivePath);
         await using var input = OpenFile(archivePath, FileMode.Open, FileAccess.Read);
-        await using var decoded = GameArchiveCompression.OpenReader(input, out var algorithm, token);
+        await using var decoded = GameArchiveCompression.OpenReader(input, out var algorithm, token, checkpoint);
+        if (expectedAlgorithm is { } expected && algorithm != expected)
+            throw new InvalidDataException("The archive compression format does not match its library record.");
         using var boundedTar = new GameArchiveTarStream(decoded);
         using var reader = new TarReader(boundedTar, leaveOpen: true);
         var manifest = await ReadManifestAsync(reader, algorithm, token);
@@ -357,12 +402,13 @@ internal static class GameArchive
         ticks >= DateTime.FromFileTimeUtc(0).Ticks && ticks <= DateTime.MaxValue.Ticks;
 
     private static async Task<string> HashCopyAsync(Stream input, Stream? output, byte[] buffer, long length,
-        ProgressRange? progress, CancellationToken token)
+        ProgressRange? progress, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long copied = 0;
         while (copied < length)
         {
+            if (checkpoint != null) await checkpoint(token);
             var count = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, length - copied)), token);
             if (count == 0)
                 throw new InvalidDataException("The archive or installation file ended unexpectedly.");

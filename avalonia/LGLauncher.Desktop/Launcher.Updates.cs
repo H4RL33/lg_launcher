@@ -65,7 +65,8 @@ internal sealed partial class Launcher
     {
         if (!_automaticUpdatePending || !_ready || _verification || _closed) return;
         if (!_library.Preferences.AutomaticUpdates) { _automaticUpdatePending = false; return; }
-        if (_updateInstall != null || _modFileOperation || _archiveOperation || _playing.Count > 0 || _editingArtwork || DialogHost.HasModal) return;
+        if (_updateInstall != null || _modFileOperation || _archiveOperation || _checkingMissingExecutables ||
+            _playing.Count > 0 || _editingArtwork || DialogHost.HasModal) return;
         _automaticUpdatePending = false;
         _ = InstallUpdate(true);
     }
@@ -137,6 +138,7 @@ internal sealed partial class Launcher
             if (!_closed)
             {
                 RefreshUpdateActions();
+                TryReviewMissingExecutables();
                 TryAutomaticUpdate();
             }
         }

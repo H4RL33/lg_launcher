@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Formats.Tar;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -31,6 +32,7 @@ internal static class GameArchiveVerification
 
         foreach (var algorithm in Enum.GetValues<ArchiveAlgorithm>())
         {
+            await Task.Run(() => VerifyCheckpointsAsync(algorithm, payload, token), token);
             var suffix = algorithm == ArchiveAlgorithm.Lzma2 ? ".tar.xz" : ".tar.zst";
             var archive = Path.Combine(fixture.FullName, algorithm + suffix);
             var restored = Path.Combine(fixture.FullName, "restored-" + algorithm);
@@ -135,6 +137,98 @@ internal static class GameArchiveVerification
             Accessed = timestamp.Ticks,
             Attributes = directory ? FileAttributes.Directory : FileAttributes.Normal
         };
+    }
+
+    private static async Task VerifyCheckpointsAsync(ArchiveAlgorithm algorithm, byte[] payload, CancellationToken token)
+    {
+        using var framed = new CheckpointFixtureStream();
+        var resumeWriter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateAfterFirstWrite = false;
+        var write = GameArchiveCompression.WriteAsync(framed, algorithm, ArchiveEffort.Fast, async (stream, writeToken) =>
+        {
+            await stream.WriteAsync(payload.AsMemory(0, 4096), writeToken);
+            gateAfterFirstWrite = true;
+            await stream.WriteAsync(payload.AsMemory(4096), writeToken);
+        }, token, writeToken => gateAfterFirstWrite ? resumeWriter.Task.WaitAsync(writeToken) : Task.CompletedTask);
+        try
+        {
+            await Task.WhenAny(write, framed.Persisted.Task).WaitAsync(TimeSpan.FromSeconds(10), token);
+            if (write.IsCompleted)
+                await write;
+            Require(!write.IsCompleted, "writer waiting at a frame boundary");
+            Require(await framed.Persisted.Task == 4096, "partial frame checkpoint written before waiting");
+        }
+        finally
+        {
+            resumeWriter.TrySetResult();
+        }
+        await write.WaitAsync(TimeSpan.FromSeconds(10), token);
+
+        using (var reader = GameArchiveCompression.OpenReader(framed, out var detected, token))
+        {
+            Require(detected == algorithm, "framed codec detection");
+            using var restored = new MemoryStream();
+            await reader.CopyToAsync(restored, token);
+            Require(restored.ToArray().SequenceEqual(payload), "independent compressed frames");
+        }
+
+        using var legacy = new MemoryStream();
+        await GameArchiveCompression.WriteAsync(legacy, algorithm, ArchiveEffort.Fast,
+            (stream, writeToken) => stream.WriteAsync(payload, writeToken).AsTask(), token);
+        foreach (var source in new[] { framed, legacy })
+        {
+            var resumeReader = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pauseReader = false;
+            using var reader = GameArchiveCompression.OpenReader(source, out _, token,
+                readToken => pauseReader ? resumeReader.Task.WaitAsync(readToken) : Task.CompletedTask);
+            var restored = new byte[payload.Length];
+            await reader.ReadExactlyAsync(restored.AsMemory(0, 256), token);
+            pauseReader = true;
+            var pending = reader.ReadExactlyAsync(restored.AsMemory(256), token).AsTask();
+            var waiting = !pending.IsCompleted;
+            resumeReader.SetResult();
+            Require(waiting, "reader waiting with an open frame");
+            await pending.WaitAsync(TimeSpan.FromSeconds(10), token);
+            var end = await reader.ReadAsync(new byte[1], token);
+            Require(restored.SequenceEqual(payload) && end == 0, "reopening at the decoded cursor");
+        }
+
+        var bytes = framed.ToArray();
+        var damaged = (byte[])bytes.Clone();
+        damaged[damaged.Length / 2] ^= 0x10;
+        var oversized = (byte[])bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(oversized.AsSpan(CheckpointGameArchiveStream.Magic.Length + 1), Int32.MaxValue);
+        await RejectFrame(damaged);
+        await RejectFrame(oversized);
+        await RejectFrame(bytes[..^1]);
+        await RejectFrame([.. bytes, 1]);
+
+        async Task RejectFrame(byte[] input)
+        {
+            using var source = new MemoryStream(input);
+            await ExpectRejectedAsync(async () =>
+            {
+                using var reader = GameArchiveCompression.OpenReader(source, out _, token);
+                await reader.CopyToAsync(Stream.Null, token);
+            });
+        }
+    }
+
+    private sealed class CheckpointFixtureStream : MemoryStream
+    {
+        public TaskCompletionSource<int> Persisted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            var offset = CheckpointGameArchiveStream.Magic.Length + 1;
+            if (Length >= offset + sizeof(int))
+            {
+                var rawLength = BinaryPrimitives.ReadInt32LittleEndian(GetBuffer().AsSpan(offset));
+                if (rawLength > 0)
+                    Persisted.TrySetResult(rawLength);
+            }
+            return base.FlushAsync(cancellationToken);
+        }
     }
 
     private static async Task ExpectRejectedAsync(Func<Task> action)

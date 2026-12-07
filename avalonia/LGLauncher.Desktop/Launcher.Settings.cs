@@ -367,6 +367,22 @@ internal sealed partial class Launcher
         };
     }
 
+    private static Grid SettingsActionRow(Control details, Control actions)
+    {
+        details.VerticalAlignment = VerticalAlignment.Center;
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        actions.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(actions, 1);
+        return new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 12, Children = { details, actions } };
+    }
+
+    private void AddSettingsActionRow(StackPanel list, Control row)
+    {
+        if (list.Children.Count > 0)
+            list.Children.Add(new Border { Height = 1, Background = this.FindResource("LG.Line") as IBrush });
+        list.Children.Add(row);
+    }
+
     private static ToggleSwitch CompactToggle(bool isChecked = false) => new()
     {
         Classes = { "lg-compact" },
@@ -713,6 +729,7 @@ internal sealed partial class Launcher
         if (_motion) tooltipMotion.Add(new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(150) });
         Application.Current!.Resources["LG.TooltipMotion"] = tooltipMotion;
         if (_motion) return;
+        SettleFooterFlyoutMotion();
         CancelMotion();
         SmoothScroll.Cancel(ContentScroll);
         ResetArtworkParallax(immediate: true);

@@ -70,6 +70,21 @@ internal sealed partial class Launcher
         File.WriteAllBytes(invalid, [1, 2, 3]);
 
         var previousSize = (Width, Height);
+        var install = Directory.CreateDirectory(Path.Combine(reports, "storage-installed")).FullName;
+        var executable = Path.Combine(install, "installed.exe");
+        var archive = Path.Combine(reports, "storage-fixture.tar.zst");
+        const int installedBytes = 1536;
+        const int archiveBytes = 3072;
+        File.WriteAllBytes(executable, new byte[installedBytes]);
+        File.WriteAllBytes(archive, new byte[archiveBytes]);
+        var installedGame = new Game { Title = "Storage fixture install", Path = executable };
+        var archivedGame = new Game
+        {
+            Title = "Storage fixture archive",
+            Path = Path.Combine(reports, "storage-restored", "archived.exe"),
+            Archive = new GameArchiveRecord { File = archive, InstallRoot = Path.Combine(reports, "storage-restored") }
+        };
+        _library.Games.AddRange([installedGame, archivedGame]);
         Navigate(Page.Storage);
         await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Free space"),
             "Storage did not finish measuring the profile volume.");
@@ -99,11 +114,18 @@ internal sealed partial class Launcher
             (Width, Height) = size;
             await Task.Delay(100);
             UpdateLayout();
-            Require(PageBody.GetVisualDescendants().OfType<Grid>().Any(bar => bar.Name == "StorageVolumeBar" &&
-                bar.ColumnDefinitions.Count == 4 && !string.IsNullOrEmpty(AutomationProperties.GetName(bar))),
+            var bar = PageBody.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "StorageVolumeBar");
+            var legend = AutomationProperties.GetName(bar).Split(", ");
+            string[] names = ["Installed games", "Game archives", "Game assets", "Other launcher data", "Other", "Free space"];
+            Require(bar.ColumnDefinitions.Count == names.Length && legend.Length == names.Length &&
+                names.Zip(legend).All(pair => pair.Second.StartsWith(pair.First + " ", StringComparison.Ordinal)) &&
+                legend[0] == $"Installed games {FormatWebTransferSize(installedBytes)}" &&
+                legend[1] == $"Game archives {FormatWebTransferSize(archiveBytes)}",
                 "The storage bar lost a segment or its accessible description.");
             Capture(Path.Combine(reports, $"storage-{size.Item1}.png"));
         }
+        _library.Games.Remove(installedGame);
+        _library.Games.Remove(archivedGame);
         toggle.IsChecked = false;
         (Width, Height) = previousSize;
         Navigate(Page.Home);

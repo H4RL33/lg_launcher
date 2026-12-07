@@ -125,9 +125,13 @@ An in-place ReShade upgrade verifies the installed standard DLL, then journals t
 
 Vulkan applies its game activation file via the same journal after validating or registering the shared layer. A registration failure rolls back the game operation. Verification reports missing or invalid shared registrations and allows normal edits to the activation INI. Uninstall archives edited activation settings before removing the game file.
 
+Library maintenance retires matching active manifests under the mod operation lock. It preserves the retired records, original backups, deployed files and shared packages. A failed library save restores the active manifests, and an outstanding mod journal blocks retirement. [Library maintenance](app.md#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
 ## `avalonia/LGLauncher.Desktop/Mods/ModTransactions.Archives.cs`
 
 Serializes game archive operations with mod installation, uninstall, and recovery. A pending mod journal, an overlapping target, or conflicting file ownership blocks archiving. **Keep managed mods** copies the per-game record, rollback files, and saved configurations with the installed game. Restore checks that the record belongs to the original install root, the staged game includes its rendering executable, and the rollback files match their stored hashes. The existing mod verification flow checks the restored build and shared Vulkan layer.
+
+Copying managed mod data into archive staging cooperates with the gameplay pause between chunks. [Game archives](archives.md)
 
 **Remove managed mods** applies full uninstall to staging. It requires an unambiguous removal, restores verified originals, excludes managed additions, and saves edited INIs to the staged mod record. The archive operation publishes the inactive record after verifying the archive and keeps the live record recoverable until publication. Inactive records from earlier uninstalls stay in the profile with their saved configurations. Shared package caches and machine-wide dependencies stay in place. [Mod harness](../../../tests/Verify-AvaloniaMods.ps1)
 

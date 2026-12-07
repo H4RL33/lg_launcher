@@ -67,13 +67,14 @@ internal sealed partial class Launcher
 
     private Task<bool> ShowModal(ModalDialog dialog)
     {
-        StatusFlyoutPopup.IsOpen = false;
+        DismissFooterFlyout();
         if (_closed) return Task.FromResult(false);
         dialog.Closed += (_, _) =>
         {
             CancelMotion(dialog);
             Dispatcher.UIThread.Post(() =>
             {
+                TryReviewMissingExecutables();
                 TryShowContributionReminder();
                 TryAutomaticUpdate();
             }, DispatcherPriority.Background);
@@ -711,28 +712,12 @@ internal sealed partial class Launcher
         menu.Opening += (_, _) => refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
         refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
         menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
-        if (game.Archive != null || _library.Preferences.ArchiveDirectory != null)
-        {
-            var archive = menu.AddAction(game.Archive == null ? "Archive" : "Unarchive",
-                () => _ = ManageGameArchive(game), "LG.Icon.Archive");
-            archive.IsEnabled = ArchiveAvailable(game);
-            menu.Opening += (_, _) => archive.IsEnabled = ArchiveAvailable(game);
-        }
+        var archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
+            () => _ = ManageGameArchive(game), "LG.Icon.Archive");
+        archive.IsEnabled = ArchiveAvailable(game);
+        menu.Opening += (_, _) => archive.IsEnabled = ArchiveAvailable(game);
         menu.AddSeparator();
-        menu.AddAction("Remove from library", async () =>
-        {
-            if (_playing.Contains(game.Id) || _archiveOperation) { Status("Wait for the game or file operation to finish."); return; }
-            var fileKept = game.Archive == null ? "Its executable will stay on disk." : "Its archive will stay on disk.";
-            if (!await Confirm("Remove game", $"Remove “{game.Title}” from your library? {fileKept}", "Remove game")) return;
-            _library.Games.Remove(game);
-            _pendingMatches.Remove(game);
-            _entries.Remove(game);
-            if (!String.IsNullOrWhiteSpace(game.Path) && !_library.IgnoredPaths.Contains(game.Path, StringComparer.OrdinalIgnoreCase))
-                _library.IgnoredPaths.Add(game.Path);
-            if (Save()) Status("Game removed.");
-            Navigate(Page.Home);
-            Scan();
-        }, "LG.Icon.Delete", destructive: true);
+        menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
         return menu;
     }
 
