@@ -1,10 +1,10 @@
 # Loosey Launcher v0.2.0-next.6
 
-To receive this release, choose **Next preview** in **Settings ? About ? Version & Updates**.
+To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Set **Use my Windows account as owner on restore** in **Settings ? Storage ? Game archives** to preselect it for new archives. You can override the choice for each game.
+- Set **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can override the choice for each game.
 
 ## Changed
 
