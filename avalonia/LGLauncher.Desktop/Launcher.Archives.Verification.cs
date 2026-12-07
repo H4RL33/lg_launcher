@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -125,9 +126,12 @@ internal sealed partial class Launcher
             await WaitFor(() => PageBody.GetVisualDescendants().OfType<LandscapeGameCard>().Any(card =>
                 card.Title == game.Title && card.IsArchived && card.Artwork is Bitmap image && IsGrayscale(image)),
                 "The archived landscape card did not render grayscale artwork.");
-            Require(PageBody.GetVisualDescendants().OfType<GameCard>().Any(card => card.Title == game.Title && card.IsArchived),
-                "The archived portrait did not expose its badge state.");
             Capture(Path.Combine(root, $"archived-home-{size.Width}.png"));
+            // The Library grid can start below the viewport at narrow widths.
+            ContentScroll.Offset = new Vector(0, ContentScroll.Extent.Height);
+            await WaitFor(() => PageBody.GetVisualDescendants().OfType<GameCard>().Any(card => card.Title == game.Title && card.IsArchived),
+                "The archived Home Library portrait did not expose its badge state after scrolling.");
+            Capture(Path.Combine(root, $"archived-home-library-{size.Width}.png"));
 
             var collection = _library.Collections.First(item => game.CollectionIds.Contains(item.Id));
             Navigate(Page.Collections, collection);
