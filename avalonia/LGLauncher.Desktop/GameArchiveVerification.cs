@@ -22,6 +22,8 @@ internal static class GameArchiveVerification
         Require(GameArchiveCompression.LeavesLessThanReserve(6145, 10240) &&
             !GameArchiveCompression.LeavesLessThanReserve(6144, 10240),
             "custom memory warning starts below the 4 GiB reserve");
+        if (Environment.ProcessorCount > 2)
+            await VerifySystemPoolGrowthAsync(token);
         var fixture = Directory.CreateDirectory(Path.Combine(root, "archive-codec"));
         var source = Directory.CreateDirectory(Path.Combine(fixture.FullName, "game"));
         var mods = Directory.CreateDirectory(Path.Combine(fixture.FullName, "mods"));
@@ -150,6 +152,32 @@ internal static class GameArchiveVerification
             Accessed = timestamp.Ticks,
             Attributes = directory ? FileAttributes.Directory : FileAttributes.Normal
         };
+    }
+
+    private static async Task VerifySystemPoolGrowthAsync(CancellationToken token)
+    {
+        const ArchiveAlgorithm algorithm = ArchiveAlgorithm.Lzma2;
+        const ArchiveEffort effort = ArchiveEffort.Fast;
+        var allowance = GameArchiveCompression.WorkerMemoryMiB(algorithm, effort);
+        long available = GameArchiveCompression.SystemReserveMiB + allowance;
+        var frame = new byte[CheckpointGameArchiveStream.FrameSize(algorithm)];
+        var reported = 0;
+        using var archive = new MemoryStream();
+        using (var writer = CheckpointGameArchiveStream.OpenWriter(archive, algorithm, effort, _ => Task.CompletedTask,
+            token, GameArchiveCompression.SystemMemoryBudget, _ => reported++, frame.LongLength * 3, () => available))
+        {
+            await writer.WriteAsync(frame, token);
+            available = GameArchiveCompression.SystemReserveMiB + allowance - 1;
+            await writer.WriteAsync(frame, token);
+            Require(reported == 1, "system pool stays at one worker below the growth threshold");
+
+            available = GameArchiveCompression.SystemReserveMiB + 2L * allowance;
+            await Task.Delay(1050, token);
+            await writer.WriteAsync(frame, token);
+            Require(reported == 1, "system pool rechecks available memory and sends another frame without draining");
+            await writer.FinishAsync(token);
+        }
+        Require(reported == 3, "growing the system pool preserves all frames");
     }
 
     private static async Task VerifyParallelFramesAsync(ArchiveAlgorithm algorithm, CancellationToken token)

@@ -36,6 +36,21 @@ internal sealed class ArchiveCompressionWorker : IDisposable
 
     internal Stream Result => _process.StandardOutput.BaseStream;
 
+    internal long UnusedAllowanceMiB(int workerMiB)
+    {
+        try
+        {
+            _process.Refresh();
+            // Credit only allocations reflected in both physical memory and commit estimates.
+            var inUseMiB = Math.Min(_process.WorkingSet64, _process.PrivateMemorySize64) / (1024 * 1024);
+            return Math.Max(0, workerMiB - inUseMiB);
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return workerMiB;
+        }
+    }
+
     internal async ValueTask SendFrameAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
         try
