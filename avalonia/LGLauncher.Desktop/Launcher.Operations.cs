@@ -3,9 +3,12 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -20,45 +23,55 @@ internal sealed partial class Launcher
         internal string Title { get; } = title;
         internal string Target { get; } = target;
         internal string? TargetLabel { get; init; }
-        internal Action Cancel { get; } = cancel;
+        internal Action Cancel { get; set; } = cancel;
         internal Stopwatch Elapsed { get; } = Stopwatch.StartNew();
         internal string Stage { get; set; } = "";
         internal double? Progress { get; set; }
         internal bool CanCancel { get; set; } = true;
         internal bool PausedForGameplay { get; set; }
+        internal bool QueuedForArchive { get; set; }
         internal long? CompletedAt { get; set; }
         internal bool Finished => CompletedAt.HasValue;
         internal bool ShowEstimate { get; init; } = true;
     }
 
-    private sealed record FooterOperationRow(TextBlock Stage, TextBlock Estimate, ProgressBar Progress, Button Cancel);
+    private sealed record FooterOperationRow(TextBlock Stage, TextBlock Estimate, ProgressBar Progress, Button Cancel,
+        Border Surface, Button? QueueHandle);
 
     private readonly List<FooterOperation> _footerOperations = [];
     private readonly Dictionary<FooterOperation, FooterOperationRow> _footerOperationRows = [];
     private readonly DispatcherTimer _operationsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private FooterOperation? _libraryScanOperation;
+    private bool _archiveQueueDragActive;
 
     private void InitializeOperations()
     {
         Click(OpenOperations, () => ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations));
         _operationsTimer.Tick += (_, _) =>
         {
+            if (!_archiveQueueDragActive) PumpArchiveQueue();
             PruneExpiredFooterOperations(Stopwatch.GetTimestamp());
             if (!IsFooterFlyoutOpen(OpenOperations)) return;
             foreach (var operation in _footerOperations.Where(operation => !operation.Finished))
                 UpdateOperationRow(operation);
         };
-        Closed += (_, _) => _operationsTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _operationsTimer.Stop();
+            ClearArchiveQueue();
+        };
     }
 
     private FooterOperation BeginFooterOperation(string title, string target, string stage, Action cancel,
-        bool pausedForGameplay = false, bool openFlyout = true, bool showEstimate = true, string? targetLabel = null)
+        bool pausedForGameplay = false, bool openFlyout = true, bool showEstimate = true, string? targetLabel = null,
+        bool queuedForArchive = false)
     {
         var operation = new FooterOperation(title, target, cancel)
         {
-            Stage = stage, PausedForGameplay = pausedForGameplay, ShowEstimate = showEstimate, TargetLabel = targetLabel
+            Stage = stage, PausedForGameplay = pausedForGameplay, ShowEstimate = showEstimate, TargetLabel = targetLabel,
+            QueuedForArchive = queuedForArchive
         };
-        if (pausedForGameplay) operation.Elapsed.Stop();
+        if (pausedForGameplay || queuedForArchive) operation.Elapsed.Stop();
         _footerOperations.Insert(0, operation);
         while (_footerOperations.Count > 12)
         {
@@ -120,6 +133,7 @@ internal sealed partial class Launcher
 
     private void PruneExpiredFooterOperations(long now)
     {
+        if (_archiveQueueDragActive) return;
         if (_footerOperations.RemoveAll(operation => operation.CompletedAt is { } completedAt &&
             Stopwatch.GetElapsedTime(completedAt, now) >= OperationResultLifetime) == 0) return;
         RefreshOperationCount();
@@ -135,7 +149,10 @@ internal sealed partial class Launcher
             list.Children.Add(Label("No current operations.", muted: true));
             return list;
         }
-        foreach (var operation in _footerOperations)
+        var displayOrder = _footerOperations.Where(operation => !operation.Finished && !operation.QueuedForArchive)
+            .Concat(_archiveQueue.Select(item => item.Operation))
+            .Concat(_footerOperations.Where(operation => operation.Finished));
+        foreach (var operation in displayOrder)
         {
             var cancel = ActionButton("Cancel", () =>
             {
@@ -162,17 +179,105 @@ internal sealed partial class Launcher
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Classes = { "lg-progress" } };
             progress.Bind(ProgressBar.BackgroundProperty, this.GetResourceObservable("LG.Line"));
             AutomationProperties.SetName(progress, operation.Title + " progress");
-            var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { title, cancel } };
-            Grid.SetColumn(cancel, 1);
+            var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6, Children = { title, cancel } };
+            var handle = operation.QueuedForArchive ? BuildArchiveQueueHandle(list, operation) : null;
+            if (handle != null) top.Children.Add(handle);
+            Grid.SetColumn(title, 1);
+            Grid.SetColumn(cancel, 2);
             var row = new StackPanel { Spacing = 5, Children = { top, stage, progress, estimate } };
             var box = new Border { Padding = new Thickness(10, 6), Child = row, BorderThickness = new Thickness(1) };
             box.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
             box.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ControlRadius"));
             list.Children.Add(box);
-            _footerOperationRows.Add(operation, new(stage, estimate, progress, cancel));
+            _footerOperationRows.Add(operation, new(stage, estimate, progress, cancel, box, handle));
             UpdateOperationRow(operation);
         }
         return list;
+    }
+
+    private Button BuildArchiveQueueHandle(StackPanel list, FooterOperation operation)
+    {
+        var handle = ActionButton("", null, "quiet");
+        handle.Content = new SymbolIcon { Data = LucideIconCatalog.Find("grip-vertical")?.Geometry, Width = 16, Height = 16 };
+        handle.Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
+        handle.IsEnabled = _archiveQueue.Count > 1;
+        AutomationProperties.SetName(handle, $"Reorder archive for {operation.Target}");
+        AutomationProperties.SetAutomationId(handle, $"archive-queue-handle-{operation.Id:N}");
+        const string instructions = "Drag to reorder. Use Up or Down when focused.";
+        AutomationProperties.SetHelpText(handle, instructions);
+        ToolTip.SetTip(handle, instructions);
+        IPointer? pointer = null;
+        Button? highlight = null;
+        double startY = 0;
+
+        handle.AddHandler(PointerPressedEvent, (_, args) =>
+        {
+            if (!args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            pointer = args.Pointer;
+            startY = args.GetPosition(list).Y;
+            _archiveQueueDragActive = true;
+            handle.Focus();
+            args.Pointer.Capture(handle);
+            args.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        handle.PointerMoved += (_, args) =>
+        {
+            if (args.Pointer != pointer) return;
+            var y = args.GetPosition(list).Y;
+            if (Math.Abs(y - startY) < 3) return;
+            var index = ClosestQueueRow(y);
+            if (index == -1) return;
+            highlight?.Classes.Remove("selected");
+            highlight = _footerOperationRows[_archiveQueue[index].Operation].QueueHandle;
+            highlight?.Classes.Add("selected");
+        };
+        handle.PointerReleased += (_, args) =>
+        {
+            if (args.Pointer != pointer || args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            var y = args.GetPosition(list).Y;
+            var index = Math.Abs(y - startY) >= 3 ? ClosestQueueRow(y) : -1;
+            args.Pointer.Capture(null);
+            MoveQueuedArchive(operation, index);
+            args.Handled = true;
+        };
+        handle.PointerCaptureLost += (_, _) =>
+        {
+            highlight?.Classes.Remove("selected");
+            highlight = null;
+            pointer = null;
+            _archiveQueueDragActive = false;
+        };
+        handle.KeyDown += (_, args) =>
+        {
+            var current = _archiveQueue.FindIndex(item => item.Operation == operation);
+            if (current < 0) return;
+            var index = args.Key switch
+            {
+                Key.Up => current - 1,
+                Key.Down => current + 1,
+                Key.Home => 0,
+                Key.End => _archiveQueue.Count - 1,
+                _ => -1
+            };
+            if (MoveQueuedArchive(operation, index)) args.Handled = true;
+        };
+        return handle;
+
+        int ClosestQueueRow(double y)
+        {
+            var bestDistance = double.PositiveInfinity;
+            var bestIndex = -1;
+            for (var index = 0; index < _archiveQueue.Count; index++)
+            {
+                if (!_footerOperationRows.TryGetValue(_archiveQueue[index].Operation, out var row) ||
+                    row.Surface.TranslatePoint(default, list) is not { Y: var top }) continue;
+                var distance = Math.Abs(y - (top + row.Surface.Bounds.Height / 2));
+                if (distance >= bestDistance) continue;
+                bestIndex = index;
+                bestDistance = distance;
+            }
+            return bestIndex;
+        }
     }
 
     private void UpdateOperationRow(FooterOperation operation)
@@ -182,10 +287,10 @@ internal sealed partial class Launcher
         row.Stage.Text = paused ? "Paused during gameplay" : operation.Stage;
         row.Cancel.IsVisible = !operation.Finished;
         row.Cancel.IsEnabled = operation.CanCancel;
-        row.Progress.IsVisible = !operation.Finished || operation.Progress.HasValue;
-        row.Progress.IsIndeterminate = !paused && !operation.Finished && !operation.Progress.HasValue;
+        row.Progress.IsVisible = !operation.QueuedForArchive && (!operation.Finished || operation.Progress.HasValue);
+        row.Progress.IsIndeterminate = !operation.QueuedForArchive && !paused && !operation.Finished && !operation.Progress.HasValue;
         row.Progress.Value = operation.Progress ?? 0;
-        row.Estimate.IsVisible = operation.ShowEstimate && !operation.Finished && !paused;
+        row.Estimate.IsVisible = !operation.QueuedForArchive && operation.ShowEstimate && !operation.Finished && !paused;
         row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
     }
 

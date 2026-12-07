@@ -317,6 +317,7 @@ internal sealed partial class Launcher
         _sessions.StopTrackingPlaytime();
         if (_sort == 2) _sort = 0;
         if (_librarySort == 2) _librarySort = 0;
+        if (_archivedSort == 2) _archivedSort = 0;
         if (_collectionsSort == 2) _collectionsSort = 0;
         RenderSidebar();
     }
@@ -365,6 +366,35 @@ internal sealed partial class Launcher
             ColumnDefinitions = ColumnDefinitions.Parse(control is ToggleSwitch ? "*,Auto" : "*,*"),
             ColumnSpacing = 14, Children = { labels, control }
         };
+    }
+
+    private Grid SettingsGameDetails(Game? game, string title, Control subtitle)
+    {
+        var name = Label(title);
+        name.FontWeight = FontWeight.SemiBold;
+        var labels = new StackPanel { Spacing = 4, Children = { name, subtitle } };
+        Grid.SetColumn(labels, 1);
+        var fallback = Symbol("LG.Icon.Game", 19);
+        var icon = new Panel { Children = { fallback } };
+        if (game != null)
+        {
+            var image = new Image { Stretch = Stretch.Uniform };
+            image.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == Image.SourceProperty) fallback.IsVisible = image.Source == null;
+            };
+            image.Bind(Image.SourceProperty, new Binding(nameof(LibraryEntry.SidebarIcon)) { Source = GetEntry(game) });
+            icon.Children.Add(image);
+        }
+        var iconFrame = new Border
+        {
+            Classes = { "lg-game-icon" },
+            Width = 26,
+            Height = 26,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = icon
+        };
+        return new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 10, Children = { iconFrame, labels } };
     }
 
     private static Grid SettingsActionRow(Control details, Control actions)

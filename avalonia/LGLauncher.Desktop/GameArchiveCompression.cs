@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using LzmaNet;
 using SharpCompress.Compressors.ZStandard;
 using SharpCompress.Compressors.ZStandard.Unsafe;
@@ -9,6 +10,9 @@ internal static class GameArchiveCompression
 {
     internal const int XzBlockBytes = 16 * 1024 * 1024;
     internal const int DefaultMemoryMiB = 2048;
+    internal const int SystemMemoryBudget = -1;
+    internal const int SystemReserveMiB = 4096;
+    internal const int MinimumCustomMiB = 192;
     internal static readonly int[] MemoryBudgetsMiB = [1024, 2048, 4096, 8192];
     private const int XzBlockLimit = 262_144;
     private static ReadOnlySpan<byte> XzMagic => [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0];
@@ -16,7 +20,7 @@ internal static class GameArchiveCompression
 
     public static async Task WriteAsync(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
         Func<Stream, CancellationToken, Task> writeTar, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null,
-        int memoryMiB = DefaultMemoryMiB, Action<int>? frameWritten = null)
+        int memoryMiB = DefaultMemoryMiB, Action<int>? frameWritten = null, long? estimatedBytes = null)
     {
         if (checkpoint == null)
         {
@@ -25,7 +29,8 @@ internal static class GameArchiveCompression
             return;
         }
 
-        await using var framed = CheckpointGameArchiveStream.OpenWriter(output, algorithm, effort, checkpoint, token, memoryMiB, frameWritten);
+        await using var framed = CheckpointGameArchiveStream.OpenWriter(output, algorithm, effort, checkpoint, token, memoryMiB,
+            frameWritten, estimatedBytes);
         await writeTar(framed, token);
         await framed.FinishAsync(token);
     }
@@ -43,10 +48,55 @@ internal static class GameArchiveCompression
 
     internal static int WorkerCount(ArchiveAlgorithm algorithm, ArchiveEffort effort, int memoryMiB)
     {
-        var budget = MemoryBudgetsMiB.Contains(memoryMiB) ? memoryMiB : DefaultMemoryMiB;
-        var processors = Math.Clamp(Environment.ProcessorCount - 1, 1, 16);
-        return Math.Min(processors, budget / WorkerMemoryMiB(algorithm, effort));
+        var available = memoryMiB == SystemMemoryBudget ? AvailableMemoryMiB() : null;
+        return WorkerCount(WorkerMemoryMiB(algorithm, effort), memoryMiB, available, Environment.ProcessorCount);
     }
+
+    internal static int WorkerCount(int workerMiB, int memoryMiB, long? availableMiB, int processors)
+    {
+        var budget = NormalizeBudget(memoryMiB);
+        if (budget == SystemMemoryBudget && availableMiB == null)
+            throw new IOException("Windows could not report available memory. Choose a fixed compression budget.");
+        var workerBudget = budget == SystemMemoryBudget ? availableMiB!.Value - SystemReserveMiB : budget;
+        if (workerBudget < workerMiB)
+            throw new IOException(budget == SystemMemoryBudget
+                ? $"The archive needs {workerMiB:N0} MiB above the 4 GiB system reserve. Free memory or choose another budget."
+                : $"This algorithm and effort need a budget of at least {workerMiB:N0} MiB.");
+        return (int)Math.Min(Math.Max(1, processors - 1), workerBudget / workerMiB);
+    }
+
+    internal static int NormalizeBudget(int memoryMiB) =>
+        memoryMiB == SystemMemoryBudget || memoryMiB >= MinimumCustomMiB ? memoryMiB : DefaultMemoryMiB;
+
+    internal static bool LeavesLessThanReserve(int memoryMiB, long? availableMiB) =>
+        availableMiB is { } available && available - memoryMiB < SystemReserveMiB;
+
+    internal static long? AvailableMemoryMiB()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status)
+            ? (long)(Math.Min(status.AvailablePhysical, status.AvailableCommit) / (1024 * 1024))
+            : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        internal uint Length;
+        internal uint Load;
+        internal ulong TotalPhysical;
+        internal ulong AvailablePhysical;
+        internal ulong TotalCommit;
+        internal ulong AvailableCommit;
+        internal ulong TotalVirtual;
+        internal ulong AvailableVirtual;
+        internal ulong ExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
     internal static Stream OpenEncoder(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
         bool boundedFrame = false) => algorithm switch

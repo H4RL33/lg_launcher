@@ -2,7 +2,6 @@ using System.Diagnostics;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -293,31 +292,7 @@ internal sealed partial class Launcher
             if (matches.Length == 1) game = matches[0];
         }
         var title = game?.Title ?? Path.GetFileName(root);
-        var name = Label(title);
-        name.FontWeight = FontWeight.SemiBold;
-        var labels = new StackPanel { Spacing = 4, Children = { name, Label(executable, muted: true) } };
-        Grid.SetColumn(labels, 1);
-        var fallback = Symbol("LG.Icon.Game", 19);
-        var icon = new Panel { Children = { fallback } };
-        if (game != null)
-        {
-            var image = new Image { Stretch = Stretch.Uniform };
-            image.PropertyChanged += (_, args) =>
-            {
-                if (args.Property == Image.SourceProperty) fallback.IsVisible = image.Source == null;
-            };
-            image.Bind(Image.SourceProperty, new Binding(nameof(LibraryEntry.SidebarIcon)) { Source = GetEntry(game) });
-            icon.Children.Add(image);
-        }
-        var iconFrame = new Border
-        {
-            Classes = { "lg-game-icon" },
-            Width = 26,
-            Height = 26,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = icon
-        };
-        var details = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 10, Children = { iconFrame, labels } };
+        var details = SettingsGameDetails(game, title, Label(executable, muted: true));
         var manage = ActionButton("Manage", () => _ = ShowGameMods(game ?? new Game { Title = title, Path = executable },
             game == null ? record.Id : null));
         AutomationProperties.SetName(manage, $"Manage mods in {title}");

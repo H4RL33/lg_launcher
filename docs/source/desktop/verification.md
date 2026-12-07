@@ -18,6 +18,8 @@ Implements the main desktop smoke check. It covers saved library data, the Loose
 
 The Collections fixture checks full-width card rows, the 5:4 card aspect ratio, and single-line, multiline, and wrapped tooltips at narrow, typical, and wide window widths.
 
+The sidebar fixture checks independent Archive sorting, section order, animated collapse, and shared row height. It positions and sizes the window within the monitor work area, scrolls the shared sidebar to the bottom after the Archived section finishes expanding, and measures the virtualized rows after they appear.
+
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
 
 The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
@@ -43,7 +45,7 @@ The game-return fixture checks the first contribution prompt, an ordinary return
 - **Depends on** the actual `Launcher` window and named controls, Avalonia layout/rendering and simulated input, shared UI components, and the isolated profile and artwork fixtures.
 - **Used by** `App.axaml.cs` through the `--verify-migration`, `--verify-existing`, and `--verify-setup` arguments. The other launcher verification partials use its helpers.
 
-The sidebar fixture checks heading and sort label sizes, weight and alignment, and intermediate clipping as both sections open and close at widths of 730, 1230, and 1600 DIPs. It captures the white wrench badge on bright and dark portraits. The Home fixture checks the shared Library sort options and order and captures the picker at those widths. It verifies that sorting keeps the Library heading in view and that changing the sidebar sort preserves the scroll position near the bottom of a one-column Library. It checks the column count and tile width against the measured viewport. Near a column breakpoint at 100% and 125% interface scale, it verifies that the rightmost tile stays inside both its row and the viewport. The game menu fixture verifies that a menu placed above its button clips from the bottom. The search and RSS URL fixtures check the shared hover fill, border, and transitions.
+The sidebar fixture checks heading and sort label sizes, weight and alignment, and intermediate clipping as Library, Collections, and Archived open and close at widths of 730, 1230, and 1600 DIPs. It checks that Archived uses the shared game row height and sorts independently. It captures the white wrench badge on bright and dark portraits. The Home fixture checks the shared Library sort options and order and captures the picker at those widths. It verifies that sorting keeps the Library heading in view and that changing the sidebar sort preserves the scroll position near the bottom of a one-column Library. It checks the column count and tile width against the measured viewport. Near a column breakpoint at 100% and 125% interface scale, it verifies that the rightmost tile stays inside both its row and the viewport. The game menu fixture verifies that a menu placed above its button clips from the bottom. The search and RSS URL fixtures check the shared hover fill, border, and transitions.
 
 [Main smoke source](../../../avalonia/LGLauncher.Desktop/Launcher.Verification.cs) · [Migration harness](../../../tests/Verify-AvaloniaMigration.ps1)
 
@@ -145,7 +147,7 @@ Parses the pinned Lucide geometries and checks rule-derived and fallback icons. 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.GameMetadata.cs`
 
-Uses a generated logo and a test game to verify cache reuse, title fallback, metadata refresh controls, complete genres, and tag layout and visibility. It checks the Steam App ID placement and captures matched and unmatched game details at narrow, typical, and wider sizes.
+Uses a generated logo and a test game to verify cache reuse, title fallback, metadata refresh controls, complete genres, and tag layout and visibility. It checks the Steam App ID button's placement, accessible name, and SteamDB destination, then captures matched and unmatched game details at narrow, typical, and wider sizes.
 
 Generated artwork checks verify height-limited thumbnails, the resolution of a 2:3 portrait, and rejection of a source over the dimension limit. The Steam cache validator accepts the generated image and rejects truncated and oversized inputs. An isolated shared-header fixture cancels the Game Details wait while a card is waiting and verifies that the card receives the image.
 
