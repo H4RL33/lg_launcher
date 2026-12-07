@@ -81,9 +81,11 @@ internal sealed partial class Launcher
                 if (snapshot != null)
                 {
                     var previous = _rssSnapshots.GetValueOrDefault(source.Id) ?? cached;
-                    _rssSnapshots[source.Id] = snapshot;
+                    // Record new notices before readers can open the refreshed articles.
                     if (error == null || !ReferenceEquals(snapshot, cached))
                         await RecordNewRssArticles(source, previous, snapshot, token);
+                    if (!RssSubscriptions.Contains(source)) continue;
+                    _rssSnapshots[source.Id] = snapshot;
                 }
                 if (error == null) _rssErrors.Remove(source.Id);
                 else _rssErrors[source.Id] = error;
@@ -267,9 +269,10 @@ internal sealed partial class Launcher
         return new RssFeedRow(row, name, error, toggle, remove);
     }
 
-    private string RssName(RssSubscription feed)
+    private string RssName(RssSubscription feed, RssSnapshot? snapshot = null)
     {
-        if (_rssSnapshots.TryGetValue(feed.Id, out var snapshot) && !String.IsNullOrWhiteSpace(snapshot.Title)) return snapshot.Title;
+        snapshot ??= _rssSnapshots.GetValueOrDefault(feed.Id);
+        if (snapshot != null && !String.IsNullOrWhiteSpace(snapshot.Title)) return snapshot.Title;
         if (!String.IsNullOrWhiteSpace(feed.Name)) return feed.Name;
         if (feed.IsFile) return Path.GetFileName(feed.Location);
         return RssReader.TryWebAddress(feed.Location, out var uri) ? uri.Host : "Feed";
@@ -392,6 +395,29 @@ internal sealed partial class Launcher
         AddPagination(articles.Length, pageSize);
     }
 
+    private void MarkRssArticleRead(ArticleView entry)
+    {
+        var publisherKey = entry.Article.PublisherId == null ? null : RssNotificationKey(entry.FeedId, entry.Article);
+        var legacyKey = LegacyRssNotificationKey(entry.FeedId, entry.Article);
+        foreach (var notice in _notifications.Items)
+        {
+            if (notice.Kind != LauncherNotificationKind.Rss || notice.Read) continue;
+            if (notice.Key == publisherKey)
+            {
+                MarkNotificationsRead(notice.Key);
+                continue;
+            }
+
+            // Older keys can be shared by different articles using the same permalink.
+            if (notice.Key != legacyKey || FindRssNotificationArticle(notice) is not { } match || match.FeedId != entry.FeedId)
+                continue;
+            var sameArticle = entry.Article.PublisherId is { } id ? match.Article.PublisherId == id
+                : match.Article.PublisherId == null && match.Article.Title == entry.Article.Title &&
+                    match.Article.Published == entry.Article.Published;
+            if (sameArticle) MarkNotificationsRead(notice.Key);
+        }
+    }
+
     private void RenderRssArticle()
     {
         if (_rssOpenArticle is not { } entry) return;
@@ -462,14 +488,14 @@ internal sealed partial class Launcher
         {
             if (_library.Preferences.OpenRssTransfersInternally)
             {
-                var destination = await PickWebDownloadFolder();
+                var destination = await PickWebDownloadFolder(torrent: true);
                 if (destination == null || _closed) return;
                 if (address.Scheme == "magnet") await WebTransferQueue.AddMagnetAsync(address.AbsoluteUri, destination);
                 else
                 {
-                    var (_, torrent) = await WebTransfers.DownloadTorrentDescriptorAsync(address, token);
+                    var (descriptor, torrent) = await WebTransfers.DownloadTorrentDescriptorAsync(address, token);
                     if (_closed) return;
-                    await WebTransferQueue.AddTorrentAsync(torrent, destination);
+                    await WebTransferQueue.AddTorrentAsync(torrent, descriptor, destination);
                 }
                 if (_closed) return;
                 Navigate(Page.Web);

@@ -9,6 +9,7 @@
 | Reusable Avalonia interface | [Shared controls and theme](components.md) and [UI catalog](../ui/README.md) |
 | Standalone UI preview | [Gallery](gallery.md) |
 | Build, packaging, tests, and source assets | [Build and test files](build-and-tests.md) |
+| Hosted Social Tools accounts | [Supabase service](social-service.md) |
 
 ## How the parts fit
 

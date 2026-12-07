@@ -260,7 +260,7 @@ internal sealed partial class Launcher
             if (entry.IsFolder)
             {
                 args.Handled = true;
-                if (!WebTransfers.IsIncompletePath(entry.FullPath)) actions.Navigate(entry.FullPath, 1);
+                if (!IsWebDownloadIncomplete(entry.FullPath)) actions.Navigate(entry.FullPath, 1);
             }
             else if (chooseFile != null)
             {
@@ -278,7 +278,7 @@ internal sealed partial class Launcher
         {
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
                 entries.SelectedItem is not WebFileEntry entry) return;
-            if (entry.IsFolder && !WebTransfers.IsIncompletePath(entry.FullPath))
+            if (entry.IsFolder && !IsWebDownloadIncomplete(entry.FullPath))
             {
                 args.Handled = true;
                 entries.Focus();
@@ -699,9 +699,7 @@ internal sealed partial class Launcher
     private void UpdateWebFileAction(WebFilesView view)
     {
         var entry = view.Entries.SelectedItem as WebFileEntry;
-        var incomplete = entry != null && (entry.IsFolder
-            ? WebTransfers.IsIncompletePath(entry.FullPath)
-            : IsWebDownloadIncomplete(entry.FullPath));
+        var incomplete = entry != null && IsWebDownloadIncomplete(entry.FullPath);
         var (action, icon) = entry switch
         {
             { IsFolder: true } => ("Open folder", "LG.Icon.FolderOpen"),
@@ -720,7 +718,7 @@ internal sealed partial class Launcher
         var fromSelection = entry == null;
         entry ??= view.Entries.SelectedItem as WebFileEntry;
         if (entry == null) return;
-        if (entry.IsFolder ? WebTransfers.IsIncompletePath(entry.FullPath) : IsWebDownloadIncomplete(entry.FullPath))
+        if (IsWebDownloadIncomplete(entry.FullPath))
         {
             UpdateWebFileAction(view);
             return;
@@ -769,6 +767,11 @@ internal sealed partial class Launcher
             if (IsWebDownloadIncomplete(resolved))
             {
                 await Notice("Could not open file", "This file is an incomplete download.");
+                return;
+            }
+            if (ArchiveProtectsPath(resolved))
+            {
+                await Notice("Could not open file", "Wait for the archive operation before opening this file.");
                 return;
             }
             using var process = Process.Start(WebFileStartInfo(resolved, entry.IsBatchFile));

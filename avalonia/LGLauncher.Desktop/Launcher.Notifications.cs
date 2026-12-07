@@ -1,36 +1,66 @@
 using System.ComponentModel;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using LGLauncher.Components;
 
 namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private const string NotificationFlyoutTitle = "Notifications";
     private readonly LauncherNotifications _notifications;
     private WindowsNotifications? _windowsNotifications;
+    private bool _notificationHistoryAfterModal;
 
     private void InitializeNotifications()
     {
         var bell = Symbol("LG.Icon.Info", 17);
         bell.Data = LucideIconCatalog.Find("bell")?.Geometry ?? bell.Data;
         NotificationIcon.Content = bell;
-        Click(OpenNotifications, () => Navigate(Page.Notifications));
+        Click(OpenNotifications, () => ToggleFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory));
         RefreshNotificationCount();
+        DialogHost.PropertyChanged += (_, args) =>
+        {
+            if (args.Property != IsVisibleProperty || DialogHost.IsVisible || !_notificationHistoryAfterModal) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (DialogHost.HasModal || !_notificationHistoryAfterModal) return;
+                _notificationHistoryAfterModal = false;
+                OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+            });
+        };
 
         if (OperatingSystem.IsWindows() && !_verification)
             _windowsNotifications = new WindowsNotifications(this);
     }
 
+    private void OpenNotificationHistoryFromWindows()
+    {
+        if (_closed) return;
+        RestoreWindow();
+        if (DialogHost.HasModal)
+        {
+            _notificationHistoryAfterModal = true;
+            return;
+        }
+        OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+    }
+
+    private void RefreshNotifications()
+    {
+        RefreshNotificationCount();
+        RefreshFooterFlyout(OpenNotifications);
+    }
+
     private void RefreshNotificationCount()
     {
-        var unread = _notifications.Items.Count(item => !item.Read);
+        var unread = _notifications.Items.Count(item => !item.Read && item.IsVisibleTo(SocialNotificationRecipient));
         NotificationCount.Text = unread == 0 ? "" : unread.ToString();
         NotificationCount.IsVisible = unread > 0;
-        var name = unread == 0 ? "Notifications" : $"Notifications, {unread} unread";
+        var name = unread == 0 ? NotificationFlyoutTitle : $"{NotificationFlyoutTitle}, {unread} unread";
         AutomationProperties.SetName(OpenNotifications, name);
         ToolTip.SetTip(OpenNotifications, name);
     }
@@ -42,22 +72,21 @@ internal sealed partial class Launcher
         {
             var added = _notifications.Add(candidates, feed, observed);
             if (added.Count == 0) return true;
-            RefreshNotificationCount();
-            if (_page == Page.Notifications) Render();
+            RefreshNotifications();
             if (_windowsNotifications is not { } windows) return true;
+            var recipientSession = _socialSession;
+            Func<bool>? canShow = added.Any(item => item.IsSocial)
+                ? () => ReferenceEquals(_socialSession, recipientSession) && added.All(item => item.IsVisibleTo(SocialNotificationRecipient))
+                : null;
             if (added.Count == 1)
             {
                 var item = added[0];
-                windows.Notify(item.Title, item.Detail, () => OpenNotification(item, restore: true));
+                windows.Notify(item.Title, item.Detail, () => OpenNotification(item, restore: true), canShow);
             }
             else
             {
-                windows.Notify("New launcher notifications", $"You have {added.Count} new notifications.", () =>
-                {
-                    if (_closed) return;
-                    RestoreWindow();
-                    Navigate(Page.Notifications);
-                });
+                windows.Notify("New launcher notifications", $"You have {added.Count} new notifications.",
+                    OpenNotificationHistoryFromWindows, canShow);
             }
             return true;
         }
@@ -96,7 +125,7 @@ internal sealed partial class Launcher
         CancellationToken token)
     {
         if (_verification || _closed) return;
-        var feedTitle = RssName(source);
+        var feedTitle = RssName(source, current);
         var recorded = _notifications.ObservedRss(source.Id);
         var gameTitles = _library.Games.Select(game => game.Title).ToArray();
         var batch = await Task.Run(() =>
@@ -212,20 +241,18 @@ internal sealed partial class Launcher
         return matchingTitles.Length == 1 ? matchingTitles[0] : null;
     }
 
-    private void RenderNotifications()
+    private Control BuildNotificationHistory()
     {
-        PageTitle.Text = "Notifications";
-        if (_notifications.Items.Count == 0)
-        {
-            PageBody.Children.Add(Label("No notifications yet.", muted: true));
-            return;
-        }
+        var items = _notifications.Items.Where(item => item.IsVisibleTo(SocialNotificationRecipient)).ToArray();
+        if (items.Length == 0) return Label("No notifications yet.", muted: true);
 
+        var history = new StackPanel { Spacing = 6 };
         var markRead = ActionButton("Mark all as read", () => MarkNotificationsRead(), "quiet");
         markRead.HorizontalAlignment = HorizontalAlignment.Left;
-        markRead.IsEnabled = _notifications.Items.Any(item => !item.Read);
-        PageBody.Children.Add(markRead);
-        foreach (var item in _notifications.Items)
+        markRead.IsEnabled = items.Any(item => !item.Read);
+        AutomationProperties.SetAutomationId(markRead, "MarkNotificationsRead");
+        history.Children.Add(markRead);
+        foreach (var item in items)
         {
             var row = ActionButton(item.Title, () => OpenNotification(item), "settings-row");
             var title = Label(item.Title);
@@ -238,18 +265,19 @@ internal sealed partial class Launcher
                 Spacing = 4,
                 Children = { title, detail, Label(item.Created.ToLocalTime().ToString("g"), muted: true) }
             };
+            AutomationProperties.SetAutomationId(row, $"NotificationHistory.{item.Key}");
             AutomationProperties.SetName(row, $"{item.Title}. {item.Detail}{(item.Read ? "" : ". Unread")}");
-            PageBody.Children.Add(row);
+            history.Children.Add(row);
         }
+        return history;
     }
 
     private void MarkNotificationsRead(string? key = null)
     {
         try
         {
-            _notifications.MarkRead(key);
-            RefreshNotificationCount();
-            if (_page == Page.Notifications) Render();
+            _notifications.MarkRead(key, SocialNotificationRecipient);
+            RefreshNotifications();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -259,8 +287,9 @@ internal sealed partial class Launcher
 
     private void OpenNotification(LauncherNotification item, bool restore = false)
     {
-        if (_closed) return;
+        if (_closed || !item.IsVisibleTo(SocialNotificationRecipient)) return;
         if (restore) RestoreWindow();
+        CloseFooterFlyout();
         MarkNotificationsRead(item.Key);
         switch (item.Kind)
         {
@@ -275,6 +304,15 @@ internal sealed partial class Launcher
                 break;
             case LauncherNotificationKind.Update:
                 Navigate(Page.About);
+                break;
+            case LauncherNotificationKind.FriendGameStarted:
+            case LauncherNotificationKind.FriendRequestReceived:
+            case LauncherNotificationKind.FriendRequestAccepted:
+                if (!DialogHost.HasModal) _ = ShowSocialFriends();
+                break;
+            case LauncherNotificationKind.FriendScreenshotShared:
+                if (uint.TryParse(item.Target, out var appId))
+                    _ = ShowCommunityHub(appId, _library.Games.FirstOrDefault(game => game.SteamId == appId));
                 break;
             case LauncherNotificationKind.Rss:
                 var article = FindRssNotificationArticle(item);

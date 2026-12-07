@@ -1,0 +1,63 @@
+# Game archive format and Windows filesystem checks
+
+[Desktop source](README.md)
+
+## `avalonia/LGLauncher.Desktop/GameArchive.cs`
+
+Builds and verifies the TAR payload used by both single-stream and framed game archives. The payload starts with `loosey-archive.json`, a manifest of regular files and directories under `game/` and optionally `managed-mods/`. Version 1 records the algorithm, executable path, creation, last write and last access timestamps, Windows attributes, file lengths, and SHA-256 digests. Version 2 adds an optional `AccessControl` field on files and directories with supported explicit or protected Windows permissions. Creation still writes version 1 when every entry has ordinary inherited permissions. Creation writes the serialised manifest to a temporary file so the writer does not retain a serialized copy in memory across a gameplay pause. The reader detects the codec from the stream header and checks the declared version, entry order, entry types, lengths, names, and digests before a staged folder can be published.
+
+The archive can contain empty directories and Unicode names. Paths are relative and case-insensitive for collision detection. Extraction creates each file exclusively, flushes verified contents to disk, and restores directory metadata after its children. It checks the restored timestamps and attributes against the manifest. The installation recheck compares file digests, access permissions, timestamps and attributes. It excludes last access time from its comparison because verifying a file can update that timestamp.
+
+Before creating staging files, the version 2 reader verifies the SHA-256 of the ACL map against the saved archive record. The map binds each canonical descriptor to its exact manifest path and file or directory type in manifest order. Restore applies the permissions from parents to children after verifying every entry and the archive trailer. Version 1 archives do not need an ACL digest.
+
+A single archive codec operation runs at a time on a background worker. The existing archive transaction supplies temporary paths for the compressed output and extraction directories, handles persistent recovery and publishes the result. The codec uses bounded buffers to hash, compress and verify file contents and reports progress as it reads the files.
+
+[Source](../../../avalonia/LGLauncher.Desktop/GameArchive.cs)
+
+## `avalonia/LGLauncher.Desktop/GameArchiveCompression.cs`
+
+Compresses the PAX TAR payload with XZ or Zstandard and selects the reader from the file header. New archive jobs pass a gameplay checkpoint and write the Loosey Launcher frame container. The reader also accepts the original plain XZ and Zstandard streams. Fast, Balanced and Maximum select XZ presets 1, 6 and 9 or Zstandard levels 3, 10 and 19. The portable executable includes Lzma.Net 5.8.4.3 for XZ and SharpCompress 0.50.12 for Zstandard. Both are managed .NET codecs. The project embeds the pinned XZ package's 0BSD license and upstream notice. [Lzma.Net package](https://www.nuget.org/packages/Lzma.Net/5.8.4.3) · [Lzma.Net source](https://github.com/zcsizmadia/Lzma.Net) · [0BSD license](https://licenses.nuget.org/0BSD)
+
+The XZ writer uses one worker, 16 MiB blocks and CRC64. The XZ reader validates the index, block boundaries and block sizes, and bounds dictionaries at 64 MiB before decoding. The Zstandard writer enables the frame checksum, and its reader limits the frame window. Verification round-tripped all effort levels and used Windows bsdtar 3.8.9 on build 26100 to list and extract both formats. The independently extracted 18 MiB payloads matched their originals by SHA-256.
+
+[Source](../../../avalonia/LGLauncher.Desktop/GameArchiveCompression.cs) · [XZ format](https://tukaani.org/xz/format.html)
+
+## `avalonia/LGLauncher.Desktop/CheckpointGameArchiveStream.cs`
+
+Stores new `.looseyarchive` files as a sequence of independent XZ or Zstandard frames. After the eight-byte `LooseyA1` magic, one byte identifies XZ (1) or Zstandard (2). Each frame starts with three little-endian 32-bit fields containing the expanded length, compressed length, and CRC-32 of the compressed bytes. An all-zero header ends the container. XZ frames expand to at most 16 MiB and Zstandard frames to at most 32 MiB. The reader verifies frame bounds and checksums before decoding and rejects premature endings, inconsistent sizes, and data after the terminator.
+
+The writer seals and flushes a partial frame before blocking on gameplay. The reader closes any live decoder and retains the file position of the verified frame and its decoded cursor. The surrounding TAR stream can then continue from the same byte after gameplay. The existing transaction owns the staged archive and recovered files.
+
+[Source](../../../avalonia/LGLauncher.Desktop/CheckpointGameArchiveStream.cs)
+
+## `avalonia/LGLauncher.Desktop/ResumableGameArchiveStream.cs`
+
+Restarts an archive decoder at a previously returned byte count. XZ seeks through its existing index. Zstandard replays with a bounded buffer and checks for another pause during replay. The original Zstandard format replays from the beginning of the archive. The framed format replays within the active frame.
+
+[Source](../../../avalonia/LGLauncher.Desktop/ResumableGameArchiveStream.cs)
+
+## `avalonia/LGLauncher.Desktop/GameArchiveFileSystem.cs`
+
+Checks that the Windows source can be reconstructed from the archive. Files and directories with unsupported attributes, reparse points, alternate data streams, or unsupported permissions fail preflight. By default, Windows owners that the process cannot reproduce also fail preflight. The per-archive owner option permits those owners only inside the selected game tree and leaves existing source ownership untouched. Restored entries receive the normal Windows owner for the restoring account. Supported explicit permissions are captured for the manifest. Open file handles provide length, attributes and link count checks for regular files. A hard-linked file fails preflight. The error names the affected path.
+
+[Source](../../../avalonia/LGLauncher.Desktop/GameArchiveFileSystem.cs)
+
+## `avalonia/LGLauncher.Desktop/GameArchiveAccessControl.cs`
+
+Captures ordinary explicit allow rules and the protection flag from Windows discretionary access-control lists, including inheritable rules and generic file rights. Stores canonical, base64-encoded descriptors bounded to 16 KiB per path. Inherited entries follow the restored parent. Explicit deny rules, nonstandard entries, and protected ACLs that would prevent the account from maintaining the file or its directory tree fail preflight. The descriptor carries no owner, group or audit rules.
+
+Restore combines the recorded explicit ACL with the staged object's inherited rules when inheritance is enabled. It verifies the applied explicit ACL and protection flag. Archive extraction calls this after content verification and only on newly created staging paths. Local game and managed-mod copies also use it to preserve permissions while data is being prepared for archiving.
+
+[Source](../../../avalonia/LGLauncher.Desktop/GameArchiveAccessControl.cs) · [Windows inheritance](https://learn.microsoft.com/en-us/windows/win32/secauthz/automatic-propagation-of-inheritable-aces)
+
+## `avalonia/LGLauncher.Desktop/GameArchiveTarStream.cs`
+
+Bounds PAX extended metadata before it reaches the .NET TAR reader. Verifies header checksums, limits each extended header to 256 KiB, rejects repeated extended headers and allows the regular-file and directory records used by the archive format. Manifest lengths govern the boundary for large files whose size is carried in a PAX field.
+
+[Source](../../../avalonia/LGLauncher.Desktop/GameArchiveTarStream.cs) · [.NET TAR extraction considerations](https://github.com/dotnet/docs/blob/main/docs/standard/io/zip-tar-best-practices.md)
+
+## `avalonia/LGLauncher.Desktop/GameArchiveVerification.cs`
+
+Runs archive codec checks against a disposable game and managed-record directory. Exercises both codecs, framed writes and reads across gameplay pauses, legacy reads after codec release, compressed corruption, truncated and trailing frame data, a Unicode executable, empty directories, original file timestamps and attributes, collision rejection, damaged content, live-file changes, alternate data streams, hard links and traversal rejection. The Windows ACL fixture checks protected and inheritable directory permissions, a generic Creator Owner rule, explicit file permissions, staging copies, manifest digest checks, and a corrupt payload that fails before its ACL can be applied. A synthetic owner descriptor checks the opt-in policy under any Windows account, and privileged test accounts can also exercise assigning a different owner on a disposable source file.
+
+[Source](../../../avalonia/LGLauncher.Desktop/GameArchiveVerification.cs)

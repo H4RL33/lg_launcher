@@ -20,6 +20,7 @@ internal sealed partial class Launcher
     private sealed record WebFileClipboard(WebFileEntry Entry, bool Cut);
 
     private bool _webFileOperationPending => _webFilesView?.Actions.OperationPending == true;
+    private int _webFileOperationsActive;
 
     private ContextMenu WebFileRowMenu(WebFilesView view, ListBoxItem row, WebFileEntry entry)
     {
@@ -287,6 +288,7 @@ internal sealed partial class Launcher
     {
         var actions = view.Actions;
         if (!WebQuickAccessPathComparer.Equals(actions.OperationFolder, folder)) return;
+        _webFileOperationsActive++;
         actions.OperationPending = true;
         actions.OperationChanged?.Invoke();
         try
@@ -310,6 +312,7 @@ internal sealed partial class Launcher
         }
         finally
         {
+            _webFileOperationsActive--;
             actions.OperationPending = false;
             actions.OperationChanged?.Invoke();
         }
@@ -328,6 +331,7 @@ internal sealed partial class Launcher
             throw new IOException("The destination folder has changed.");
         }
         var destination = Path.Combine(parent, name);
+        if (ArchiveProtectsPath(destination)) throw new IOException("Wait for the archive operation before editing this destination.");
         if (IsWebDownloadIncomplete(destination)) throw new WebFileInProgressException();
         return destination;
     }
@@ -359,6 +363,7 @@ internal sealed partial class Launcher
 
     private FileAttributes ValidateWebFileOperationItem(string path, bool allowEmptyTransferRoot = false)
     {
+        if (ArchiveProtectsPath(path)) throw new IOException("Wait for the archive operation before changing this item.");
         var attributes = File.GetAttributes(path);
         if (attributes.HasFlag(FileAttributes.ReparsePoint))
         {

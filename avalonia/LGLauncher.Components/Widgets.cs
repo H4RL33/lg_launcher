@@ -44,6 +44,8 @@ public sealed class LibraryRow : TemplatedControl
 
 public sealed class GameCard : TemplatedControl
 {
+    public const double PlaytimeCaptionHeight = 13;
+
     public static readonly StyledProperty<string> TitleProperty =
         AvaloniaProperty.Register<GameCard, string>(nameof(Title), "");
     public static readonly StyledProperty<string> PlaytimeProperty =
@@ -52,6 +54,8 @@ public sealed class GameCard : TemplatedControl
         AvaloniaProperty.Register<GameCard, bool>(nameof(ShowPlaytime), true);
     public static readonly StyledProperty<bool> IsModdedProperty =
         AvaloniaProperty.Register<GameCard, bool>(nameof(IsModded));
+    public static readonly StyledProperty<bool> IsArchivedProperty =
+        AvaloniaProperty.Register<GameCard, bool>(nameof(IsArchived));
     public static readonly StyledProperty<IImage?> ArtworkProperty =
         AvaloniaProperty.Register<GameCard, IImage?>(nameof(Artwork));
     public static readonly StyledProperty<Stretch> ArtworkStretchProperty =
@@ -74,14 +78,17 @@ public sealed class GameCard : TemplatedControl
     public void SizeArtworkForWidth(double width)
     {
         if (!double.IsFinite(width) || width <= 2) return;
-        ArtworkHeight = (width - 2) * 1.5;
+        ArtworkHeight = PortraitHeight(width);
         PseudoClasses.Set(":compact", width < 64);
     }
+
+    public static double PortraitHeight(double width) => Math.Max(0, (width - 2) * 1.5);
 
     public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string Playtime { get => GetValue(PlaytimeProperty); set => SetValue(PlaytimeProperty, value); }
     public bool ShowPlaytime { get => GetValue(ShowPlaytimeProperty); set => SetValue(ShowPlaytimeProperty, value); }
     public bool IsModded { get => GetValue(IsModdedProperty); set => SetValue(IsModdedProperty, value); }
+    public bool IsArchived { get => GetValue(IsArchivedProperty); set => SetValue(IsArchivedProperty, value); }
     public IImage? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
     public Stretch ArtworkStretch { get => GetValue(ArtworkStretchProperty); set => SetValue(ArtworkStretchProperty, value); }
     public double ArtworkHeight { get => GetValue(ArtworkHeightProperty); private set => SetValue(ArtworkHeightProperty, value); }
@@ -95,6 +102,8 @@ public sealed class LandscapeGameCard : Button
         AvaloniaProperty.Register<LandscapeGameCard, string>(nameof(Title), "");
     public static readonly StyledProperty<IImage?> ArtworkProperty =
         AvaloniaProperty.Register<LandscapeGameCard, IImage?>(nameof(Artwork));
+    public static readonly StyledProperty<bool> IsArchivedProperty =
+        AvaloniaProperty.Register<LandscapeGameCard, bool>(nameof(IsArchived));
     public static readonly StyledProperty<IImage?> LogoProperty =
         AvaloniaProperty.Register<LandscapeGameCard, IImage?>(nameof(Logo));
     public static readonly StyledProperty<int> LogoVerticalPositionProperty =
@@ -106,6 +115,7 @@ public sealed class LandscapeGameCard : Button
 
     public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public IImage? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
+    public bool IsArchived { get => GetValue(IsArchivedProperty); set => SetValue(IsArchivedProperty, value); }
     public IImage? Logo { get => GetValue(LogoProperty); set => SetValue(LogoProperty, value); }
     public int LogoVerticalPosition { get => GetValue(LogoVerticalPositionProperty); set => SetValue(LogoVerticalPositionProperty, value); }
 

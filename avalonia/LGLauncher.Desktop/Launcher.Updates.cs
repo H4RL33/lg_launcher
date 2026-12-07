@@ -50,7 +50,8 @@ internal sealed partial class Launcher
         UpdateAction.Content = busy ? "Cancel update" : "Install update";
         UpdateAction.IsEnabled = !_updateHandoff;
         UpdateDownloadProgress.IsVisible = busy;
-        MainShell.IsEnabled = ManageFolder.IsEnabled = !_updateHandoff;
+        MainShell.IsEnabled = !_updateHandoff;
+        RefreshFooterFlyout(OpenOperations);
 
         if (_settingsInstallAction != null)
         {
@@ -65,7 +66,8 @@ internal sealed partial class Launcher
     {
         if (!_automaticUpdatePending || !_ready || _verification || _closed) return;
         if (!_library.Preferences.AutomaticUpdates) { _automaticUpdatePending = false; return; }
-        if (_updateInstall != null || _modFileOperation || _playing.Count > 0 || _editingArtwork || DialogHost.HasModal) return;
+        if (_updateInstall != null || _modFileOperation || _archiveOperation || _checkingMissingExecutables ||
+            _playing.Count > 0 || _editingArtwork || DialogHost.HasModal) return;
         _automaticUpdatePending = false;
         _ = InstallUpdate(true);
     }
@@ -137,6 +139,7 @@ internal sealed partial class Launcher
             if (!_closed)
             {
                 RefreshUpdateActions();
+                TryReviewMissingExecutables();
                 TryAutomaticUpdate();
             }
         }
@@ -144,9 +147,9 @@ internal sealed partial class Launcher
 
     private bool CanRestartForUpdate()
     {
-        if (_modFileOperation)
+        if (_modFileOperation || _archiveOperation)
         {
-            Status("Wait for the mod file operation to finish.");
+            Status("Wait for the game file operation to finish.");
             return false;
         }
         if (_playing.Count > 0)

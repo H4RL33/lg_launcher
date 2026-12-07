@@ -4,7 +4,7 @@ namespace LGLauncher;
 
 internal sealed record ModSpoofingSetting(ModDxgiSpoofing Mode, string Hash);
 
-internal sealed class ModTransactions(string profile, Action<ModTransactionStep>? checkpoint = null, ModReShadeVulkan? vulkan = null)
+internal sealed partial class ModTransactions(string profile, Action<ModTransactionStep>? checkpoint = null, ModReShadeVulkan? vulkan = null)
 {
     private sealed record State(Guid Transaction, ModInstallationRecord? Installation);
     private sealed record Operation(string Relative, ModFileSnapshot? Before, string? BeforeBackup, ModFileSnapshot? After, string? Payload);
@@ -26,6 +26,51 @@ internal sealed class ModTransactions(string profile, Action<ModTransactionStep>
 
     internal IReadOnlyList<ModInstallationRecord> FindForGame(string executable) => FindInstallations()
         .Where(record => Contains(record.Target.Root, executable)).ToArray();
+
+    internal bool ForgetInstallations(IReadOnlyCollection<ModInstallationRecord> records, Func<bool> saveLibrary)
+    {
+        if (records.Count == 0) return saveLibrary();
+        if (!_operations.Wait(0)) throw new IOException("Wait for the mod file operation to finish.");
+
+        var moved = new List<(string Active, string Retired)>();
+        var saved = false;
+        try
+        {
+            foreach (var record in records)
+            {
+                var folder = Folder(record.Id);
+                var active = StatePath(folder);
+                if (ReadState(folder)?.Installation is not { } current || current.Id != record.Id ||
+                    current.Target != record.Target || ReadJournal(folder) != null)
+                    throw new IOException("A managed installation changed or needs recovery. Review it before removing the entry.");
+
+                // Keep the ownership data and rollback files recoverable inside the profile.
+                var retired = Path.Combine(folder, $"retired-{Guid.NewGuid():N}.json");
+                File.Move(active, retired);
+                moved.Add((active, retired));
+            }
+
+            saved = saveLibrary();
+            return saved;
+        }
+        finally
+        {
+            try
+            {
+                if (!saved)
+                {
+                    var failed = false;
+                    foreach (var (active, retired) in moved)
+                    {
+                        try { File.Move(retired, active); }
+                        catch (Exception error) when (ModFailure(error)) { failed = true; }
+                    }
+                    if (failed) throw new IOException("A managed record could not be restored. Its retired record is still in the profile.");
+                }
+            }
+            finally { _operations.Release(); }
+        }
+    }
 
     internal static bool Contains(string root, string? path) => !String.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) &&
         (Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
@@ -262,6 +307,12 @@ internal sealed class ModTransactions(string profile, Action<ModTransactionStep>
         if (ReadJournal(folder) != null) throw new InvalidDataException("Recover the previous operation before uninstalling.");
         var observed = GameInstallTarget.Capture(record.Target.Root, record.Target.ExePath);
         if (!record.Target.SameFolder(observed)) throw new InvalidDataException("The original game folder could not be verified.");
+        return Uninstall(folder, record, observed, record.Target.Matches(observed), archiveEditedConfiguration, token, provider);
+    }
+
+    private ModOperationResult Uninstall(string folder, ModInstallationRecord record, GameInstallTarget observed,
+        bool canRestoreOriginal, bool archiveEditedConfiguration, CancellationToken token, ModProviderId? provider, bool requireFullRemoval = false)
+    {
         RequireIdle(observed);
         var operationId = Guid.NewGuid();
         var operations = new List<Operation>();
@@ -282,7 +333,7 @@ internal sealed class ModTransactions(string profile, Action<ModTransactionStep>
             var editedIni = current != null && file.Relative.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) &&
                 (archiveEditedConfiguration || (IsVulkanActivation(record, file) && current.Hash != file.DeployedHash));
             if ((current != null && !editedIni && current.Hash != file.DeployedHash) ||
-                (file.Original != null && (!record.Target.Matches(observed) ||
+                (file.Original != null && (!canRestoreOriginal ||
                     !MatchesBackup(folder, file.OriginalBackup, file.Original))))
             {
                 unresolved.Add(file);
@@ -294,6 +345,8 @@ internal sealed class ModTransactions(string profile, Action<ModTransactionStep>
             operations.Add(new(file.Relative, current, beforeBackup, file.Original, file.OriginalBackup));
             archivedConfiguration |= editedIni;
         }
+        if (requireFullRemoval && unresolved.Count > 0)
+            throw new InvalidDataException("Review changes before restoring these files: " + String.Join(", ", unresolved.Select(file => file.Relative)));
         if (provider == ModProviderId.ReShade && unresolved.Count == 0 && record.ReShadeChain is { } chain)
         {
             var configuration = remaining.FindIndex(file => file.Owner == ModProviderId.OptiScaler &&
@@ -328,7 +381,7 @@ internal sealed class ModTransactions(string profile, Action<ModTransactionStep>
             ReShadeVulkan = remaining.Any(file => file.Owner == ModProviderId.ReShade) && record.ReShadeVulkan
         };
         Apply(folder, new(operationId, observed, [.. operations], [], remainder), token);
-        if (provider == null || remainder == null) RemoveEmpty(record.Target.Root, record.CreatedDirectories);
+        if (provider == null || remainder == null) RemoveEmpty(observed.Root, record.CreatedDirectories);
         if (unresolved.Count > 0)
             return new("Review changes before restoring these files: " + String.Join(", ", unresolved.Select(file => file.Relative)));
         var name = provider is { } removed ? ModPackageStore.Name(removed) : "OptiScaler";

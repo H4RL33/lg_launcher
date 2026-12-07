@@ -1,6 +1,6 @@
 # Loosey Launcher
 
-Loosey Launcher is an open-source Windows launcher for the PC games you install yourself. Organise standalone games from sources such as itch.io downloads, DRM-free installers, and old discs. Download Windows Setup or the portable executable from the [latest stable release](https://github.com/H4RL33/lg_launcher/releases/latest). Both require 64-bit Windows and the x64 .NET 10 Runtime.
+Loosey Launcher is an open-source Windows launcher for the PC games you install yourself. Organise standalone games from sources such as itch.io downloads, DRM-free installers, and old discs. Download Windows Setup from the [latest stable release](https://github.com/H4RL33/lg_launcher/releases/latest). Loosey Launcher requires 64-bit Windows and the x64 .NET 10 Runtime.
 
 For code changes, start with the [developer documentation](docs/README.md), [coding style](docs/coding-style.md), and [UI catalog](docs/ui/README.md). Automated checks run through `pwsh -NoProfile -File ./lint.ps1`.
 
@@ -37,11 +37,17 @@ You can also mark a transfer as a game download, in which case it'll be added to
 
 ### Archiving
 
-Got games you want to keep downloaded but aren't currently playing? You can configure an archive directory to losslessly compress any game in your library and store the compressed archive anywhere else on your computer, say, a mechanical bulk-storage drive!
+Archive games you want to keep without leaving them installed. Store the lossless archive beside the game folder or in a separate folder, such as on a bulk-storage drive. Set your defaults in **Settings → Storage**, then choose the location, algorithm and effort for each game when you select **Archive**.
 
-Currently, Loosey Launcher supports LZMA2 or Zstandard compression, with three effort levels to choose from. Higher effort levels will result in smaller archives, but will take more compute time both to compress and decompress later.
+Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory.
 
-Once a game has been archived, you can simply unarchive them later when you want to play them again!
+On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
+
+Use **Restore** from the game or the **Archived games** list in Storage to return it to its original folder. The Storage list shows the original game size and the size of the archive on disk.
+
+Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
+
+Open **Operations** in the footer to manage the watched library folder, rescan it, or cancel a scan. **Items for review** opens Discoveries.
 
 ### Extensive Customisation
 
@@ -74,6 +80,8 @@ Currently, the launcher can manage installations of:
 
 Loosey Launcher remembers what files may have been altered, and keeps original copies, so you can always safely uninstall mods if you no longer wish to use them.
 
+Removing a game from the library also removes its managed-installation entry and keeps the game and mod files on disk. At startup, Loosey Launcher offers to remove entries whose executables are missing. Archived games and games awaiting setup stay in the library.
+
 Mods are downloaded once via the launcher's mods settings menu, and deployed as many times as you need. Manage updates directly in the launcher too!
 
 ### Collections, Manual and Dynamic
@@ -84,7 +92,9 @@ Create manual collections to manually add or remove games, or create dynamic col
 
 ## Install on Windows
 
-Run `LG-Launcher-Setup-X.Y.Z.exe` from the official releases. Setup installs for the current Windows account without administrator approval. New installs default to `%LOCALAPPDATA%\Programs\Loosey Launcher`. Setup adds **Loosey Launcher** to that account's Start menu. The x64 .NET 10 Runtime is required. Setup preserves the profile under `%LOCALAPPDATA%\LG Launcher` during installation and uninstall. An upgrade keeps the existing install directory. The release files keep their previous names so installed copies can find the update.
+Run `Loosey-Launcher-Setup-X.Y.Z.exe` from the official releases. Setup installs `Loosey Launcher.exe` for the current Windows account without administrator approval. New installs default to `%LOCALAPPDATA%\Programs\Loosey Launcher`. Setup adds **Loosey Launcher** to that account's Start menu. The x64 .NET 10 Runtime is required. Setup preserves the profile under `%LOCALAPPDATA%\LG Launcher` during installation and uninstall. An upgrade keeps the existing install directory.
+
+To move from an older portable copy, close it, run Setup, and start Loosey Launcher from the Start menu. Setup uses your existing library and settings.
 
 If you used the machine-wide Setup under Program Files, switch once by closing Loosey Launcher, uninstalling the machine-wide copy through **Windows Settings → Apps**, and running the new per-user Setup. The machine-wide uninstaller may ask for administrator approval and removes the shared shortcut for all accounts. Open the new Start menu shortcut to continue with your existing library. If you used **Start with System**, turn it off and back on in **App Behaviour** to register the new executable path.
 
@@ -96,7 +106,7 @@ From this directory in PowerShell, run `.\build.ps1` with the .NET 10 SDK to pub
 
 Run `.\build.ps1 -Smoke` to check library compatibility, update installation and relaunch, and rollback before publishing. Run `.\build.ps1 -Test` for the Windows core fixtures using the .NET 10 SDK.
 
-Follow the [stable Windows release procedure](docs/source/build-and-tests.md#stable-windows-releases) to stage the verified portable executable, checksum, and release notes. The workflow builds and verifies Windows Setup before publishing.
+Follow the [stable Windows release procedure](docs/source/build-and-tests.md#stable-windows-releases) to prepare the notes and tag the verified source. The workflow builds and verifies Windows Setup before publishing.
 
 Build Windows Setup with `.\build-installer.ps1 -Launcher <verified-executable>`. Install Inno Setup 6 or provide its `ISCC.exe` with `-Compiler`. Add `-Smoke` to check the install path, per-user Start menu and Apps & Features entries, launch, update controls, and uninstall with an isolated installation and fixture profile.
 

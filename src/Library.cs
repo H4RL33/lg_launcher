@@ -20,6 +20,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string SetupTransferId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferFolder { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferOutcome { get; set; }
+        [DataMember(EmitDefaultValue = false)] public GameArchiveRecord Archive { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;
         [DataMember] public long PlaySeconds;
@@ -88,6 +89,22 @@ namespace LGLauncher
     }
 
     internal enum GameScale { Unspecified, Indie, AA, AAA }
+
+    internal enum ArchiveAlgorithm { Lzma2, ZStandard }
+
+    internal enum ArchiveEffort { Fast, Balanced, Maximum }
+
+    [DataContract]
+    internal sealed record GameArchiveRecord
+    {
+        [DataMember] public string File { get; init; }
+        [DataMember] public string InstallRoot { get; init; }
+        [DataMember(EmitDefaultValue = false)] public Guid? ModInstallationId { get; init; }
+        [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? Algorithm { get; init; }
+        [DataMember(EmitDefaultValue = false)] public long? OriginalSize { get; init; }
+        [DataMember(EmitDefaultValue = false)] public string AccessControlDigest { get; init; }
+        [DataMember(EmitDefaultValue = false)] public bool UseCurrentOwner { get; init; }
+    }
 
     [DataContract]
     internal sealed class ArtworkPosition
@@ -202,13 +219,17 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableTranslucency { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableContextMenuTranslucency { get; set; }
         [DataMember(EmitDefaultValue = false)] public string DefaultAccentColour { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableArtworkAccent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ReduceMotion { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableArtworkShift { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool EnableArtworkDepth { get; set; }
         [DataMember] public bool UseGameLogos { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PlayThemeMusic { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisablePlaytimeTracking { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableSocialTools { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableSocialActivitySharing { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTilePlaytime { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTileModIndicator { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileColumns { get; set; }
@@ -226,6 +247,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool CloseWhenGameLaunched { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableHardwareRendering { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool SetProcessPriority { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool EnableLooseyOverlay { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableCaptureShutterSound { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AutomaticUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool UsePreviewUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableContributionReminders { get; set; }
@@ -241,6 +264,12 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public double? WebTorrentStopRatio { get; set; }
         [DataMember(EmitDefaultValue = false)] public int WebTorrentDownloadKiB { get; set; }
         [DataMember(EmitDefaultValue = false)] public int WebTorrentUploadKiB { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string ArchiveDirectory { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool ArchiveInPlace { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool ArchiveUseCurrentOwner { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool PauseArchivesDuringGameplay { get; set; }
+        [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? ArchiveAlgorithm { get; set; }
+        [DataMember(EmitDefaultValue = false)] public ArchiveEffort? ArchiveEffort { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PauseTransfersDuringGameplay { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideWebSingleTab { get; set; }
         [DataMember(EmitDefaultValue = false)] public string WebDownloadsDirectory { get; set; }
@@ -275,6 +304,7 @@ namespace LGLauncher
     {
         [DataMember] public bool UsageNoticeAccepted;
         [DataMember(EmitDefaultValue = false)] public long GameReturns { get; set; }
+        [DataMember(EmitDefaultValue = false)] public List<SocialGameOutboxEntry> SocialGameOutbox { get; set; }
         [DataMember] public LauncherPreferences Preferences = new LauncherPreferences();
         [DataMember] public string Folder;
         [DataMember] public List<Game> Games = new List<Game>();
@@ -287,6 +317,16 @@ namespace LGLauncher
             return Games.Where(game => game.LastPlayedUtc >= cutoff && game.LastPlayedUtc <= nowUtc)
                 .OrderByDescending(game => game.LastPlayedUtc).ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase);
         }
+    }
+
+    [DataContract]
+    internal sealed class SocialGameOutboxEntry
+    {
+        [DataMember] public string Recipient { get; set; }
+        [DataMember] public string GameId { get; set; }
+        [DataMember] public string Kind { get; set; }
+        [DataMember] public int SteamAppId { get; set; }
+        [DataMember] public DateTime CreatedUtc { get; set; }
     }
 
     internal sealed class LibraryStore

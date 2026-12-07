@@ -16,8 +16,192 @@ internal sealed partial class Launcher
     internal async Task VerifyModsOnly(string preview)
     {
         var game = _library.Games[0];
+        var previews = Path.GetDirectoryName(preview)!;
+        await VerifyLibraryRemoval(previews);
+        await VerifyMissingExecutableReview(previews);
         await VerifyMods(game, preview);
         Capture(preview);
+    }
+
+    private async Task VerifyLibraryRemoval(string previews)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(ArchiveProfile, "library-removal-fixture")).FullName;
+        var path = Path.Combine(root, "Removed game.exe");
+        var otherPath = Path.Combine(root, "Other game.exe");
+        var modPath = Path.Combine(root, "mod.dll");
+        File.WriteAllText(path, "game executable");
+        File.WriteAllText(otherPath, "other executable");
+        File.WriteAllText(modPath, "installed mod files");
+        var removed = new Game { Title = "Remove this game", Path = path };
+        var other = new Game { Title = "Keep this game", Path = otherPath };
+        _library.Games.AddRange([removed, other]);
+        var installation = SeedRemovalInstallation(root, path);
+        var otherInstallation = SeedRemovalInstallation(root, otherPath);
+        var width = Width;
+        var height = Height;
+
+        try
+        {
+            var unavailableSave = Directory.CreateDirectory(Path.Combine(ArchiveProfile, "library.json.tmp")).FullName;
+            try
+            {
+                OpenRemoval().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitFor(() => _saveFailed, "The fixture did not exercise a failed profile save.");
+                Require(_library.Games.Contains(removed) && !_library.IgnoredPaths.Contains(path) &&
+                    _modTransactions.FindInstallations().Any(record => record.Id == installation),
+                    "A failed library save did not restore the game and its managed installation.");
+            }
+            finally { Directory.Delete(unavailableSave); }
+
+            SelectGame(removed);
+            var remove = OpenRemoval();
+            await CaptureLibraryMaintenanceDialog(previews, "remove-library-game", remove);
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !_library.Games.Contains(removed), "The game menu did not remove the title.");
+            var installations = _modTransactions.FindInstallations();
+            Require(installations.All(record => record.Id != installation) &&
+                installations.Any(record => record.Id == otherInstallation) && _library.Games.Contains(other),
+                "Removing a game did not drop only the managed record for its executable.");
+            Require(File.Exists(path) && File.Exists(otherPath) && File.ReadAllText(modPath) == "installed mod files",
+                "Removing a library game changed game files.");
+        }
+        finally
+        {
+            DialogHost.CloseAll();
+            _library.Games.Remove(removed);
+            _library.Games.Remove(other);
+            _library.IgnoredPaths.Remove(path);
+            foreach (var id in new[] { installation, otherInstallation })
+                File.Delete(Path.Combine(_modTransactions.GetArchiveInstallationPath(id), "state.json"));
+            Width = width;
+            Height = height;
+            Save();
+        }
+
+        Button OpenRemoval()
+        {
+            var action = BuildGameMenu(removed, PlacementMode.Bottom).Items.OfType<MenuItem>()
+                .Single(item => Equals(item.Header, "Remove from library"));
+            action.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            return dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove game"));
+        }
+    }
+
+    private Guid SeedRemovalInstallation(string root, string executable)
+    {
+        var id = Guid.NewGuid();
+        var folder = Directory.CreateDirectory(_modTransactions.GetArchiveInstallationPath(id)).FullName;
+        var target = new GameInstallTarget(root, Path.GetRelativePath(root, executable), "fixture", Directory.GetCreationTimeUtc(root));
+        var record = new ModInstallationRecord(id, target, [], [], []);
+        ModInstallState.Write(Path.Combine(folder, "state.json"), new { Transaction = Guid.NewGuid(), Installation = record });
+        return id;
+    }
+
+    private async Task VerifyMissingExecutableReview(string previews)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(ArchiveProfile, "missing-executable-fixture")).FullName;
+        var missing = new Game { Title = "Missing game", Path = Path.Combine(root, "Missing game.exe") };
+        var restored = new Game { Title = "Restored while open", Path = Path.Combine(root, "Restored game.exe") };
+        var archived = new Game { Title = "Archived game", Path = Path.Combine(root, "Archived game.exe") };
+        var transfer = new Game { Title = "Awaiting setup", SetupTransferId = "fixture", Path = Path.Combine(root, "Pending setup.exe") };
+        var orphan = Path.Combine(root, "Managed only.exe");
+        var activeId = SeedRemovalInstallation(root, missing.Path);
+        var restoredId = SeedRemovalInstallation(root, restored.Path);
+        var archivedId = SeedRemovalInstallation(root, archived.Path);
+        var orphanId = SeedRemovalInstallation(root, orphan);
+        archived.Archive = new GameArchiveRecord { InstallRoot = root, File = Path.Combine(root, "Archived game.xz"), ModInstallationId = archivedId };
+        var originalGames = _library.Games.ToArray();
+        var originalIgnoredPaths = _library.IgnoredPaths.ToArray();
+        _library.Games.Clear();
+        _library.Games.AddRange([missing, restored, archived, transfer]);
+        Render();
+        var width = Width;
+        var height = Height;
+        try
+        {
+            var review = ReviewMissingExecutables();
+            await WaitFor(() => DialogHost.HasModal, "The missing executables prompt did not open.");
+            var dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            var rows = dialog.Body.Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<TextBlock>())
+                .Select(label => label.Text).ToArray();
+            Require(rows.Contains(missing.Path) && rows.Contains(restored.Path) && rows.Contains(orphan) &&
+                !rows.Contains(archived.Path) && !rows.Contains(transfer.Path),
+                "The prompt did not show only the missing library and managed executables.");
+            var cancel = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Cancel"));
+            var remove = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove entries"));
+            Require(dialog.InitialFocus == cancel && dialog.DefaultButton == null && remove.Classes.Contains("destructive"),
+                "The destructive prompt did not focus the non-destructive action.");
+            await CaptureLibraryMaintenanceDialog(previews, "missing-executables", remove);
+            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await review;
+            Require(_library.Games.Contains(missing) && _modTransactions.FindInstallations().Any(record => record.Id == orphanId),
+                "Cancelling the review removed an entry.");
+
+            var overflow = Enumerable.Range(1, 10).Select(number => new Game
+            {
+                Title = $"Overflow game {number}",
+                Path = Path.Combine(root, $"Overflow game {number}.exe")
+            }).ToArray();
+            _library.Games.AddRange(overflow);
+            Width = 730;
+            Height = 510;
+            review = ReviewMissingExecutables();
+            await WaitFor(() => DialogHost.HasModal, "The longer missing executable list did not open.");
+            dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            await Task.Delay(120);
+            UpdateLayout();
+            var scroll = dialog.GetVisualDescendants().OfType<ScrollViewer>().Single(viewer => viewer.Content == dialog.Body);
+            Require(scroll.Extent.Height > scroll.Viewport.Height, "The long list did not have vertical overflow.");
+            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            UpdateLayout();
+            Require(scroll.Offset.Y > 0 && dialog.Footer.IsEffectivelyVisible, "The list did not scroll separately from the footer.");
+            Capture(Path.Combine(previews, "missing-executables-overflow-730.png"));
+            DialogHost.DismissTop();
+            await review;
+            foreach (var game in overflow) _library.Games.Remove(game);
+
+            review = ReviewMissingExecutables();
+            await WaitFor(() => DialogHost.HasModal, "The missing executables prompt did not reopen.");
+            File.WriteAllText(restored.Path, "executable now present");
+            dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove entries"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await review;
+            var remainingIds = _modTransactions.FindInstallations().Select(record => record.Id).ToArray();
+            Require(_library.Games.SequenceEqual([restored, archived, transfer]) &&
+                !remainingIds.Contains(activeId) && !remainingIds.Contains(orphanId) &&
+                remainingIds.Contains(archivedId) && remainingIds.Contains(restoredId),
+                "Confirming did not remove just the still-missing, eligible entries.");
+        }
+        finally
+        {
+            DialogHost.CloseAll();
+            _library.Games.Clear();
+            _library.Games.AddRange(originalGames);
+            _library.IgnoredPaths.Clear();
+            _library.IgnoredPaths.AddRange(originalIgnoredPaths);
+            foreach (var id in new[] { activeId, restoredId, archivedId, orphanId })
+                File.Delete(Path.Combine(_modTransactions.GetArchiveInstallationPath(id), "state.json"));
+            Width = width;
+            Height = height;
+            Save();
+        }
+    }
+
+    private async Task CaptureLibraryMaintenanceDialog(string previews, string name, Button action)
+    {
+        foreach (var size in new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) })
+        {
+            Width = size.Width;
+            Height = size.Height;
+            await Task.Delay(120);
+            UpdateLayout();
+            var dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            Require(action.IsEffectivelyVisible && action.Bounds.Right <= dialog.Footer.Bounds.Width,
+                "The library maintenance actions overflowed the dialog.");
+            Capture(Path.Combine(previews, $"{name}-{size.Width}.png"));
+        }
     }
 
     private async Task VerifyMods(Game game, string preview)

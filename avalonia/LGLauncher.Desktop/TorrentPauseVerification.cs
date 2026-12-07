@@ -15,7 +15,7 @@ internal static class TorrentPauseVerification
         {
             queue.SetStopRatio(1);
             await queue.SetBandwidthAsync(180, 0);
-            await queue.AddTorrentAsync(await Torrent.LoadAsync(descriptor), output);
+            await queue.AddTorrentAsync(await Torrent.LoadAsync(descriptor), await File.ReadAllBytesAsync(descriptor), output);
             var transfer = queue.Items.Single();
             var deadline = Stopwatch.StartNew();
             var paused = false;

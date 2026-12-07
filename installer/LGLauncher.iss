@@ -18,6 +18,9 @@
   #define InstallerAppMutex "Local\LGLauncher.Desktop"
 #endif
 
+#define LauncherName "Loosey Launcher.exe"
+#define LegacyLauncherName "LG-Launcher.exe"
+
 [Setup]
 AppId={#InstallerAppId}
 AppName=Loosey Launcher
@@ -38,8 +41,8 @@ AppMutex={#InstallerAppMutex}
 CloseApplications=yes
 RestartApplications=no
 SetupIconFile=..\assets\launcher.ico
-UninstallDisplayIcon={app}\LG-Launcher.exe
-OutputBaseFilename=LG-Launcher-Setup-{#ReleaseVersion}
+UninstallDisplayIcon={app}\{#LauncherName}
+OutputBaseFilename=Loosey-Launcher-Setup-{#ReleaseVersion}
 VersionInfoVersion={#ReleaseVersion}
 WizardStyle=modern
 Compression=lzma2
@@ -51,26 +54,39 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 #if ReleaseVersion == "0.1.6"
 ; Replace the launcher executable when migrating from the old 1.x numbering.
-Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "LG-Launcher.exe"; Flags: ignoreversion
+Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LauncherName}"; Flags: ignoreversion
+Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LegacyLauncherName}"; Flags: ignoreversion; Check: HasLegacyLauncher
 #else
 ; Next previews and their final release share a file version and have distinct product versions.
-Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "LG-Launcher.exe"; Flags: replacesameversion
+Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LauncherName}"; Flags: replacesameversion
+; Previously shipped update workers verify and restart the executable they updated from.
+Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LegacyLauncherName}"; Flags: replacesameversion; Check: HasLegacyLauncher
 #endif
 
 [INI]
 Filename: "{app}\LG-Launcher.install.ini"; Section: "Installation"; Key: "Scope"; String: "User"
 
 [Icons]
-Name: "{group}\Loosey Launcher"; Filename: "{app}\LG-Launcher.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\Loosey Launcher"; Filename: "{app}\LG-Launcher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Loosey Launcher"; Filename: "{app}\{#LauncherName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\Loosey Launcher"; Filename: "{app}\{#LauncherName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\LG-Launcher.exe"; Description: "Launch Loosey Launcher"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#LauncherName}"; Description: "Launch Loosey Launcher"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\LG-Launcher.install.ini"
 
 [Code]
+const
+  StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  StartupName = 'LG Launcher';
+
+function HasLegacyLauncher(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\{#LegacyLauncherName}')) and
+    (CompareText(GetIniString('Installation', 'Scope', '', ExpandConstant('{app}\LG-Launcher.install.ini')), 'User') = 0);
+end;
+
 function HasDotNet10(const Root: String): Boolean;
 var
   Framework: String;
@@ -124,19 +140,30 @@ begin
   try
     Shell := CreateOleObject('WScript.Shell');
     Shortcut := Shell.CreateShortcut(Filename);
-    if CompareText(Shortcut.TargetPath, ExpandConstant('{app}\LG-Launcher.exe')) = 0 then
+    if CompareText(Shortcut.TargetPath, ExpandConstant('{app}\{#LegacyLauncherName}')) = 0 then
       DeleteFile(Filename);
   except
     Log('Could not check the previous shortcut: ' + GetExceptionMessage);
   end;
 end;
 
+function StartupTarget(const LauncherName: String): String;
+begin
+  Result := '"' + AddBackslash(ExpandConstant('{app}')) + LauncherName + '"';
+end;
+
 procedure CurStepChanged(Step: TSetupStep);
+var
+  StartupCommand: String;
 begin
   if Step = ssPostInstall then
   begin
     RemoveLegacyShortcut(ExpandConstant('{group}\LG Launcher.lnk'));
     RemoveLegacyShortcut(ExpandConstant('{autodesktop}\LG Launcher.lnk'));
+    if (Length(StartupTarget('{#LauncherName}')) <= 260) and
+       RegQueryStringValue(HKCU, StartupKey, StartupName, StartupCommand) and
+       (CompareText(StartupCommand, StartupTarget('{#LegacyLauncherName}')) = 0) then
+      RegWriteStringValue(HKCU, StartupKey, StartupName, StartupTarget('{#LauncherName}'));
   end;
 end;
 
@@ -145,7 +172,8 @@ var
   StartupCommand: String;
 begin
   if (Step = usPostUninstall) and
-     RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'LG Launcher', StartupCommand) and
-     (CompareText(StartupCommand, '"' + ExpandConstant('{app}\LG-Launcher.exe') + '"') = 0) then
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'LG Launcher');
+     RegQueryStringValue(HKCU, StartupKey, StartupName, StartupCommand) and
+     ((CompareText(StartupCommand, StartupTarget('{#LauncherName}')) = 0) or
+      (CompareText(StartupCommand, StartupTarget('{#LegacyLauncherName}')) = 0)) then
+    RegDeleteValue(HKCU, StartupKey, StartupName);
 end;

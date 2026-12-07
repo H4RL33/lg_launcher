@@ -4,10 +4,16 @@ param(
     [string]$PortraitSample,
     [switch]$ModsOnly,
     [switch]$WebOnly,
-    [switch]$TransfersOnly
+    [switch]$TransfersOnly,
+    [switch]$ArchivesOnly,
+    [switch]$QbittorrentOnly,
+    [switch]$NotificationsOnly,
+    [switch]$SocialOnly,
+    [string]$CaptureOriginal
 )
 
 $ErrorActionPreference = 'Stop'
+if ($CaptureOriginal -and !$SocialOnly) { throw '-CaptureOriginal requires -SocialOnly.' }
 $reports = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot '..\.build-work\smoke') -Force
 $run = Join-Path $reports.FullName ([Guid]::NewGuid().ToString('N'))
 $fixture = Join-Path $run 'legacy-library'
@@ -41,6 +47,12 @@ $legacy = @{
         @{ Id = 'prezoom'; Title = 'Before Zoom'; Path = (Join-Path $fixture 'Before.exe'); ArtworkPosition = @{ X = 0.67; Y = 0.29 } }
     )
 }
+if ($CaptureOriginal) {
+    $source = Get-Item -LiteralPath $CaptureOriginal
+    if ($source.PSIsContainer -or $source.Extension -ine '.png') { throw 'Use the PNG original from the game capture fixture.' }
+    Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $run 'capture-original.png')
+    $legacy.Games[0].Title = 'Orbit Range'
+}
 Set-Content -LiteralPath (Join-Path $fixture 'library.json') -Value (ConvertTo-Json -InputObject $legacy -Depth 8) -Encoding Ascii
 
 function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
@@ -66,10 +78,34 @@ function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
     }
 }
 
+if ($SocialOnly) {
+    Test-Library $fixture '--verify-social' (Join-Path $run 'social.png')
+    Write-Output "Social Tools verification passed. $run"
+    return
+}
+
 if ($TransfersOnly) {
     Test-Library $fixture '--verify-transfers' (Join-Path $run 'transfers.png')
     Test-Library $fixture '--verify-transfer-reopen' (Join-Path $run 'transfer-reopen.png')
     Write-Output "Transfer and relaunch verification passed. $run"
+    return
+}
+
+if ($ArchivesOnly) {
+    Test-Library $fixture '--verify-archives' (Join-Path $run 'archives.png')
+    Write-Output "Game archive verification passed. $run"
+    return
+}
+
+if ($QbittorrentOnly) {
+    Test-Library $fixture '--verify-qbittorrent' (Join-Path $run 'qbittorrent.png')
+    Write-Output "qBittorrent verification passed. $run"
+    return
+}
+
+if ($NotificationsOnly) {
+    Test-Library $fixture '--verify-notifications' (Join-Path $run 'notifications.png')
+    Write-Output "Notification verification passed. $run"
     return
 }
 

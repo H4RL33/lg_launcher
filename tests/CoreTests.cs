@@ -18,6 +18,50 @@ internal static class CoreTests
         Console.WriteLine("PASS " + message);
     }
 
+    private static void VerifyArchiveProfile(string root)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(root, "archive-profile")).FullName;
+        var file = Path.Combine(directory, "library.json");
+        File.WriteAllText(file, """
+            {"Games":[{"Id":"archived-game","Title":"Fixture","Path":"C:/Games/Fixture/game.exe",
+            "Archive":{"File":"D:/Archives/fixture.tar.xz","InstallRoot":"C:/Games/Fixture"}}],
+            "Preferences":{"ArchiveDirectory":"D:/Archives","ArchiveAlgorithm":1,"ArchiveEffort":2}}
+            """);
+        var store = new LibraryStore(directory);
+        var library = store.Load();
+        var game = library.Games[0];
+        Check(game.Archive.Algorithm == null && game.Archive.OriginalSize == null && game.Archive.AccessControlDigest == null &&
+            !game.Archive.UseCurrentOwner && !library.Preferences.ArchiveInPlace && !library.Preferences.ArchiveUseCurrentOwner,
+            "Older archives can be detected from their headers and keep their saved destination defaults");
+        game.Archive = game.Archive with
+        {
+            Algorithm = ArchiveAlgorithm.Lzma2,
+            OriginalSize = 150L * 1024 * 1024 * 1024,
+            AccessControlDigest = new string('a', 64),
+            UseCurrentOwner = true
+        };
+        library.Preferences.ArchiveInPlace = true;
+        library.Preferences.ArchiveUseCurrentOwner = true;
+        store.Save(library);
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        var data = json.RootElement;
+        Check(data.GetProperty("Games")[0].TryGetProperty("Archive", out var archive) &&
+            archive.GetProperty("InstallRoot").GetString() == "C:/Games/Fixture" &&
+            archive.GetProperty("File").GetString() == "D:/Archives/fixture.tar.xz" &&
+            archive.GetProperty("Algorithm").GetInt32() == 0 &&
+            archive.GetProperty("OriginalSize").GetInt64() == game.Archive.OriginalSize &&
+            archive.GetProperty("AccessControlDigest").GetString() == game.Archive.AccessControlDigest &&
+            archive.GetProperty("UseCurrentOwner").GetBoolean(),
+            "Archive profile retains the completed archive and original install across saves");
+        var preferences = data.GetProperty("Preferences");
+        Check(preferences.GetProperty("ArchiveDirectory").GetString() == "D:/Archives" &&
+            preferences.GetProperty("ArchiveAlgorithm").GetInt32() == 1 &&
+            preferences.GetProperty("ArchiveEffort").GetInt32() == 2 &&
+            preferences.GetProperty("ArchiveInPlace").GetBoolean() &&
+            preferences.GetProperty("ArchiveUseCurrentOwner").GetBoolean() && store.Load().Preferences.ArchiveUseCurrentOwner,
+            "Archive directory, algorithm, effort, location and owner defaults persist independently");
+    }
+
     private sealed class SteamImageResponse : HttpMessageHandler
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
@@ -156,6 +200,7 @@ internal static class CoreTests
         if (args.Length == 2 && args[0] == "--write-priority")
         {
             var resultFile = args[1];
+            File.WriteAllText(resultFile + ".pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (!SpinWait.SpinUntil(() => File.Exists(resultFile + ".ready"), TimeSpan.FromSeconds(8))) return;
             using (var process = Process.GetCurrentProcess())
                 File.WriteAllText(resultFile, process.PriorityClass.ToString());
@@ -166,8 +211,11 @@ internal static class CoreTests
         Directory.CreateDirectory(root);
         try
         {
+            QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
+            SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
             VerifyNotifications(root);
             VerifyGamePlaytime();
+            VerifyArchiveProfile(root);
             VerifyRecentlyPlayed(root);
             var folder = Directory.CreateDirectory(Path.Combine(root, "Star Voyage"));
             var nested = Directory.CreateDirectory(Path.Combine(folder.FullName, "Binaries", "Win64"));
@@ -242,12 +290,37 @@ internal static class CoreTests
             Directory.CreateDirectory(Path.Combine(profileRoot, "music"));
             File.WriteAllBytes(Path.Combine(profileRoot, "music", "sample.wav"), new byte[9]);
             File.WriteAllBytes(Path.Combine(profileRoot, "library.json"), new byte[20]);
-            var actualVolume = ProfileStorage.Measure(profileRoot);
-            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
+            var storageWatch = Directory.CreateDirectory(Path.Combine(root, "storage-fixture-games")).FullName;
+            var installed = Directory.CreateDirectory(Path.Combine(storageWatch, "Installed")).FullName;
+            var gameBin = Directory.CreateDirectory(Path.Combine(installed, "Bin")).FullName;
+            var installedExecutable = Path.Combine(gameBin, "game.exe");
+            var otherExecutable = Path.Combine(gameBin, "other.exe");
+            var looseExecutable = Path.Combine(storageWatch, "loose.exe");
+            var pending = Path.Combine(storageWatch, "pending.exe");
+            var archive = Path.Combine(installed, "archived.tar.zst");
+            var profileArchive = Path.Combine(profileRoot, "archived.tar.xz");
+            File.WriteAllBytes(installedExecutable, new byte[10]);
+            File.WriteAllBytes(otherExecutable, new byte[15]);
+            File.WriteAllBytes(Path.Combine(installed, "data.bin"), new byte[25]);
+            File.WriteAllBytes(looseExecutable, new byte[5]);
+            File.WriteAllBytes(pending, new byte[90]);
+            File.WriteAllBytes(archive, new byte[40]);
+            File.WriteAllBytes(profileArchive, new byte[60]);
+            File.WriteAllBytes(Path.Combine(storageWatch, "untracked.tar.zst"), new byte[80]);
+            ProfileStorage.GamePaths[] storageGames =
+            [
+                new(installedExecutable, null, true), new(otherExecutable, null, true), new(looseExecutable, null, true),
+                new(pending, null, false), new(pending, archive, false), new(null, archive, false),
+                new(null, profileArchive, false), new(null, Path.Combine(storageWatch, "missing.tar.zst"), false)
+            ];
+            var actualVolume = ProfileStorage.Measure(profileRoot, storageWatch, storageGames);
+            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Installed == 55 &&
+                actualVolume.Archives == 100 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
                 "Storage reads the volume containing the fixture profile");
-            var usage = ProfileStorage.Measure(profileRoot, 1000, 300);
-            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Other == 630 && usage.Free == 300,
-                "Volume categories count nested game media once and include other used and free space");
+            var usage = ProfileStorage.Measure(profileRoot, storageWatch, storageGames, 1000, 300);
+            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 100 &&
+                usage.Other == 475 && usage.Free == 300,
+                "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
@@ -263,10 +336,17 @@ internal static class CoreTests
                 "Old and new profiles use the default game tile geometry");
             Check(!oldLibrary.Preferences.DisableArtworkAccent && !library.Preferences.DisableArtworkAccent,
                 "Existing and new profiles enable artwork accents by default");
+            Check(!oldLibrary.Preferences.DisableTranslucency && !oldLibrary.Preferences.DisableContextMenuTranslucency &&
+                !library.Preferences.DisableTranslucency && !library.Preferences.DisableContextMenuTranslucency,
+                "Existing and new profiles enable global and context menu translucency by default");
             Check(!oldLibrary.Preferences.SetProcessPriority && !library.Preferences.SetProcessPriority,
                 "Existing and new profiles leave game process priority unchanged by default");
+            Check(!oldLibrary.Preferences.EnableLooseyOverlay && !library.Preferences.EnableLooseyOverlay,
+                "Existing and new profiles leave Loosey Overlay disabled by default");
             Check(!oldLibrary.Preferences.PlayThemeMusic && !library.Preferences.PlayThemeMusic,
                 "Existing and new profiles leave theme music off by default");
+            Check(!oldLibrary.Preferences.DisableSocialActivitySharing && !library.Preferences.DisableSocialActivitySharing,
+                "Existing and new profiles share activity with accepted friends by default");
             Check(!oldLibrary.Preferences.UsePreviewUpdates && !library.Preferences.UsePreviewUpdates,
                 "Existing and new profiles use Stable updates by default");
             Check(oldLibrary.Preferences.DefaultAccentColour == null && library.Preferences.DefaultAccentColour == null,
@@ -302,7 +382,12 @@ internal static class CoreTests
             library.Preferences.ShowStoreTags = false;
             library.Preferences.DisableArtworkAccent = true;
             library.Preferences.DefaultAccentColour = "#31415D";
+            library.Preferences.Colourway = "Classic";
+            library.Preferences.WidgetRadius = 8;
+            library.Preferences.WidgetShadowStrength = 50;
+            library.Preferences.DisableContextMenuTranslucency = true;
             library.Preferences.UsePreviewUpdates = true;
+            library.Preferences.DisableSocialActivitySharing = true;
             library.Collections.Add(new GameCollection
             {
                 Name = "Space adventures", Rules = new List<CollectionRule>
@@ -336,6 +421,7 @@ internal static class CoreTests
                 "Modded rules use the current managed installation status");
             Check(saved.UsageNoticeAccepted, "The first-run acknowledgement is stored between launches");
             Check(saved.Preferences.UsePreviewUpdates, "Next preview opt-in survives reload");
+            Check(saved.Preferences.DisableSocialActivitySharing, "Turning off friend activity sharing survives reload");
             Check(saved.Folder == root && saved.Games[0].CollectionIds.Single() == saved.Collections[0].Id, "Watched folder and collection membership survive reload");
             Check(saved.Games[0].PlaySeconds == 271 && saved.Games[0].LastPlayedUtc == launched && saved.Games[0].SteamId == 19, "Play history and Steam ID survive reload");
             var simulation = new GameCollection { GenreFilters = new List<string> { "Simulation" } };
@@ -349,6 +435,10 @@ internal static class CoreTests
                 "Hidden store tags still work in mixed collection rules after reload");
             Check(saved.Preferences.DisableArtworkAccent, "The artwork accent opt-out survives reload");
             Check(saved.Preferences.DefaultAccentColour == "#31415D", "The default accent colour survives reload");
+            Check(saved.Preferences.Colourway == "Classic" && saved.Preferences.WidgetRadius == 8 &&
+                saved.Preferences.WidgetShadowStrength == 50, "Explicit colourway, radius and shadow preferences survive reload");
+            Check(!saved.Preferences.DisableTranslucency && saved.Preferences.DisableContextMenuTranslucency,
+                "The saved context menu preference is independent of global translucency");
             saved.Games[0].SteamId = 620;
             Check(!saved.Games[0].SteamTagsFor().Any() && !rules.Includes(saved.Games[0]) &&
                 !rules.Rules[2].Matches(saved.Games[0]),
@@ -418,9 +508,16 @@ internal static class CoreTests
                     var arguments = "--write-priority \"" + resultFile + "\"";
                     var executablePath = Environment.ProcessPath ?? throw new InvalidOperationException("Could not locate the fixture executable.");
                     sessions.Launch("priority", executablePath, arguments, setProcessPriority);
-                    // Let the child read its own priority after Launch has returned.
+                    var processFile = resultFile + ".pid";
+                    Check(SpinWait.SpinUntil(() => File.Exists(processFile) && new FileInfo(processFile).Length > 0, TimeSpan.FromSeconds(8)),
+                        "The session fixture reported its process ID");
+                    var processId = int.Parse(File.ReadAllText(processFile), System.Globalization.CultureInfo.InvariantCulture);
+                    Check(sessions.RunningGameId(processId) == "priority" && sessions.RunningGameId(Environment.ProcessId) == null,
+                        "Only the live tracked process maps to the running game");
+                    // Let the child read its own priority after checking the running session.
                     File.WriteAllText(resultFile + ".ready", "");
                     Check(finished.Wait(TimeSpan.FromSeconds(8)) && File.Exists(resultFile), "The launch priority probe completed");
+                    Check(sessions.RunningGameId(processId) == null, "The tracked process stops mapping to a game after exit");
                     Check((File.ReadAllText(resultFile) == "High") == setProcessPriority,
                         setProcessPriority ? "The opted-in executable receives High process priority" :
                             "The opted-out executable does not receive High process priority");
@@ -461,5 +558,34 @@ internal static class CoreTests
         Check(history.Items.Single().Read && history.ObservedRss(feed)?.Single() == "baseline" &&
             history.ObservedRss(largeFeed)?.FirstOrDefault() == articles[0],
             "An oversized RSS baseline preserves history, read state and other feed cursors across restart");
+        var first = new LauncherNotification(LauncherNotificationKind.FriendGameStarted, "first-player", "Friend started playing", "Fixture Game",
+            SocialRecipient: "first-account");
+        var second = first with { Key = "second-player", SocialRecipient = "second-account" };
+        history.Add([first, second]);
+        history = new LauncherNotifications(path);
+        Check(history.Items.Where(entry => entry.IsVisibleTo("first-account")).Select(entry => entry.Key)
+            .SequenceEqual(["first-player", "transfer-1"]) && history.Items.Where(entry => entry.IsVisibleTo(null)).Single().Key == "transfer-1",
+            "Friend activity history stays scoped to its signed-in recipient after reload");
+        history.MarkRead(socialRecipient: "first-account");
+        Check(history.Items.Single(entry => entry.Key == first.Key).Read && !history.Items.Single(entry => entry.Key == second.Key).Read,
+            "Marking notifications as read leaves another account's friend alerts unread");
+
+        var request = new SocialFriendRequestEvent(Guid.NewGuid(), "incoming", "Fixture sender");
+        var received = LauncherNotifications.FriendRequest("first-account", request);
+        var accepted = LauncherNotifications.FriendRequest("first-account", request with { Kind = "accepted" });
+        var other = LauncherNotifications.FriendRequest("second-account", request);
+        Check(history.Add([received, received, accepted, other]).Count == 3,
+            "Friend request notification keys distinguish event kind and recipient and deduplicate repeated delivery");
+        history = new LauncherNotifications(path);
+        Check(history.Add([received, accepted, other]).Count == 0 &&
+            history.Items.Where(entry => entry.IsVisibleTo(null)).Single().Key == "transfer-1" &&
+            history.Items.Where(entry => entry.IsVisibleTo("first-account") && entry.IsSocial).Count() == 3,
+            "Friend request deduplication and visibility survive restart");
+        history.MarkRead(other.Key, socialRecipient: "first-account");
+        history.MarkRead(socialRecipient: "first-account");
+        Check(history.Items.Single(entry => entry.Key == received.Key).Read &&
+            history.Items.Single(entry => entry.Key == accepted.Key).Read &&
+            !history.Items.Single(entry => entry.Key == other.Key).Read,
+            "Individual and bulk read actions keep the signed-in account's friend notifications separate");
     }
 }

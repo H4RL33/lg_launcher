@@ -28,7 +28,8 @@ jobs:
             exit 1
           fi
           release="${INSTALLER_TAG#installer-}"
-          filename="LG-Launcher-Setup-${release#v}.exe"
+          filename="Loosey-Launcher-Setup-${release#v}.exe"
+          legacy_filename="LG-Launcher-Setup-${release#v}.exe"
           if [[ "$(gh release view "$release" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" != false ]]; then
             echo "The installer requires a published stable release." >&2
             exit 1
@@ -38,4 +39,5 @@ jobs:
           git fetch --quiet --no-tags --depth=1 "https://github.com/$GH_REPO.git" "refs/heads/installer-assets/$release"
           git archive FETCH_HEAD -- "$filename" "$filename.sha256" | tar -xf -
           sha256sum --check "$filename.sha256"
-          gh release upload "$release" "$filename"
+          cp -- "$filename" "$legacy_filename"
+          gh release upload "$release" "$filename" "$legacy_filename"

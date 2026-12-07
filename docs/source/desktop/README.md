@@ -10,10 +10,15 @@ The Windows production build enters through `Program.Main`, then Avalonia's clas
 | [Library views and navigation](library.md) | Home shelves, browsing or editing collections, history, and search. |
 | [Game artwork and Steam metadata](steam.md) | Artwork framing, shared glass, icons, logo cache, genres, tags, or Steam refresh. |
 | [Preferences and dialogs](settings.md) | Storage, artwork optimization, Appearance, settings dependencies, app behaviour, edit game, and modal workflows. |
+| [Game archives](archives.md) | Archive settings, archive and restore actions, [codecs](archive-codec.md), and recovery. |
 | [Managed mods](mods.md) | Package cache, OptiScaler compatibility, ReShade setup and upgrades, game-folder transactions, and verification. |
 | [Web workspace](web.md) | Windows browser tabs, bookmarks, downloads, Magnet links, local files, and the shared file and folder picker. |
 | [RSS and Atom](rss.md) | Subscriptions, imports, parsing, article views, caching, and images. |
 | [Notifications](notifications.md) | History, event deduplication, and Windows delivery. |
+| [Operations](operations.md) | Shared status-bar fly-out, operation progress, estimates, and cancellation. |
+| [Loosey Overlay](capture.md) | App Behaviour opt-in, foreground shortcut, and local SDR and HDR screenshots. |
+| [Community Hub and captures](community.md) | Game hubs, local capture browsing, screenshot posting and account notifications. |
+| [Social Tools](social.md) | Optional account enrollment, sign-in, profile editing, and isolated verification. |
 | [Official updates](updates.md) | Feed validation, download, Windows executable replacement, or rollback. |
 | [Desktop verification](verification.md) | Isolated profile fixtures, visual smoke tests, the updater test worker, and the [controlled torrent fixture](web.md#avalonialglauncherdesktoptorrentpauseverificationcs). |
 

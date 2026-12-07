@@ -8,7 +8,7 @@ The portable launcher can download its official executable and replace the runni
 
 Stable uses GitHub’s latest-release endpoint and accepts stable `vX.Y.Z` tags. Next preview checks the 20 most recent published releases and selects the highest recognized stable or `vX.Y.Z-next.N` prerelease. Drafts, unrelated prerelease tags, and releases from before the version reset are ignored. A stable release supersedes any preview with the same three-part version. Both channels offer newer builds only. Switching a preview install to Stable waits until a stable upgrade is available.
 
-The feed exposes separate packages for portable and Setup installs. Each must have the expected official URL, bounded size, uploaded state, and SHA-256 digest. The Setup asset name contains the Windows product version, including the fourth component for previews. The release asset names keep their LG-Launcher prefix so versions installed before the rename can find their updates. [Stable release procedure](../build-and-tests.md#stable-windows-releases) · [Next preview releases](../build-and-tests.md#next-preview-windows-releases)
+The feed can read portable packages from older releases and Setup packages from both channels. Each must have the expected official URL, bounded size, uploaded state, and SHA-256 digest. The Setup asset name contains the Windows product version, including the fourth component for previews. New releases publish matching `Loosey-Launcher-Setup` and `LG-Launcher-Setup` downloads so installed launchers can update under either name. For a portable copy, About opens the release page to download Setup. [Stable release procedure](../build-and-tests.md#stable-windows-releases) · [Next preview releases](../build-and-tests.md#next-preview-windows-releases)
 
 About requests the installed build’s exact stable or preview tag and accepts only a matching public release and bounded Markdown body. Available notes use the release selected by the ongoing update check. The HTTP client limits response size and time. [GitHub release-by-tag endpoint](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
 
@@ -23,6 +23,8 @@ Connects the feed result to the status bar and About actions, and selects the pa
 
 The release-channel picker saves the selection before clearing the old result and starting a new check. It cancels pending installation work before handoff and ignores results from superseded checks. Automatic installation runs from startup, including on the Next channel when the separate preference is enabled.
 
+When the startup missing-executable check is running, automatic installation waits for the check and any open confirmation. [Library maintenance](app.md#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
 - **Depends on** `UpdateFeed.Result`, `UpdateInstaller`, preferences and session state, the main shell and update controls, and the shared save and modal state.
 - **Used by** the main window startup, close, and session-completion paths, the About update controls, settings changes that cancel automatic updates, and the modal dismissal callback.
 
@@ -36,7 +38,7 @@ The worker uses the channel version order to reject older packages. It verifies 
 
 The helper validates the parent and staged package before the launcher exits. A successful restart requires the replacement process to acknowledge readiness within 30 seconds. An opened minimised window acknowledges before waiting for library discovery. An early exit, including activation of an existing instance, counts as a failed restart. The portable helper replaces the executable under the launcher mutex. It stops its own unacknowledged replacement on timeout so it can restore and reopen the backup. If the executable is still locked, the helper keeps the backup in staging.
 
-The Setup helper waits for the launcher to exit, rechecks and holds the package open for reading, and runs the installer with a progress window. It verifies the installed version and attempts to reopen the launcher after success, cancellation, or failure. Setup owns the installed files and registration. A restart timeout reports failure to the helper while allowing the installed launcher to finish opening. The restarted launcher cleans up staging and displays the result message when available.
+The Setup helper waits for the launcher to exit, rechecks and holds the package open for reading, and runs the installer with a progress window. After a successful install it verifies and opens `Loosey Launcher.exe` when available, or the original executable path for older Setup packages. When installation fails or is cancelled it attempts to reopen the original launcher. Setup owns the installed files and registration. A restart timeout reports failure to the helper while allowing the installed launcher to finish opening. The restarted launcher cleans up staging and displays the result message when available.
 
 - **Depends on** `UpdateFeed.Package`, `VerifiedDownload`, the single-file build marker, Windows executable metadata and per-user uninstall registration, .NET file/process APIs, and the mutex and restart argument contract in `Program.cs`.
 - **Used by** the launcher update controls, the early command-line worker and restart modes, and `UpdateInstallVerification.cs` for download, replacement, relaunch, and rollback coverage.

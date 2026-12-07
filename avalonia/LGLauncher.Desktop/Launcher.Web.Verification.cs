@@ -125,7 +125,7 @@ internal sealed partial class Launcher
             await WaitFor(() => _webTransfers?.Items.Any(item => item.Snapshot.OutputPath != null) == true,
                 "The WebView2 download was not published by the Downloads manager.");
             var downloaded = WebTransferQueue.Items.Single().Snapshot.OutputPath!;
-            Require(await File.ReadAllTextAsync(downloaded) == "LG Launcher web download fixture",
+            Require(await File.ReadAllTextAsync(downloaded) == "Loosey Launcher web download fixture",
                 "The completed download contents did not match the server response.");
             GoTo(root + "/notes");
             await WaitFor(() => WebTransferQueue.Items.Count(item => item.Snapshot.OutputPath != null) == 2,
@@ -322,7 +322,7 @@ internal sealed partial class Launcher
         NavigateWebAddress(_activeWebTab!, new Uri(root + "/file"));
         await WaitFor(() => WebTransferQueue.Items.Any(item => item.TargetDirectory == folder &&
             item.Snapshot.OutputPath == Path.Combine(folder, "web-fixture.txt")), "A browser download did not use the new directory.");
-        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == "LG Launcher web download fixture",
+        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == "Loosey Launcher web download fixture",
             "The browser did not publish the downloaded file into the configured directory.");
         await ChooseFolder(original);
         Require(WebDownloadDirectory == original && _store.Load().Preferences.WebDownloadsDirectory == null,
@@ -375,9 +375,12 @@ internal sealed partial class Launcher
 
     private async Task VerifyWebSettings(string captures)
     {
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1600, Height: 900), (Width: 1230, Height: 805) }
+            .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
         await VerifySection("Browser", "Privacy & Security", "Search & Home",
             "Enable uBO Lite", "Enable pop-up blocking", "Show single tab");
-        await VerifySection("Transfer Manager", "Torrent", null, "Enable DHT");
+        await VerifySection("Transfer Manager", "Built-in torrent engine", "qBittorrent", "Enable DHT");
+        await VerifyQbittorrentConnectionDialog(captures);
         await VerifySection("File Viewer", "View", null, "Show hidden files", "Show file extensions");
         Navigate(Page.Home);
 
@@ -459,7 +462,7 @@ internal sealed partial class Launcher
                 Require(_store.Load().Preferences.WebTorrentStopRatio == 1.5, "Changing the stop ratio did not autosave.");
                 ratio.Value = 1;
             }
-            foreach (var (width, height) in new[] { (730, 510), (1600, 900), (1230, 805) })
+            foreach (var (width, height) in sizes)
             {
                 Width = width;
                 Height = height;
@@ -481,6 +484,196 @@ internal sealed partial class Launcher
         }
     }
 
+    internal async Task VerifyQbittorrent(string preview)
+    {
+        Navigate(Page.TransferSettings);
+        UpdateLayout();
+        await VerifyQbittorrentConnectionDialog(Path.GetDirectoryName(preview)!);
+        UpdateLayout();
+        Capture(preview);
+    }
+
+    private async Task VerifyQbittorrentConnectionDialog(string captures)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        using var lifetime = new CancellationTokenSource();
+        listener.Start();
+        var fixture = new QbittorrentFixture();
+        var serve = ServeWebFixture(listener, lifetime.Token, fixture);
+        var profile = Path.Combine(Program.DataDirectory, "library.json");
+        var savedProfile = File.ReadAllText(profile);
+        var size = (Width, Height);
+        try
+        {
+            var open = PageBody.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Test connection"));
+            var useQbittorrent = PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+                .Single(toggle => AutomationProperties.GetName(toggle) == "Use qBittorrent");
+            Require(!useQbittorrent.IsEffectivelyEnabled && useQbittorrent.IsChecked == false,
+                "A fresh launcher profile could select qBittorrent before saving a connection.");
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(ActiveModDialog is { } active && AutomationProperties.GetName(active) == "qBittorrent connection",
+                "Transfer Manager did not open the qBittorrent connection dialog.");
+            var dialog = ActiveModDialog!;
+            UpdateLayout();
+            var address = FieldNamed("WebUI address");
+            var username = FieldNamed("Username");
+            var password = FieldNamed("Password");
+            var status = dialog.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "QbittorrentConnectionStatus");
+            var test = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Test connection"));
+            var save = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Save"));
+            Require(password.PasswordChar != '\0' && !password.RevealPassword && !password.IsUndoEnabled,
+                "The qBittorrent credential field was not masked or retained undo history.");
+
+            address.Text = "http://nas.example.test:8080/";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(status.IsVisible && status.Text?.Contains("HTTPS", StringComparison.Ordinal) == true,
+                "The connection dialog did not explain its WebUI address requirement.");
+            UpdateLayout();
+            Capture(Path.Combine(captures, "qbittorrent-connection-invalid.png"));
+
+            address.Text = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/qbt";
+            username.Text = "fixture";
+            password.Text = "wrong password";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => test.IsEnabled && status.IsEffectivelyVisible &&
+                status.Text?.StartsWith("The WebUI rejected", StringComparison.Ordinal) == true,
+                "The connection dialog did not surface rejected credentials.");
+            password.Text = "fixture password";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => test.IsEnabled && status.IsEffectivelyVisible &&
+                status.Text == "Connected to qBittorrent 5.3.0. Web API 2.16.2.",
+                "The connection dialog did not show both authenticated version values.");
+            var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+                .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The qBittorrent connection dialog window did not resize.");
+                UpdateLayout();
+                Require(test.IsEffectivelyVisible && dialog.Bounds.Width <= ClientSize.Width && dialog.Bounds.Height <= ClientSize.Height,
+                    "The qBittorrent connection dialog did not fit the available window.");
+                Capture(Path.Combine(captures, $"qbittorrent-connection-{width}.png"));
+            }
+            username.Text = "changed";
+            Require(!save.IsEnabled, "A previously tested credential enabled Save after an edit.");
+            username.Text = "fixture";
+            test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => save.IsEnabled, "The authenticated test did not enable Save.");
+
+            var target = Directory.CreateDirectory(Path.Combine(WebDataDirectory, "Qbittorrent fixture")).FullName;
+            FieldNamed("Category").Text = "Loosey Launcher";
+            FieldNamed("Server download root").Text = "/downloads";
+            FieldNamed("Windows download folder").Text = target;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var transferFile = Path.Combine(WebDataDirectory, "qbittorrent.json");
+            Require(!DialogHost.HasModal, "Saving the authenticated qBittorrent connection failed. " + status.Text);
+            Require(String.IsNullOrEmpty(password.Text) && File.ReadAllText(profile) == savedProfile &&
+                !File.ReadAllText(transferFile).Contains("fixture password", StringComparison.Ordinal),
+                "Saving the qBittorrent connection did not scrub the field and protect the password.");
+            Require(useQbittorrent.IsEffectivelyEnabled && useQbittorrent.IsChecked == false,
+                "Saving qBittorrent enabled the backend without the user's switch.");
+            useQbittorrent.IsChecked = true;
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "Transfer Manager did not resize.");
+                UpdateLayout();
+                Capture(Path.Combine(captures, $"qbittorrent-settings-enabled-{width}.png"));
+            }
+            await VerifyQbittorrentQueue(target, fixture);
+            useQbittorrent.IsChecked = false;
+
+            TextBox FieldNamed(string name) => dialog.GetVisualDescendants().OfType<TextBox>()
+                .Single(field => AutomationProperties.GetName(field) == name);
+        }
+        finally
+        {
+            if (ActiveModDialog is { } active && AutomationProperties.GetName(active) == "qBittorrent connection") active.Close();
+            (Width, Height) = size;
+            lifetime.Cancel();
+            await serve;
+        }
+    }
+
+    private async Task VerifyQbittorrentQueue(string target, QbittorrentFixture fixture)
+    {
+        var profile = new QbittorrentProfile(WebDataDirectory);
+        var server = profile.DefaultServer ?? throw new InvalidOperationException("The WebUI settings did not survive a reload.");
+        Require(profile.Enabled && QbittorrentPassword.Unprotect(server.PasswordBlob) == "fixture password" &&
+            server.ToServerPath(Path.Combine(target, "child")) == "/downloads/child" &&
+            server.ToLocalPath("/downloads/child/game.exe") == Path.Combine(target, "child", "game.exe") &&
+            server.ToLocalPath("/Downloads/child/game.exe") == null &&
+            server.ToLocalPath("/downloads-false/child/game.exe") == null &&
+            server.ToLocalPath("/downloads/../child/game.exe") == null,
+            "qBittorrent failed to round-trip protected credentials or safely translate the mapped folders.");
+        var queue = new WebTransfers(target, WebDataDirectory, qbittorrent: profile);
+        const string magnet = "magnet:?xt=urn:btih:" + QbittorrentFixture.Hash;
+        await queue.AddMagnetAsync(magnet, target);
+        var transfer = queue.Items.Single();
+        Require(transfer.IsQbittorrent && transfer.RemoteCommandsAvailable && fixture.Adds == 1 &&
+            transfer.Snapshot.Progress is { State: WebDownloadState.Active, Received: 1, Total: 2 } &&
+            queue.IsQbittorrentDownloadIncomplete(Path.Combine(transfer.TargetDirectory, "demo.bin")),
+            "The qBittorrent magnet did not report its launcher-owned state and progress.");
+
+        try
+        {
+            await queue.AddMagnetAsync(magnet, target);
+            Require(false, "qBittorrent queued a duplicate torrent hash.");
+        }
+        catch (InvalidOperationException)
+        {
+            Require(fixture.Adds == 1, "The duplicate reached qBittorrent before launcher validation.");
+        }
+
+        await queue.SetGameplayAsync(true);
+        Require(transfer.HeldForGameplay && fixture.Stops == 1, "Gameplay did not stop the launcher-owned qBittorrent job.");
+        await queue.SetGameplayAsync(false);
+        Require(!transfer.HeldForGameplay && fixture.Starts == 1, "Gameplay did not resume the qBittorrent job.");
+        await queue.StopAsync();
+
+        profile = new QbittorrentProfile(WebDataDirectory);
+        profile.SetEnabled(false);
+        profile.SaveServer(new("http://127.0.0.1:1/"), "another fixture", "another password", new Version(5, 3), "", "", "");
+        queue = new WebTransfers(target, WebDataDirectory, qbittorrent: profile);
+        queue.RestoreQbittorrentJobs();
+        await queue.PollQbittorrentAsync(force: true);
+        var restored = queue.Items.Single();
+        Require(restored.Id == transfer.Id && restored.RemoteCommandsAvailable && profile.DefaultServer?.Id != server.Id,
+            "Changing the default connection or engine lost the original qBittorrent job association.");
+
+        var disconnected = restored.TargetDirectory + "-disconnected";
+        Directory.Move(restored.TargetDirectory, disconnected);
+        fixture.Complete = true;
+        await queue.PollQbittorrentAsync(force: true);
+        await WaitFor(() => restored.RemoteLocalIssue != null, "The fixture did not detect the missing mapped payload.");
+        Require(restored.Snapshot.Progress.Received == 2 && restored.RemoteCommandsAvailable && !restored.LocalTargetAvailable &&
+            restored.Snapshot.OutputPath == null,
+            "An unavailable mapped payload hid qBittorrent completion or exposed a missing file.");
+        Directory.Move(disconnected, restored.TargetDirectory);
+        var payload = Path.Combine(restored.TargetDirectory, "demo.bin");
+        await File.WriteAllTextAsync(payload, "OK");
+        await queue.PollQbittorrentAsync(force: true);
+        await WaitFor(() => restored.Snapshot.OutputPath == payload,
+            "qBittorrent could not find the local file after the share became available.");
+        Require(!queue.IsQbittorrentDownloadIncomplete(payload) && queue.IsTorrentPayloadActive(restored.TargetDirectory),
+            "A completed seed stayed hidden from local file actions or was not protected from archiving.");
+
+        fixture.ContentPath = fixture.SavePath + "/changed.bin";
+        try
+        {
+            await queue.RemoveAsync(restored, deleteFiles: true);
+            Require(false, "qBittorrent accepted file deletion after the payload path changed.");
+        }
+        catch (IOException)
+        {
+            Require(fixture.Removals == 0, "A request to delete files escaped ownership validation.");
+        }
+        await queue.RemoveAsync(restored, deleteFiles: false);
+        Require(fixture.Removals == 1 && File.Exists(payload) && profile.Jobs.Count == 0,
+            "Remove did not preserve the qBittorrent payload and retire the saved job.");
+        await queue.StopAsync();
+    }
+
     private void VerifyModalCorners(string captures)
     {
         var preferences = _library.Preferences;
@@ -491,12 +684,13 @@ internal sealed partial class Launcher
         _ = DialogHost.Show(dialog);
         try
         {
-            foreach (int? radius in new int?[] { null, 0, 4, 8, 12, 16, 20 })
+            foreach (int? radius in new int?[] { null, ThemeWidgetRadii, 0, 4, 8, 12, 16, 20 })
             {
                 preferences.WidgetRadius = radius;
                 ApplyWidgetTheme();
-                var setting = radius?.ToString() ?? "default";
-                Require(dialog.CornerRadius == new CornerRadius(radius ?? 12), $"The dialog did not use radius {setting}.");
+                var setting = radius == ThemeWidgetRadii ? "theme" : radius?.ToString() ?? "default";
+                var expected = radius == ThemeWidgetRadii ? 12 : radius ?? DefaultWidgetRadius;
+                Require(dialog.CornerRadius == new CornerRadius(expected), $"The dialog did not use radius {setting}.");
                 var path = Path.Combine(captures, $"modal-corners-{setting}.png");
                 content.Opacity = footer.Opacity = 0;
                 CaptureControl(dialog, path);
@@ -1110,7 +1304,9 @@ internal sealed partial class Launcher
         Launch(pendingGame);
         Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
         var initialSize = ClientSize;
-        foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+            .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
+        foreach (var (width, height) in sizes)
         {
             Width = width;
             Height = height;
@@ -1741,7 +1937,7 @@ internal sealed partial class Launcher
         }
     }
 
-    private static async Task ServeWebFixture(TcpListener listener, CancellationToken token)
+    private static async Task ServeWebFixture(TcpListener listener, CancellationToken token, QbittorrentFixture? qbittorrent = null)
     {
         try
         {
@@ -1753,6 +1949,8 @@ internal sealed partial class Launcher
                 var line = await request.ReadLineAsync(token).ConfigureAwait(false);
                 if (line == null) continue;
                 var rangeStart = 0;
+                var contentLength = 0;
+                var hasQbitCookie = false;
                 string? header;
                 do
                 {
@@ -1760,10 +1958,19 @@ internal sealed partial class Launcher
                     const string rangePrefix = "Range: bytes=";
                     if (header?.StartsWith(rangePrefix, StringComparison.OrdinalIgnoreCase) == true)
                         int.TryParse(header[rangePrefix.Length..].Split('-', 2)[0], out rangeStart);
+                    if (header?.StartsWith("Content-Length: ", StringComparison.OrdinalIgnoreCase) == true)
+                        int.TryParse(header["Content-Length: ".Length..], out contentLength);
+                    if (string.Equals(header, "Cookie: QBT_SID_fixture=web-fixture", StringComparison.OrdinalIgnoreCase))
+                        hasQbitCookie = true;
                 }
                 while (!string.IsNullOrEmpty(header));
 
                 var target = line.Split(' ').ElementAtOrDefault(1);
+                if (target?.StartsWith("/qbt/api/v2/", StringComparison.Ordinal) == true)
+                {
+                    await ServeQbittorrentFixture(target, stream, request, contentLength, hasQbitCookie, qbittorrent, token).ConfigureAwait(false);
+                    continue;
+                }
                 if (target == "/slow")
                 {
                     await ServeSlowWebFixture(stream, rangeStart, token).ConfigureAwait(false);
@@ -1779,7 +1986,7 @@ internal sealed partial class Launcher
                 var download = downloadName != null;
                 var title = target == "/two" ? "Web fixture two" : "Web fixture one";
                 var content = download
-                    ? "LG Launcher web download fixture"
+                    ? "Loosey Launcher web download fixture"
                     : $"<!doctype html><title>{title}</title><style>body{{background:#151929;color:#f1f2fc;font:16px Segoe UI;padding:32px}} a{{color:#bfb0ff}}</style><h1>{title}</h1><p><a href=/two>Open page two</a></p><p><a href=/file>Download the fixture</a></p><p><a id=magnet href='magnet:?xt=urn:btih:0123456789012345678901234567890123456789'>Open Magnet link</a></p>";
                 if (target?.StartsWith("/auto-popup?", StringComparison.Ordinal) == true)
                     content = "<!doctype html><title>Automatic pop-up</title><script>setTimeout(() => { window.open('/two'); document.title = 'Popup attempted'; }, 0);</script>";
@@ -1801,6 +2008,102 @@ internal sealed partial class Launcher
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+        }
+    }
+
+    private static async Task ServeQbittorrentFixture(string path, NetworkStream stream, StreamReader request,
+        int contentLength, bool authenticated, QbittorrentFixture? qbittorrent, CancellationToken token)
+    {
+        string response;
+        if (path == "/qbt/api/v2/auth/login")
+        {
+            var login = new char[Math.Clamp(contentLength, 0, 256)];
+            var read = await request.ReadBlockAsync(login, token).ConfigureAwait(false);
+            response = read == contentLength && new string(login) == "username=fixture&password=fixture+password"
+                ? "HTTP/1.1 204 No Content\r\nSet-Cookie: QBT_SID_fixture=web-fixture; Path=/qbt/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                : "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        }
+        else if (!authenticated)
+        {
+            response = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        }
+        else
+        {
+            var version = path == "/qbt/api/v2/app/version" ? "v5.3.0" : path == "/qbt/api/v2/app/webapiVersion" ? "2.16.2" :
+                qbittorrent == null ? "" : await qbittorrent.Respond(path, request, contentLength, token).ConfigureAwait(false);
+            response = $"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {version.Length}\r\nConnection: close\r\n\r\n{version}";
+        }
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(response), token).ConfigureAwait(false);
+    }
+
+    private sealed class QbittorrentFixture
+    {
+        internal const string Hash = "1234567890123456789012345678901234567890";
+        private string? _tag;
+        private bool _stopped;
+        internal volatile bool Complete;
+        internal volatile string SavePath = "";
+        internal volatile string? ContentPath;
+        internal int Adds { get; private set; }
+        internal int Starts { get; private set; }
+        internal int Stops { get; private set; }
+        internal int Removals { get; private set; }
+
+        internal async Task<string> Respond(string path, StreamReader request, int contentLength, CancellationToken token)
+        {
+            if (path.StartsWith("/qbt/api/v2/torrents/info?hashes=", StringComparison.Ordinal))
+            {
+                Require(path.EndsWith(Hash, StringComparison.Ordinal), "The launcher polled a torrent outside the fixture.");
+                return _tag == null ? "[]" : JsonSerializer.Serialize(new[]
+                {
+                    new
+                    {
+                        hash = Hash, tags = _tag, name = "demo.bin", save_path = SavePath, content_path = ContentPath ?? SavePath + "/demo.bin",
+                        progress = Complete ? 1d : .5d, total_size = 2, state = _stopped ? "stoppedDL" : Complete ? "uploading" : "downloading",
+                    }
+                });
+            }
+
+            if (path == "/qbt/api/v2/torrents/categories") return "{\"Loosey Launcher\":{\"savePath\":\"/elsewhere\"}}";
+            if (path == "/qbt/api/v2/auth/logout") return "";
+            var content = new char[contentLength];
+            Require(await request.ReadBlockAsync(content, token).ConfigureAwait(false) == content.Length,
+                "The qBittorrent fixture request body was truncated.");
+            var body = new string(content);
+            if (path == "/qbt/api/v2/torrents/add")
+            {
+                var parts = body.Split("\r\n");
+                var tagIndex = Array.FindIndex(parts, part => part.EndsWith("name=tags", StringComparison.Ordinal));
+                var pathIndex = Array.FindIndex(parts, part => part.EndsWith("name=savepath", StringComparison.Ordinal));
+                Require(tagIndex >= 0 && pathIndex >= 0 && parts[pathIndex + 2].StartsWith("/downloads/Loosey-", StringComparison.Ordinal) &&
+                    body.Contains("name=category\r\n\r\nLoosey Launcher", StringComparison.Ordinal),
+                    "The qBittorrent fixture submission did not use the explicit mapping and existing category.");
+                SavePath = parts[pathIndex + 2];
+                _tag = parts[tagIndex + 2];
+                Adds++;
+                return $"{{\"success_count\":1,\"failure_count\":0,\"pending_count\":0,\"added_torrent_ids\":[\"{Hash}\"]}}";
+            }
+            Require(body.StartsWith("hashes=" + Hash, StringComparison.Ordinal), "A qBittorrent operation did not constrain its torrent hash.");
+            switch (path)
+            {
+                case "/qbt/api/v2/torrents/start":
+                    Starts++;
+                    _stopped = false;
+                    break;
+                case "/qbt/api/v2/torrents/stop":
+                    Stops++;
+                    _stopped = true;
+                    break;
+                case "/qbt/api/v2/torrents/delete":
+                    Removals++;
+                    _tag = null;
+                    Require(body.EndsWith("deleteFiles=false", StringComparison.Ordinal), "The fixture received an unexpected deletion.");
+                    break;
+                default:
+                    Require(false, "Unexpected qBittorrent fixture route: " + path);
+                    break;
+            }
+            return "";
         }
     }
 }

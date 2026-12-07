@@ -2,13 +2,13 @@
 
 [Source map](README.md) · [Desktop](desktop/README.md)
 
-These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile `Library.cs`, `ProfileStorage.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and `LauncherNotifications.cs` with the same SDK. Artwork framing is exercised through the desktop checks.
+These files are linked into the .NET 10 Desktop project. The Windows core fixtures compile the shared profile, Steam, game session, notification, and qBittorrent connection code with the same SDK. Artwork framing is exercised through the desktop checks.
 
 ## `src/Library.cs`
 
 [Source](../../src/Library.cs)
 
-- **Purpose** — Owns the saved format for games, collections, preferences, and artwork framing. `LibraryStore` reads and writes `library.json`, keeps a recovery backup, normalises older profiles, and resolves launcher-managed artwork paths. Optional fields let existing profiles default to hardware rendering, game artwork accents, the built-in purple palette, and enabled contribution reminders with zero recorded game returns. Desktop saves a custom default accent as `DefaultAccentColour` in `#RRGGBB` form and omits the value for the built-in palette. This file also holds discovery scanning and the debounced folder watcher. The collection evaluator supports legacy genre filters, newer genre/tag rules, and manual membership.
+- **Purpose** — Owns the saved format for games, collections, preferences, and artwork framing. `LibraryStore` reads and writes `library.json`, keeps a recovery backup, normalises older profiles, and resolves launcher-managed artwork paths. Optional fields let existing profiles default to hardware rendering, game artwork accents, the built-in blue accent, and enabled contribution reminders with zero recorded game returns. Desktop saves a custom default accent as `DefaultAccentColour` in `#RRGGBB` form and omits the value for the built-in blue. This file also holds discovery scanning and the debounced folder watcher. The collection evaluator supports legacy genre filters, newer genre/tag rules, and manual membership.
 - **Depends on** — .NET Data Contracts and JSON serialization, filesystem and timer APIs. Artwork and metadata are recorded by ID and source, with the display layer responsible for loading them.
 - **Used by** — The Avalonia launcher shell and its settings, collections, RSS subscriptions, and artwork code. `GameCollection.IconName` optionally stores a Lucide name for a sidebar override. `ArtworkFraming.cs` uses `ArtworkPosition` bounds. Core and migration fixtures exercise serialization, rule matching, and discovery.
 
@@ -28,9 +28,21 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
+Archive preferences store defaults for the destination directory, in-place storage, algorithm and effort. An archive record associates a title with its compressed file, original install folder, chosen algorithm, uncompressed game size and optional managed-mod installation identifier. Archives with custom access permissions also save a digest that Restore checks before applying those permissions. The record also saves any per-game opt-in to restore with the current Windows account as owner. Existing archive records can omit the algorithm and size. The launcher reads them from the archive when needed. Profiles without archive preferences default to LZMA2, Balanced and a separately chosen folder. [Game archives](desktop/archives.md)
+
+The optional `ArchiveUseCurrentOwner` and `PauseArchivesDuringGameplay` preferences default to off on fresh and existing profiles. The ownership preference supplies a default for new archives. Restore uses the archive record's saved choice. [Game archives](desktop/archives.md)
+
+The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. `DisableCaptureShutterSound` records a preference for silent capture. Older profiles play the shutter after successful captures when the overlay is enabled. [Loosey Overlay](desktop/capture.md)
+
+An omitted `Colourway`, `WidgetRadius`, or `WidgetShadowStrength` uses Tokyo Night, 4 px, or 100% respectively. A radius of `-1` selects the original per-component theme radii. The optional `DisableContextMenuTranslucency` flag records the user's menu preference independently from `DisableTranslucency`. With both fields absent, glass is enabled globally and for menus. [Appearance settings](desktop/settings.md#avalonialglauncherdesktoplaunchersettingscs)
+
+The optional `DisableSocialTools` preference records when the player turns off Social in Settings. `DisableSocialActivitySharing` records when they turn off presence and per-game activity sharing from Friends. Fresh and existing profiles start with Social enabled and share activity with accepted friends after sign-in. The optional `SocialGameOutbox` stores unsent game milestones scoped to the signed-in account. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs) · [Game activity publisher](desktop/social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
+
 ## `src/ProfileStorage.cs`
 
-Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. A single traversal classifies files beneath the profile's artwork and music directories as stored game assets and other profile files as launcher data. It skips reparse points and uses the remaining used capacity and total free space for the other two segments. Displayed logical file lengths are bounded by the drive's used capacity.
+Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library.
+
+The scan skips links and other volumes, and counts overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. Logical lengths are bounded by the volume's used capacity. Unattributed used capacity and total free space supply the last two segments. Scans can be cancelled and examine up to 250,000 entries per refresh.
 
 [Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -50,6 +62,47 @@ Steam images are staged beside the target cache entry and decoded before publica
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
 
+## `src/QbittorrentConnection.cs`
+
+Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client and cookie jar. It accepts HTTPS addresses and HTTP loopback, preserves a reverse proxy path, and rejects URLs with embedded credentials, queries, or fragments. It checks that the version endpoint requires authentication before posting form-encoded credentials. It follows no redirects and verifies the resulting session with the application version and Web API version endpoints. The server controls the cookie name. Requests and response bodies are bounded. The client attempts logout after a session is issued, including on cancellation, and then discards the cookie jar. Saved connections use the same address and cookie handling to query explicit torrent hashes, create missing categories, upload descriptors or submit magnets, and control launcher-owned torrents. Submissions use explicit save paths and accept both the older text response and the result object introduced in qBittorrent 5.2.
+
+- **Depends on** .NET HTTP and cookie handling and the qBittorrent Web API.
+- **Used by** Transfer Manager's connection dialog and the loopback core fixtures.
+
+[Connection source](../../src/QbittorrentConnection.cs) · [Transfer settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs) · [qBittorrent Web API](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-5.0%29)
+
+## `src/SocialAccountsClient.cs`
+
+Implements the provider-neutral HTTPS account contract for enrollment, activation, sign-in, sign-out, and revision-checked profile edits. It obtains proof of work before requesting a new UIN or signing in. It preserves leading zeroes and validates the two supported ASCII formats for a private sign-in number. It requests the nine-digit shareable friend-code format and can still read legacy profiles. An optional avatar update saves fixed RGBA pixels with the username and bio. Avatar reads validate the media type and exact byte length. The client bounds response sizes and time, rejects redirects, sends credentials in request bodies, and sends sessions in bearer headers.
+
+[Account client](../../src/SocialAccountsClient.cs) · [Social Tools desktop flow](desktop/social.md)
+
+The signed-in account storage read validates a fixed 1,000,000,000-byte limit and a nonnegative measured usage value. The client reads a bounded conflict response to identify storage quota errors on profile and screenshot writes.
+
+Callers with protected session storage request a remembered bearer through the account service header. The client recognizes the account's active-session limit and validates the expiry and bearer format when reading an issued session.
+
+## `src/SocialAccountsClient.Proof.cs`
+
+Requests an action-bound challenge from `POST /v1/challenges`, validates the wire format and difficulty, and runs the 32-stage SHA-256 solve on one background worker. Completion reports the number of accepted stages to the caller. The worker checks cancellation between batches and stops when the challenge expires. A service that answers the challenge request with `404` uses the legacy request path. A malformed challenge, a throttled request, or a rejected proof returns the error to the caller.
+
+[Account proof client](../../src/SocialAccountsClient.Proof.cs) · [Hosted proof protocol](social-service.md#supabasefunctionssocialproofts)
+
+## `src/SocialAccountsClient.Friends.cs`
+
+Sends, accepts, and removes friend requests and relations with the account's current bearer session. The request field accepts nine ASCII digits and previously shared codes. The synchronized snapshot carries accepted friends, pending requests, accepted-friend presence and game starts, and recent incoming or accepted request events. Its body limit accommodates a full Unicode roster and event list. Pending participants and accepted friends can read each other's avatars with the same fixed-size RGBA validation as the owner's avatar. Older snapshots default to an empty request event list and omit pending avatar metadata.
+
+[Friends client](../../src/SocialAccountsClient.Friends.cs)
+
+## `src/SocialAccountsClient.Community.cs`
+
+Lists, publishes and manages screenshot posts for a Steam App ID using the existing bearer session. Bounds JSON and image responses, validates identifiers and response media types, and preserves private image access through the account endpoint. Reads friend screenshot notifications separately from presence. [Community client](../../src/SocialAccountsClient.Community.cs) · [Hosted routes](social-service.md#supabasefunctionssocialscreenshotsts)
+
+## `src/SocialAccountsClient.GameActivity.cs`
+
+Reads the selected Steam App ID's private roster and activity feed, verifies the response and avatar revisions, and submits bounded batches with the current account session. The client sends the Steam App ID and milestone kind. It keeps local game titles, paths, and existing play history out of the per-game activity request.
+
+[Game activity client](../../src/SocialAccountsClient.GameActivity.cs) · [Edge route](social-service.md#supabasefunctionssocialgame_activityts)
+
 ## `src/GameSessions.cs`
 
 [Source](../../src/GameSessions.cs)
@@ -61,6 +114,8 @@ Steam images are staged beside the target cache entry and decoded before publica
 On Windows, Desktop can opt in to setting `ProcessPriorityClass.High` on the process started and tracked by `GameSessions.Launch`. The library stores the opt-in as `LauncherPreferences.SetProcessPriority`, with existing and fresh profiles defaulting to off. The priority change is best effort so short-lived processes and Windows access restrictions do not interrupt session tracking. High is the highest non-realtime Windows process priority class. [Windows scheduling priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)
 
 Sessions started with tracking off still report process exit. Disabling tracking discards active and pending durations. The next launch uses the saved preference. Clearing playtime resets pending durations and restarts any active timers.
+
+`RunningGameId` resolves a process ID to a live tracked game independently of playtime recording. Loosey Overlay uses it to validate the foreground window before capture. [Loosey Overlay](desktop/capture.md)
 
 ## `src/ArtworkFraming.cs`
 
@@ -75,5 +130,7 @@ Sessions started with tracking off still report process exit. Disabling tracking
 Stores up to 100 launcher notifications and 2,048 event keys in a separate profile file. Event keys deduplicate repeated deliveries and survive restart. The store atomically saves new items, read state, and the last observed RSS article identities. It keeps up to 4,096 distinct identities per feed, 65,536 identities overall, and 1,024 feed cursors. A changed cursor gets priority within the total limits. Removing a subscription clears its cursor. A save that would exceed the 8 MiB read limit preserves the previous file.
 
 RSS matching normalizes Unicode and punctuation, matches whole phrases case-insensitively, and uses capitalized occurrences for one-word titles. When old cached text contains invalid Unicode, matching uses the original text and treats the invalid character as a word boundary.
+
+Social entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates game starts, incoming friend requests, and request acceptances by kind, recipient, and event ID.
 
 [Source](../../src/LauncherNotifications.cs)

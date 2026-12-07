@@ -100,6 +100,16 @@ internal sealed partial class Launcher
                 prefs.SetProcessPriority, value => prefs.SetProcessPriority = value);
             sections.Children.Add(Section("Performance", new StackPanel { Spacing = 10, Children = { rendering, priority } }));
         }
+        if (WindowsGameCapture.IsAvailable)
+        {
+            var capture = PreferenceToggle("Capture screenshots",
+                "Press F12 while a game launched through Loosey Launcher is in the foreground. Originals are saved in Pictures/Loosey Captures.",
+                prefs.EnableLooseyOverlay, value => prefs.EnableLooseyOverlay = value, UpdateCaptureTracking);
+            var shutter = PreferenceToggle("Shutter sound", "Play a short shutter sound when a screenshot is saved.",
+                !prefs.DisableCaptureShutterSound, value => prefs.DisableCaptureShutterSound = !value,
+                overrideReason: () => prefs.EnableLooseyOverlay ? null : "Turn on Capture screenshots to change this setting.");
+            sections.Children.Add(Section("Loosey Overlay", new StackPanel { Spacing = 10, Children = { capture, shutter } }));
+        }
 
         var reset = ActionButton("Reset", () =>
         {
@@ -205,6 +215,7 @@ internal sealed partial class Launcher
     private string? RestartForRendering()
     {
         if (_playing.Count > 0) return "Close running games before restarting Loosey Launcher.";
+        if (_archiveOperation) return "Cancel or finish the archive operation before restarting.";
         if (_modFileOperation) return "Wait for the mod file operation to finish before restarting.";
         if (_updateInstall != null || _updateHandoff) return "Wait for the launcher update to finish before restarting.";
         if (_editingArtwork) return "Finish editing artwork before restarting.";

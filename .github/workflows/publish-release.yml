@@ -12,17 +12,29 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
-  verify:
+  preview_checks:
+    if: startsWith(github.ref_name, 'v') && contains(github.ref_name, '-next.')
     runs-on: windows-2025
     permissions:
       contents: read
     outputs:
-      asset-commit: ${{ steps.stage.outputs.asset-commit }}
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
-      source-commit: ${{ steps.stage.outputs.source-commit }}
+      source-commit: ${{ steps.source.outputs.commit }}
     steps:
-      - name: Set up .NET 10 for Next preview builds
-        if: contains(github.ref_name, '-next.')
+      - name: Check out the preview commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Record the checked commit
+        id: source
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $commit = git rev-parse HEAD
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+
+      - name: Set up .NET 10 for preview checks
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/lg-launcher-dotnet
@@ -30,9 +42,41 @@ jobs:
           dotnet-version: '10.0.x'
           skip-lts-prepass: true
 
-      - name: Stage and verify the portable executable
+      - name: Run lint
+        shell: pwsh
+        run: ./lint.ps1
+
+      - name: Run Windows core fixtures
+        shell: pwsh
+        run: ./build.ps1 -Test
+
+      - name: Verify the preview-to-stable Setup upgrade
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & ./tests/Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
+
+  verify:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      source-commit: ${{ steps.stage.outputs.source-commit }}
+    steps:
+      - name: Set up .NET 10 for Setup builds
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/lg-launcher-dotnet
+        with:
+          dotnet-version: '10.0.x'
+          skip-lts-prepass: true
+
+      - name: Build the Setup payload from the tagged source
         id: stage
         shell: pwsh
+        env:
+          IncludeSourceRevisionInInformationalVersion: 'false'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = $env:GITHUB_REF_NAME -creplace '^verify-packaging-(v[0-9]+\.[0-9]+\.[0-9]+)(?:-[0-9]+)?$', '$1'
@@ -47,11 +91,12 @@ jobs:
             $base = $version = $tag.Substring(1)
           }
           $repository = "https://github.com/$env:GITHUB_REPOSITORY.git"
-          $assetRef = "refs/heads/release-assets/$tag"
           git init --quiet
           git fetch --quiet --no-tags $repository $env:GITHUB_REF
           git checkout --quiet --detach FETCH_HEAD
           $sourceCommit = git rev-parse HEAD
+          $triggerCommit = git rev-parse "${env:GITHUB_SHA}^{commit}"
+          if ($sourceCommit -cne $triggerCommit) { throw 'The tag moved after this workflow started.' }
           if ($env:GITHUB_REF_NAME -ceq $tag) {
             $branch = if ($preview) { 'next' } else { 'main' }
             git fetch --quiet --no-tags $repository "refs/heads/${branch}:refs/remotes/origin/$branch"
@@ -64,32 +109,19 @@ jobs:
             throw 'The tagged Desktop project version does not match the release version.'
           }
           $stage = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'release-assets')).FullName
-          if ($preview) {
-            pwsh -NoProfile -File ./build.ps1 -PreviewRevision $revision -Smoke
-            $path = Join-Path $stage 'LG-Launcher.exe'
-            Copy-Item -LiteralPath 'build/Loosey Launcher.exe' -Destination $path
-            $hash = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
-            "$hash  LG-Launcher.exe" | Set-Content -LiteralPath (Join-Path $stage 'LG-Launcher.exe.sha256')
-            $commitUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/commit/$sourceCommit"
-            @("# Loosey Launcher $tag", '', "Next preview built from this [source commit]($commitUrl).") |
-              Set-Content -LiteralPath (Join-Path $stage 'RELEASE-NOTES.md')
-          } else {
-            git fetch --quiet --no-tags --depth=1 $repository $assetRef
-            $assetCommit = git rev-parse --verify FETCH_HEAD
-            $archive = Join-Path $env:RUNNER_TEMP 'release-assets.tar'
-            git archive "--output=$archive" $assetCommit -- LG-Launcher.exe LG-Launcher.exe.sha256 RELEASE-NOTES.md
-            tar.exe -xf $archive -C $stage
-            "asset-commit=$assetCommit" >> $env:GITHUB_OUTPUT
+          if ($env:GITHUB_REF_NAME -ceq $tag) {
+            $notes = Join-Path $stage 'RELEASE-NOTES.md'
+            git cat-file blob "${sourceCommit}:RELEASE-NOTES.md" > $notes
+            & ./scripts/Test-ReleaseNotes.ps1 -Tag $tag -Path $notes
           }
-          $portable = Get-Item -LiteralPath (Join-Path $stage 'LG-Launcher.exe')
-          $checksum = (Get-Content -Raw -LiteralPath (Join-Path $stage 'LG-Launcher.exe.sha256')).Trim()
-          if ($checksum -notmatch '^([a-f0-9]{64}) [ *]LG-Launcher\.exe$' -or
-              $Matches[1] -ne (Get-FileHash -LiteralPath $portable.FullName).Hash) {
-            throw 'The staged portable checksum is invalid.'
+          $buildArguments = @{}
+          if ($preview) { $buildArguments.PreviewRevision = $revision }
+          & ./build.ps1 @buildArguments
+          $launcher = Get-Item -LiteralPath 'build/Loosey Launcher.exe'
+          if ($launcher.VersionInfo.ProductVersion -cne $version) {
+            throw "The Setup payload version does not match $tag."
           }
-          if ($portable.VersionInfo.ProductVersion -ne $version) {
-            throw "The staged portable version does not match $tag."
-          }
+          & ./tests/Verify-AvaloniaMigration.ps1 -Launcher $launcher.FullName
           @("RELEASE_TAG=$tag", "RELEASE_VERSION=$version", "RELEASE_STAGE=$stage") >> $env:GITHUB_ENV
           "source-commit=$sourceCommit" >> $env:GITHUB_OUTPUT
 
@@ -97,13 +129,11 @@ jobs:
         shell: pwsh
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          $portable = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe'
-          & .\build-installer.ps1 -Launcher $portable -Compiler $compiler -Smoke
-          if ($env:RELEASE_TAG.Contains('-next.')) {
-            & .\tests\Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
-          }
-          $setup = Get-Item -LiteralPath "build\LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
+          & .\build-installer.ps1 -Launcher 'build/Loosey Launcher.exe' -Compiler $compiler -Smoke
+          $setup = Get-Item -LiteralPath "build\Loosey-Launcher-Setup-$env:RELEASE_VERSION.exe"
           Copy-Item -LiteralPath $setup.FullName -Destination $env:RELEASE_STAGE
+          # Older installed launchers look for Setup under its previous asset name.
+          Copy-Item -LiteralPath $setup.FullName -Destination (Join-Path $env:RELEASE_STAGE "LG-Launcher-Setup-$env:RELEASE_VERSION.exe")
 
       - name: Upload the verified release files
         if: github.ref_name == env.RELEASE_TAG
@@ -112,16 +142,18 @@ jobs:
         with:
           name: verified-release-${{ github.run_attempt }}
           path: |
-            ${{ env.RELEASE_STAGE }}/LG-Launcher.exe
-            ${{ env.RELEASE_STAGE }}/LG-Launcher.exe.sha256
             ${{ env.RELEASE_STAGE }}/RELEASE-NOTES.md
+            ${{ env.RELEASE_STAGE }}/Loosey-Launcher-Setup-${{ env.RELEASE_VERSION }}.exe
             ${{ env.RELEASE_STAGE }}/LG-Launcher-Setup-${{ env.RELEASE_VERSION }}.exe
           if-no-files-found: error
           compression-level: 0
 
   publish:
-    if: ${{ !startsWith(github.ref_name, 'verify-packaging-') }}
-    needs: verify
+    if: >-
+      ${{ !cancelled() && !startsWith(github.ref_name, 'verify-packaging-') &&
+      needs.verify.result == 'success' &&
+      (!contains(github.ref_name, '-next.') || needs.preview_checks.result == 'success') }}
+    needs: [verify, preview_checks]
     runs-on: windows-2025
     permissions:
       contents: write
@@ -130,8 +162,8 @@ jobs:
         shell: pwsh
         env:
           RELEASE_ARTIFACT_ID: ${{ needs.verify.outputs.artifact-id }}
-          RELEASE_ASSET_COMMIT: ${{ needs.verify.outputs.asset-commit }}
           RELEASE_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
+          PREVIEW_CHECKED_COMMIT: ${{ needs.preview_checks.outputs.source-commit }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           $preview = $tag -cmatch '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-next\.(?<revision>[1-9][0-9]{0,4})$'
@@ -141,11 +173,13 @@ jobs:
             $version = $tag.Substring(1)
           } else { throw 'Expected a vX.Y.Z or vX.Y.Z-next.N release tag.' }
           if ($env:RELEASE_ARTIFACT_ID -cnotmatch '^[1-9][0-9]*$' -or
-              $env:RELEASE_SOURCE_COMMIT -cnotmatch '^[a-f0-9]{40}$' -or
-              (!$preview -and $env:RELEASE_ASSET_COMMIT -cnotmatch '^[a-f0-9]{40}$')) {
-            throw 'Verification did not supply a release artifact and staging commit.'
+              $env:RELEASE_SOURCE_COMMIT -cnotmatch '^[a-f0-9]{40}$') {
+            throw 'Verification did not supply a release artifact and source commit.'
           }
-          @("RELEASE_TAG=$tag", "RELEASE_VERSION=$version", "RELEASE_PREVIEW=$preview", "RELEASE_ASSET_REF=refs/heads/release-assets/$tag",
+          if ($preview -and $env:PREVIEW_CHECKED_COMMIT -cne $env:RELEASE_SOURCE_COMMIT) {
+            throw 'Preview checks and packaging ran on different commits.'
+          }
+          @("RELEASE_TAG=$tag", "RELEASE_VERSION=$version", "RELEASE_PREVIEW=$preview",
             "RELEASE_STAGE=$(Join-Path $env:RUNNER_TEMP 'release-assets')") >> $env:GITHUB_ENV
 
       - name: Download the immutable release artifact
@@ -160,27 +194,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_ASSET_COMMIT: ${{ needs.verify.outputs.asset-commit }}
           RELEASE_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
         run: |
           $preview = $env:RELEASE_PREVIEW -ceq 'True'
-          $setupName = "LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
-          $expectedNames = @('LG-Launcher.exe', 'LG-Launcher.exe.sha256', 'RELEASE-NOTES.md', $setupName)
+          $setupName = "Loosey-Launcher-Setup-$env:RELEASE_VERSION.exe"
+          $legacySetupName = "LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
+          $expectedNames = @('RELEASE-NOTES.md', $setupName, $legacySetupName)
           $files = @(Get-ChildItem -LiteralPath $env:RELEASE_STAGE -Force)
           if ($files.Count -ne $expectedNames.Count -or ($files | Where-Object {
               $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -cnotin $expectedNames
           })) {
             throw 'The release artifact does not contain the expected files.'
           }
-          $portable = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe'
-          $checksum = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe.sha256'
           $notes = Join-Path $env:RELEASE_STAGE 'RELEASE-NOTES.md'
           $setup = Join-Path $env:RELEASE_STAGE $setupName
-          $downloads = @($portable, $checksum, $setup)
-          $portableChecksum = (Get-Content -Raw -LiteralPath $checksum).Trim()
-          if ($portableChecksum -notmatch '^([a-f0-9]{64}) [ *]LG-Launcher\.exe$' -or
-              $Matches[1] -ne (Get-FileHash -LiteralPath $portable).Hash) {
-            throw 'The artifact portable checksum is invalid.'
+          $legacySetup = Join-Path $env:RELEASE_STAGE $legacySetupName
+          $downloads = @($setup, $legacySetup)
+          if ((Get-FileHash -LiteralPath $legacySetup).Hash -cne (Get-FileHash -LiteralPath $setup).Hash) {
+            throw 'The compatibility installer differs from the branded installer.'
           }
 
           $PSNativeCommandUseErrorActionPreference = $false
@@ -192,6 +223,10 @@ jobs:
           git fetch --quiet --no-tags --depth=1 $repository "refs/tags/$env:RELEASE_TAG"
           $tagCommit = git rev-parse 'FETCH_HEAD^{commit}'
           if ($tagCommit -cne $env:RELEASE_SOURCE_COMMIT) { throw 'The release tag changed during verification.' }
+          $taggedNotes = git rev-parse --verify "${tagCommit}:RELEASE-NOTES.md"
+          if ((git hash-object --no-filters $notes) -cne $taggedNotes) {
+            throw 'The artifact release notes do not match RELEASE-NOTES.md in the tagged commit.'
+          }
           $alreadyPublished = $found -and $draft -cne 'true'
           if (!$alreadyPublished) {
             if (!$found) {
@@ -215,6 +250,10 @@ jobs:
           if ($stagedNotes.Replace("`r`n", "`n").TrimEnd("`n") -cne $publishedNotes.Replace("`r`n", "`n").TrimEnd("`n")) {
             throw "Published release notes do not match $notes."
           }
+          if (@($release.assets).Count -ne $downloads.Count) {
+            throw 'The release should contain only the verified installer downloads.'
+          }
+          $publishedDigests = @{}
           foreach ($file in $downloads) {
             $name = Split-Path -Leaf $file
             $asset = $release.assets | Where-Object name -CEQ $name
@@ -223,7 +262,7 @@ jobs:
               throw "Missing or incomplete release download: $name"
             }
             # A retry builds a new installer, which can differ from the one already published.
-            if (!$alreadyPublished -or $file -cne $setup) {
+            if (!$alreadyPublished) {
               $sha256 = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
               if ($asset.digest -cne "sha256:$sha256") { throw "Published checksum mismatch: $name" }
             }
@@ -231,10 +270,8 @@ jobs:
             if ($asset.browser_download_url -cne $url) { throw "Unexpected download URL for $name." }
             $response = Invoke-WebRequest -Uri $url -Method Head -MaximumRetryCount 3 -RetryIntervalSec 2 -TimeoutSec 30
             if ($response.StatusCode -ne 200) { throw "Release download is unavailable: $name" }
+            $publishedDigests[$name] = $asset.digest
           }
-
-          if (!$preview) {
-            gh auth setup-git --hostname github.com
-            $lease = "--force-with-lease=$($env:RELEASE_ASSET_REF):$env:RELEASE_ASSET_COMMIT"
-            git push $lease $repository ":$env:RELEASE_ASSET_REF"
+          if ($publishedDigests[$setupName] -cne $publishedDigests[$legacySetupName]) {
+            throw 'The published compatibility installer differs from the branded installer.'
           }

@@ -68,6 +68,29 @@ internal sealed partial class Launcher
         Classes.Add("lg-motion");
         var reduceMotion = Setting<ToggleSwitch>("Reduce Motion");
         var artworkShift = Setting<ToggleSwitch>("Interactive Artwork Shift");
+        var artworkDepth = Setting<ToggleSwitch>("Depth Parallax");
+        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
+            "Depth Parallax was enabled without opt-in.");
+        if (ArtworkDepthOverride() == null)
+        {
+            artworkDepth.IsChecked = true;
+            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
+            var artworkDepthSize = (Width, Height);
+            var depthCaptures = Path.GetDirectoryName(preview)!;
+            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = (width, height);
+                await Task.Delay(35);
+                ((Control)artworkDepth.Parent!).BringIntoView();
+                UpdateLayout();
+                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+                UpdateLayout();
+                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
+            }
+            (Width, Height) = artworkDepthSize;
+            await Task.Delay(35);
+            artworkDepth.IsChecked = false;
+        }
         var artworkShiftRow = (Grid)artworkShift.Parent!;
         var artworkShiftTrack = artworkShift.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "SwitchKnobBounds");
         var enabledTrack = artworkShiftTrack.Background;
@@ -89,6 +112,7 @@ internal sealed partial class Launcher
             !Equals(artworkShiftTrack.Background, enabledTrack) &&
             AutomationProperties.GetHelpText(artworkShift) == "Overridden by Reduce Motion.",
             "Reduce Motion did not dim and disable the Interactive Artwork Shift setting.");
+        Require(!artworkDepth.IsEffectivelyEnabled, "Reduce Motion did not override Depth Parallax.");
         artworkShift.IsChecked = false;
         Require(artworkShift.IsChecked == true && !_store.Load().Preferences.DisableArtworkShift,
             "An overridden toggle changed its stored preference.");
@@ -475,11 +499,14 @@ internal sealed partial class Launcher
         }
         Navigate(Page.Widgets);
         UpdateLayout();
-        await ChoosePreference(Setting<Button>("Corner radius"), "4 px");
+        Require(AutomationProperties.GetHelpText(Setting<Button>("Corner radius")) == "Current value 4 px" &&
+            AutomationProperties.GetHelpText(Setting<Button>("Shadow strength")) == "Current value 100%",
+            "Widget Customisation did not show the default radius and shadow strength.");
+        await ChoosePreference(Setting<Button>("Corner radius"), "8 px");
         await ChoosePreference(Setting<Button>("Shadow strength"), "Off");
-        Require(this.FindResource("LG.PanelRadius") is CornerRadius radius && radius == new CornerRadius(4) &&
+        Require(this.FindResource("LG.PanelRadius") is CornerRadius radius && radius == new CornerRadius(8) &&
             this.FindResource("LG.ModalShadow") is BoxShadows shadow && shadow.Equals(default(BoxShadows)) &&
-            _store.Load().Preferences.WidgetRadius == 4 && _store.Load().Preferences.WidgetShadowStrength == 0,
+            _store.Load().Preferences.WidgetRadius == 8 && _store.Load().Preferences.WidgetShadowStrength == 0,
             "Widget preferences did not apply to shared resources or persist.");
         foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
         {
@@ -488,14 +515,19 @@ internal sealed partial class Launcher
             Capture(Path.Combine(folder, $"widget-customisation-{size.Item1}.png"));
         }
         (Width, Height) = previousSize;
-        await ChoosePreference(Setting<Button>("Corner radius"), "Default");
+        await ChoosePreference(Setting<Button>("Corner radius"), "Theme radii");
+        Require(Equals(this.FindResource("LG.PanelRadius"), new CornerRadius(12)) &&
+            _store.Load().Preferences.WidgetRadius == -1, "The original per-widget radii did not apply and persist.");
+        await ChoosePreference(Setting<Button>("Corner radius"), "4 px");
         await ChoosePreference(Setting<Button>("Shadow strength"), "100%");
         Navigate(Page.Appearance);
         UpdateLayout();
         await ChoosePreference(Setting<Button>("Colourway"), "Classic");
         Require(MainArea.Background is RadialGradientBrush &&
-            this.FindResource("LG.ArtworkFallback") is LinearGradientBrush, "Classic did not restore its directional lighting.");
+            this.FindResource("LG.ArtworkFallback") is LinearGradientBrush && _store.Load().Preferences.Colourway == "Classic",
+            "Classic did not restore or save its directional lighting.");
         Capture(Path.Combine(folder, "colourway-classic.png"));
+        await ChoosePreference(Setting<Button>("Colourway"), "Tokyo Night");
 
         T Setting<T>(string name) where T : Control => PageBody.GetVisualDescendants().OfType<T>()
             .Single(control => AutomationProperties.GetName(control) == name);
@@ -515,7 +547,7 @@ internal sealed partial class Launcher
         var windowSize = (Width, Height);
         try
         {
-            var purple = Accent();
+            var defaultAccent = Accent();
             Require(ReadToggle().IsChecked == true, "A profile without the artwork-accent setting did not default to enabled.");
             foreach (var size in new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) })
             {
@@ -526,7 +558,7 @@ internal sealed partial class Launcher
             }
 
             var teal = await Open(cool);
-            Require(teal != purple && teal.G > teal.R && teal.B > teal.R &&
+            Require(teal != defaultAccent && teal.G > teal.R && teal.B > teal.R &&
                 PlayGame.Background is ISolidColorBrush fill && fill.Color == teal,
                 "The primary button did not use the game's dominant artwork colour.");
             CheckTextContrast(teal, Colors.Black);
@@ -548,7 +580,7 @@ internal sealed partial class Launcher
             Capture(Path.Combine(folder, "game-artwork-accent-light-text.png"));
             await VerifyAccentTransition(teal, blue);
             SelectGame(red);
-            Require(Accent() != purple && (_detailsRequest == null || Accent() == blue),
+            Require(Accent() != defaultAccent && (_detailsRequest == null || Accent() == blue),
                 "The temporary artwork gap flashed the default accent while changing games.");
             await WaitFor(() => _detailsRequest == null, "The red artwork fixture did not finish loading.");
             foreach (var size in new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) })
@@ -572,23 +604,24 @@ internal sealed partial class Launcher
                 _library.Preferences.DisableTranslucency = previousTranslucency;
                 ApplyTranslucency();
             }
-            Require(await Open(neutral) == purple && await Open(missing) == purple, "Neutral or missing artwork did not restore the default accent.");
+            Require(await Open(neutral) == defaultAccent && await Open(missing) == defaultAccent,
+                "Neutral or missing artwork did not restore the default accent.");
             await Open(warm);
             SelectGame(red);
             Navigate(Page.Home);
-            Require(Accent() == purple, "Leaving game details did not restore the default accent immediately.");
+            Require(Accent() == defaultAccent, "Leaving game details did not restore the default accent immediately.");
             await WaitFor(() => _detailsRequest == null, "The abandoned artwork request did not finish cancelling.");
-            Require(Accent() == purple, "Navigating away allowed an artwork request to tint the Home view.");
+            Require(Accent() == defaultAccent, "Navigating away allowed an artwork request to tint the Home view.");
 
             Navigate(Page.Appearance);
             ReadToggle().IsChecked = false;
-            Require(_store.Load().Preferences.DisableArtworkAccent && await Open(cool) == purple,
-                "Disabling the artwork accent did not persist and restore purple on game details.");
+            Require(_store.Load().Preferences.DisableArtworkAccent && await Open(cool) == defaultAccent,
+                "Disabling the artwork accent did not persist and restore the default accent on game details.");
             Navigate(Page.Appearance);
-            Require(Accent() == purple && ReadToggle().IsChecked == false, "Appearance did not restore the default accent and saved toggle.");
+            Require(Accent() == defaultAccent && ReadToggle().IsChecked == false, "Appearance did not restore the default accent and saved toggle.");
             ReadToggle().IsChecked = true;
             Require(!_store.Load().Preferences.DisableArtworkAccent && await Open(cool) == teal, "Re-enabling the artwork accent did not restore the game colour.");
-            await VerifyDefaultAccentColour(purple, teal);
+            await VerifyDefaultAccentColour(defaultAccent, teal);
         }
         finally
         {
@@ -600,7 +633,7 @@ internal sealed partial class Launcher
 
         Color Accent() => ((ISolidColorBrush)this.FindResource("LG.AccentFill")!).Color;
 
-        async Task VerifyDefaultAccentColour(Color purple, Color teal)
+        async Task VerifyDefaultAccentColour(Color defaultAccent, Color teal)
         {
             Navigate(Page.Appearance);
             var defaultForeground = ((ISolidColorBrush)this.FindResource("LG.OnAccent")!).Color;
@@ -612,10 +645,10 @@ internal sealed partial class Launcher
                 Width = size.Width;
                 Height = size.Height;
                 await Task.Delay(40);
-                var purplePreset = picker.GetVisualDescendants().OfType<Button>()
+                var defaultPreset = picker.GetVisualDescendants().OfType<Button>()
                     .Single(button => AutomationProperties.GetName(button) == "Default");
                 var swatch = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "HexColourPreview");
-                Require(purplePreset.Content is Border && swatch.Bounds.Height > 0 &&
+                Require(defaultPreset.Content is Border && swatch.Bounds.Height > 0 &&
                     Math.Abs(swatch.Bounds.Width - picker.HexField.Bounds.Height) < 1 &&
                     Math.Abs(swatch.Bounds.Height - picker.HexField.Bounds.Height) < 1,
                     "The default preset did not match other swatches or the hex preview did not fit the field.");
@@ -624,13 +657,13 @@ internal sealed partial class Launcher
 
             picker.HexField.Text = "#123";
             PressDialogButton("Apply");
-            Require(DialogHost.HasModal && Accent() == purple && _store.Load().Preferences.DefaultAccentColour == null &&
+            Require(DialogHost.HasModal && Accent() == defaultAccent && _store.Load().Preferences.DefaultAccentColour == null &&
                 !picker.GetVisualDescendants().OfType<Button>().Any(button => button.Classes.Contains("selected")),
                 "Invalid hex input kept a selected preset, changed the default accent, or dismissed the picker.");
             Capture(Path.Combine(folder, "default-accent-picker-invalid.png"));
             picker.HexField.Text = "#123456";
             PressDialogButton("Cancel");
-            Require(!DialogHost.HasModal && Accent() == purple && _store.Load().Preferences.DefaultAccentColour == null,
+            Require(!DialogHost.HasModal && Accent() == defaultAccent && _store.Load().Preferences.DefaultAccentColour == null,
                 "Cancelling the colour picker changed the default accent.");
 
             picker = OpenAccentPicker();
@@ -678,9 +711,9 @@ internal sealed partial class Launcher
                 "Reopening the colour picker did not restore the selected colour and tint text selection.");
             Capture(Path.Combine(folder, "default-accent-picker-custom.png"));
             PressDialogButton("Default");
-            Require(picker.HexField.Text == "#BFB0FF", "The default preset did not select the built-in purple.");
+            Require(picker.HexField.Text == "#7BA2F1", "The default preset did not select the built-in blue.");
             PressDialogButton("Apply");
-            Require(Accent() == purple && _store.Load().Preferences.DefaultAccentColour == null &&
+            Require(Accent() == defaultAccent && _store.Load().Preferences.DefaultAccentColour == null &&
                 ((ISolidColorBrush)this.FindResource("LG.OnAccent")!).Color == defaultForeground &&
                 ((ISolidColorBrush)this.FindResource("LG.Selection")!).Color == defaultSelection &&
                 ((ISolidColorBrush)ArtworkSwitchTrack().Background!).Color == defaultSwitchTrack,
@@ -875,10 +908,16 @@ internal sealed partial class Launcher
     private async Task VerifyPreferencePickers(Button family, Button fontSize, Button scale, string preview)
     {
         var windowSize = new Size(Width, Height);
+        var windowPosition = Position;
         var reports = Path.GetDirectoryName(preview)!;
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
         try
         {
-            foreach (var size in new[] { new Size(730, 510), new Size(1230, 805), new Size(1600, 900) })
+            // Keep the trigger within the display so native popup clamping cannot mask menu placement.
+            if (screen != null) Position = new PixelPoint(screen.WorkingArea.X + 16, screen.WorkingArea.Y + 16);
+            var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+                .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
+            foreach (var size in sizes)
             {
                 Width = size.Width;
                 Height = size.Height;
@@ -932,26 +971,58 @@ internal sealed partial class Launcher
             await WaitFor(() => !scaleMenu.IsOpen, "The preference menu dismissal did not finish.");
 
             Classes.Remove("lg-motion");
-            SettingTranslucency().IsChecked = false;
-            scale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(scaleMenu.IsOpen && scaleMenu.RevealProgress == 1 &&
-                scaleMenu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "FrostedBackdrop").Background == null,
-                "The opaque preference menu still sampled the window or animated with motion disabled.");
-            CaptureControl(scaleMenu, Path.Combine(reports, "picker-opaque.png"));
-            scaleMenu.Close();
-            Require(!scaleMenu.IsOpen, "The preference menu did not dismiss immediately with motion disabled.");
+            var translucency = AppearanceToggle("Translucency");
+            var menus = AppearanceToggle("Context menu translucency");
+            Require(translucency.IsChecked == true && menus.IsChecked == true && menus.IsEffectivelyEnabled,
+                "Context menu translucency did not start enabled with global translucency.");
+
+            menus.IsChecked = false;
+            Require(translucency.IsChecked == true && !_store.Load().Preferences.DisableTranslucency &&
+                _store.Load().Preferences.DisableContextMenuTranslucency,
+                "Turning off context menu translucency also changed global translucency or failed to save.");
+            VerifyMenuBackdrop(scaleMenu, false, "picker-opaque.png");
+
+            translucency.IsChecked = false;
+            translucency.IsChecked = true;
+            Require(menus.IsChecked == false && menus.IsEffectivelyEnabled,
+                "Restoring global translucency discarded the context menu opt-out.");
+            menus.IsChecked = true;
+            VerifyMenuBackdrop(scaleMenu, true, "picker-frosted.png");
+
+            translucency.IsChecked = false;
+            Require(!menus.IsEffectivelyEnabled && menus.IsChecked == false &&
+                !_store.Load().Preferences.DisableContextMenuTranslucency,
+                "Global translucency did not lock and turn off menu glass while preserving its saved choice.");
+            VerifyMenuBackdrop(scaleMenu, false, "picker-global-opaque.png");
+            Capture(Path.Combine(reports, "appearance-translucency-disabled.png"));
+            translucency.IsChecked = true;
+            Require(menus.IsEffectivelyEnabled && menus.IsChecked == true,
+                "The context menu setting did not restore its saved choice.");
+            VerifyMenuBackdrop(scaleMenu, true, "picker-frosted-restored.png");
         }
         finally
         {
             Classes.Remove("lg-motion");
-            SettingTranslucency().IsChecked = true;
+            AppearanceToggle("Translucency").IsChecked = true;
             Width = windowSize.Width;
             Height = windowSize.Height;
+            Position = windowPosition;
             UpdateLayout();
         }
 
-        ToggleSwitch SettingTranslucency() => PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
-            .Single(toggle => AutomationProperties.GetName(toggle) == "Translucency");
+        ToggleSwitch AppearanceToggle(string name) => PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(toggle => AutomationProperties.GetName(toggle) == name);
+
+        void VerifyMenuBackdrop(FrostedContextMenu menu, bool frosted, string capture)
+        {
+            scale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var backdrop = menu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "FrostedBackdrop");
+            Require(menu.IsOpen && menu.RevealProgress == 1 && (backdrop.Background is ImageBrush) == frosted,
+                "The preference menu backdrop did not match the active translucency settings.");
+            CaptureControl(menu, Path.Combine(reports, capture));
+            menu.Close();
+            Require(!menu.IsOpen, "The preference menu did not dismiss immediately with motion disabled.");
+        }
     }
 
     private sealed class InstalledReleaseFixture(string tag, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler

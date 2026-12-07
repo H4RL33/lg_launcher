@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -23,9 +24,9 @@ internal sealed partial class Launcher
 
     private void InitializeSidebarSections()
     {
-        SidebarLists.RowDefinitions[1].Bind(RowDefinition.MaxHeightProperty, LibrarySectionClip.GetObservable(MaxHeightProperty));
-        SidebarLists.RowDefinitions[3].Bind(RowDefinition.MaxHeightProperty, CollectionsSectionClip.GetObservable(MaxHeightProperty));
         UpdateHeaders();
+        AnchorSidebarHeading(LibrarySectionHeader);
+        AnchorSidebarHeading(CollectionsSectionHeader);
         PreferencesChanged += UpdateHeaders;
 
         void UpdateHeaders()
@@ -35,6 +36,23 @@ internal sealed partial class Launcher
             CollectionsSectionHeader.Content = SidebarSectionHeader("Collections", CollectionsSectionClip, CollectionsSection, CollectionSortChoices(), _collectionsSort,
                 CollectionSortLabels, SidebarCollectionSortLabels, index => SetCollectionsSort(index, fromSidebar: true));
         }
+    }
+
+    private static void AnchorSidebarHeading(ContentControl heading)
+    {
+        // An expanded list can move rows in the next section a long way down.
+        // Let the shared viewport anchor on the stable heading when it is visible.
+        IScrollAnchorProvider? anchorProvider = null;
+        heading.Loaded += (_, _) =>
+        {
+            anchorProvider = heading.FindAncestorOfType<IScrollAnchorProvider>();
+            anchorProvider?.RegisterAnchorCandidate(heading);
+        };
+        heading.Unloaded += (_, _) =>
+        {
+            anchorProvider?.UnregisterAnchorCandidate(heading);
+            anchorProvider = null;
+        };
     }
 
     private Grid SidebarSectionHeader(string title, Border clip, Grid section, IEnumerable<int> choices, int current,
@@ -71,18 +89,12 @@ internal sealed partial class Launcher
         void UpdateToggleName() => AutomationProperties.SetName(toggle, Expanded() ? $"Collapse {title}" : $"Expand {title}");
     }
 
-    private double SidebarSectionHeight(Border clip)
-    {
-        var count = clip == LibrarySectionClip ? _shownEntries.Length : _shownCollections.Length;
-        return (Math.Max(count, 1) + 1) * (double)this.FindResource("LG.SidebarRowHeight")!;
-    }
-
     private void SettleSidebarSection(Border clip, Grid section)
     {
         if (_sidebarReveals.ContainsKey(clip)) return;
         section.ClearValue(HeightProperty);
         section.IsVisible = !_collapsedSidebarSections.Contains(clip);
-        clip.MaxHeight = section.IsVisible ? SidebarSectionHeight(clip) : 0;
+        clip.MaxHeight = section.IsVisible ? double.PositiveInfinity : 0;
     }
 
     private void RevealSidebarSection(Border clip, Grid section, bool expanding)
@@ -98,12 +110,12 @@ internal sealed partial class Launcher
             return;
         }
 
-        // Measure the expanded viewport before revealing it, so its footer and scroll extent stay put.
+        // Measure the section at full height before revealing it inside the shared scroll area.
         if (expanding)
         {
             section.ClearValue(HeightProperty);
             section.IsVisible = true;
-            clip.MaxHeight = SidebarSectionHeight(clip);
+            clip.MaxHeight = double.PositiveInfinity;
             SidebarLists.UpdateLayout();
         }
         var target = expanding ? clip.Bounds.Height : 0;

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -33,17 +34,19 @@ internal sealed partial class Launcher
     private readonly Dictionary<(int Id, bool Portrait), WeakReference<Bitmap>> _cardImages = [];
     private readonly Dictionary<string, WeakReference<Bitmap>> _customPortraits = [];
     private readonly Dictionary<string, Task<Bitmap?>> _customPortraitRequests = [];
+    private readonly ConditionalWeakTable<Bitmap, Bitmap> _archivedPortraits = new();
     private readonly Dictionary<(int Id, bool Portrait), Task<Bitmap?>> _cardImageRequests = [];
     private readonly HashSet<(int Id, bool Portrait)> _attemptedCardImages = [];
     private readonly HashSet<int> _attemptedBackdrops = [];
     private ArtworkFraming? _framing;
     private Color? _artworkAccent;
-    private (Color? Colour, bool FromArtwork) _targetAccent;
+    private (Color? Colour, bool FromArtwork)? _targetAccent;
     private int _accentRevision;
     private CancellationTokenSource? _detailsRequest;
     private Game? _artworkGame;
     private int _artworkSteamId;
     private string? _artworkOverride;
+    private bool _artworkArchived;
     private bool _requestedOnline;
     private bool _editingArtwork;
     private bool _replacingArtwork;
@@ -158,13 +161,23 @@ internal sealed partial class Launcher
         var scale = 1 + 2.15 * Math.Max(maxShiftX / size.Width, maxShiftY / size.Height);
         var motion = TransformOperations.CreateBuilder(2);
         motion.AppendScale(scale, scale);
-        motion.AppendTranslate(-x * maxShiftX, -y * maxShiftY);
-        ArtworkHost.Transitions ??= _artworkParallaxMotion;
+        var shift = new Vector(-x * maxShiftX, -y * maxShiftY);
+        if (_artwork.HasDepth)
+        {
+            _artwork.ShiftDepth(shift);
+            ArtworkHost.Transitions = null;
+        }
+        else
+        {
+            motion.AppendTranslate(shift.X, shift.Y);
+            ArtworkHost.Transitions ??= _artworkParallaxMotion;
+        }
         ArtworkHost.RenderTransform = motion.Build();
     }
 
     private void ResetArtworkParallax(bool immediate = false)
     {
+        _artwork.ShiftDepth(default);
         if (immediate || !_motion) ArtworkHost.Transitions = null;
         ArtworkHost.RenderTransform = TransformOperations.Identity;
     }
@@ -193,6 +206,8 @@ internal sealed partial class Launcher
         if (_editingArtwork || _artwork.Picture == null || _game == null || _replacingArtwork) return;
         _detailsRequest?.Cancel();
         _editingArtwork = true;
+        ResetGameDetailsScroll();
+        UpdateGameDetailsScrollLayout();
         ResetArtworkParallax(immediate: true);
         var position = _game.ArtworkPosition;
         _draftCenter = position == null ? _artwork.Crop.Center : new Point(position.X, position.Y);
@@ -223,6 +238,7 @@ internal sealed partial class Launcher
             Status("Artwork position saved.");
         }
         _editingArtwork = false;
+        UpdateGameDetailsScrollLayout();
         _dragPointer?.Capture(null);
         PanSurface.IsVisible = ArtworkTools.IsVisible = false;
         GameInfo.IsEnabled = SearchSurface.IsVisible = true;
@@ -341,29 +357,13 @@ internal sealed partial class Launcher
         const string listPressed = "SystemControlHighlightListAccentHighBrush";
         const string textSelection = "TextControlSelectionHighlightColor";
         const string textFocus = "TextControlBorderBrushFocused";
-        if (accent is not { } color)
-        {
-            foreach (var key in new[]
-            {
-                "LG.Accent", "LG.AccentFill", "LG.OnAccent", "LG.Selection", "LG.WebRowContextTint",
-                listSelection, listHover, listPressed, textSelection, textFocus,
-                "ToggleSwitchFillOn", "ToggleSwitchFillOnPointerOver", "ToggleSwitchFillOnPressed",
-                "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed"
-            })
-            {
-                Resources.Remove(key);
-            }
-            if (ActiveColourway != Colourways[0])
-                Resources["LG.Selection"] = new SolidColorBrush(Color.Parse(ActiveColourway.Selection));
-            return;
-        }
-
+        var color = accent ?? BuiltInAccentColour;
         var surface = ((ISolidColorBrush)this.FindResource("LG.Surface")!).Color;
         var text = ((ISolidColorBrush)this.FindResource("LG.Text")!).Color;
         var hover = ArtworkAccent.Mix(surface, color, .8);
         while (ArtworkAccent.Contrast(hover, text) < 4.5)
             hover = ArtworkAccent.Mix(hover, surface, .1);
-        var selection = ArtworkAccent.Mix(surface, hover, .85);
+        var selection = accent.HasValue ? ArtworkAccent.Mix(surface, hover, .85) : Color.Parse(ActiveColourway.Selection);
         var indicator = ArtworkAccent.ForDarkSurface(color);
         SetBrush("LG.Accent", indicator);
         SetBrush("LG.Selection", selection);
@@ -393,8 +393,10 @@ internal sealed partial class Launcher
         }
     }
 
-    private void SetArtwork(Bitmap? picture, ArtworkFraming? framing, Bitmap? glass = null, Color? accent = null)
+    private void SetArtwork(Bitmap? picture, ArtworkFraming? framing, Bitmap? glass = null, Color? accent = null, string? depthSource = null)
     {
+        CancelArtworkDepth();
+        _artworkDepthSource = depthSource;
         ResetArtworkParallax(immediate: true);
         _framing = framing;
         _artworkAccent = accent;
@@ -488,7 +490,8 @@ internal sealed partial class Launcher
     }
 
     private bool MatchesDetailsArtwork(Game game) =>
-        _artworkGame == game && _artworkSteamId == game.SteamId && _artworkOverride == game.CustomArtworkId;
+        _artworkGame == game && _artworkSteamId == game.SteamId && _artworkOverride == game.CustomArtworkId &&
+        _artworkArchived == (game.Archive != null);
 
     private async void LoadDetailsArtwork(Game game, bool reload = false)
     {
@@ -502,6 +505,7 @@ internal sealed partial class Launcher
         _artworkGame = game;
         _artworkSteamId = game.SteamId;
         _artworkOverride = game.CustomArtworkId;
+        _artworkArchived = game.Archive != null;
         _requestedOnline = online;
         if (!same) SetArtwork(null, null);
         var id = game.SteamId;
@@ -556,7 +560,11 @@ internal sealed partial class Launcher
             {
                 var picture = ReadBitmap(path, 2560);
                 var sample = SampleArtwork(path, picture.Size.AspectRatio);
-                return (picture, sample.Framing, sample.Glass, sample.Accent);
+                if (game.Archive == null) return (picture, sample.Framing, sample.Glass, sample.Accent);
+                using (picture)
+                using (sample.Glass)
+                    return (DesaturateArtwork(picture), sample.Framing,
+                        sample.Glass == null ? null : DesaturateArtwork(sample.Glass), (Color?)null);
             }, token);
             if (token.IsCancellationRequested || _closed || _page != Page.Game || _game != game || _editingArtwork)
             {
@@ -564,7 +572,8 @@ internal sealed partial class Launcher
                 glass?.Dispose();
                 return false;
             }
-            SetArtwork(decoded, framing, glass, accent);
+            SetArtwork(decoded, framing, glass, accent, path);
+            _ = LoadArtworkDepth();
             return true;
         }
         catch (Exception error) when (IsArtworkError(error)) { return false; }
@@ -578,21 +587,50 @@ internal sealed partial class Launcher
         card.Artwork = picture;
     }
 
+    private static unsafe Bitmap DesaturateArtwork(Bitmap source)
+    {
+        var result = new WriteableBitmap(source.PixelSize, source.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            using var pixels = result.Lock();
+            source.CopyPixels(pixels);
+            for (var y = 0; y < pixels.Size.Height; y++)
+            {
+                var row = (byte*)pixels.Address + y * pixels.RowBytes;
+                for (var x = 0; x < pixels.Size.Width * 4; x += 4)
+                {
+                    var gray = (byte)((20 * row[x] + 130 * row[x + 1] + 39 * row[x + 2]) / 256);
+                    row[x] = row[x + 1] = row[x + 2] = gray;
+                }
+            }
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+    }
+
     private async Task<(Bitmap? Picture, bool FromHeader)> ResolveCardArtwork(Game game, CancellationToken token)
     {
         var customId = game.CustomPortraitId;
         var steamId = game.SteamId;
         var picture = customId != null ? await GetCustomPortrait(customId, token) : null;
         if (!StillCurrent()) return default;
-        if (picture != null) return (picture, false);
+        if (picture != null) return (await DisplayPicture(picture), false);
         if (steamId <= 0) return default;
         picture = await EnsureCardImage((steamId, true), token);
         if (!StillCurrent()) return default;
-        if (picture != null) return (picture, false);
+        if (picture != null) return (await DisplayPicture(picture), false);
         picture = await EnsureHeader(steamId, token);
-        return StillCurrent() ? (picture, true) : default;
+        return StillCurrent() && picture != null ? (await DisplayPicture(picture), true) : default;
 
         bool StillCurrent() => !_closed && !token.IsCancellationRequested && game.CustomPortraitId == customId && game.SteamId == steamId;
+
+        Task<Bitmap> DisplayPicture(Bitmap bitmap) => game.Archive != null
+            ? Task.Run(() => _archivedPortraits.GetValue(bitmap, DesaturateArtwork))
+            : Task.FromResult(bitmap);
     }
 
     private Task<Bitmap?> GetCustomPortrait(string id, CancellationToken token)
@@ -876,6 +914,24 @@ internal sealed partial class Launcher
         public double Radius { get; init; }
         public Bitmap? Picture { get; private set; }
         public Rect Crop { get; private set; } = new(0, 0, 1, 1);
+        private ArtworkDepthFrame? _depth;
+        private Vector _depthShift;
+        public bool HasDepth => _depth != null;
+
+        public void SetDepth(ArtworkDepthFrame? frame)
+        {
+            var old = _depth;
+            _depth = frame;
+            old?.Dispose();
+            ShiftDepth(default);
+        }
+
+        public void ShiftDepth(Vector shift)
+        {
+            if (_depthShift == shift) return;
+            _depthShift = shift;
+            InvalidateVisual();
+        }
 
         public void SetPicture(Bitmap? picture)
         {
@@ -893,6 +949,11 @@ internal sealed partial class Launcher
         public override void Render(DrawingContext context)
         {
             if (Picture == null || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            if (_depth is { } depth && _depthShift != default)
+            {
+                context.Custom(depth.Draw(new Rect(Bounds.Size), Crop, _depthShift));
+                return;
+            }
             var size = Picture.Size;
             var source = new Rect(Crop.X * size.Width, Crop.Y * size.Height, Crop.Width * size.Width, Crop.Height * size.Height);
             var destination = new Rect(Bounds.Size);

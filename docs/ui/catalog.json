@@ -108,13 +108,14 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Widgets.cs",
-      "summary": "Displays a responsive two-to-three portrait tile, accessible open action, optional playtime, and a compact white wrench badge for managed mods.",
+      "summary": "Displays a responsive two-to-three portrait tile, accessible open action, optional playtime, and badges for managed mods and archived games.",
       "symbols": [
         "GameCard",
         "Title",
         "Playtime",
         "ShowPlaytime",
         "IsModded",
+        "IsArchived",
         "Artwork",
         "ArtworkStretch",
         "ArtworkHeight",
@@ -132,8 +133,8 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Widgets.cs",
-      "summary": "Displays a native 16:9 game button with landscape artwork and a left-aligned logo with adjustable vertical placement or centred wrapped title.",
-      "symbols": ["LandscapeGameCard", "Title", "Artwork", "Logo", "LogoVerticalPosition"],
+      "summary": "Displays a native 16:9 game button with landscape artwork, a left-aligned logo or wrapped title, and an archived badge.",
+      "symbols": ["LandscapeGameCard", "Title", "Artwork", "IsArchived", "Logo", "LogoVerticalPosition"],
       "related": ["theme.landscape-game-card", "pattern.desktop.recently-played"]
     },
     {
@@ -455,6 +456,43 @@
       "targetType": "SymbolIcon"
     },
     {
+      "id": "icon.archive",
+      "kind": "icon",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Icons.axaml",
+      "summary": "Shows the existing Lucide archive box for archived games and archive actions.",
+      "resourceKey": "LG.Icon.Archive",
+      "targetType": "SymbolIcon"
+    },
+    {
+      "id": "icon.operations",
+      "kind": "icon",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Icons.axaml",
+      "summary": "Opens library folder controls and the operations list from the status bar.",
+      "resourceKey": "LG.Icon.Operations",
+      "targetType": "SymbolIcon"
+    },
+    {
+      "id": "component.footer-flyout",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/FooterFlyout.cs",
+      "summary": "Provides the shared header, close action, and scrollable content for footer fly-outs.",
+      "symbols": ["FooterFlyout", "CloseCommand"],
+      "related": ["theme.footer-flyout", "pattern.desktop.footer-flyout"]
+    },
+    {
+      "id": "theme.footer-flyout",
+      "kind": "control-theme",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
+      "summary": "Uses the existing raised surface, rounded border and popup shadow with a fixed header.",
+      "resourceKey": "{x:Type lg:FooterFlyout}",
+      "targetType": "FooterFlyout",
+      "symbols": ["FooterFlyoutScroll"]
+    },
+    {
       "id": "icon.game",
       "kind": "icon",
       "scope": "shared-avalonia",
@@ -666,7 +704,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Behaviour.cs",
-      "summary": "Builds startup and window behaviour switches, the Performance rendering and process priority preferences, and the Miscellaneous contribution reminder and first-usage reset. Per-user Setup and portable copies support the Automatic updates switch. Manages window restore and tray actions.",
+      "summary": "Builds startup and window behaviour switches, Performance preferences, Loosey Overlay capture and shutter preferences, and Miscellaneous preferences and first-usage reset. Per-user Setup and portable copies support the Automatic updates switch. Manages window restore and tray actions.",
       "symbols": [
         "BuildBehaviour",
         "ShowRenderingRestart",
@@ -679,15 +717,25 @@
         "pattern.desktop.preference-controls",
         "style.section",
         "component.modal-dialog",
-        "pattern.desktop.contribution-reminder"
+        "pattern.desktop.contribution-reminder",
+        "pattern.desktop.loosey-overlay"
       ]
+    },
+    {
+      "id": "pattern.desktop.loosey-overlay",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Capture.cs",
+      "summary": "Shows the active screenshot shortcut and capture result in a short-lived desktop notice without taking focus from the tracked game. The notice uses the current launcher appearance and motion settings. App Behaviour controls capture and the shutter cue on a successful save.",
+      "symbols": ["UpdateCaptureTracking", "ShowCaptureNotice", "BuildCaptureNoticePanel", "CloseCaptureNotice"],
+      "related": ["pattern.desktop.app-behaviour", "pattern.desktop.appearance", "style.section", "icon.check", "icon.info", "state.desktop.motion"]
     },
     {
       "id": "pattern.desktop.appearance",
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Composes font, size, scale, translucency, base colourway, accent, motion, and Widget Customisation. Applies shared corner radii and shadow strength immediately.",
+      "summary": "Composes font, size, scale, global and context menu translucency, colourway, accent, motion, and Widget Customisation. Disables the menu switch when global translucency is off. Applies corners and shadows immediately.",
       "symbols": [
         "BuildAppearance",
         "BuildWidgetSettings",
@@ -745,7 +793,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Artwork.cs",
-      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Pointer motion is applied by the host.",
+      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. The host can use cached depth maps for opt-in Windows GPU parallax.",
       "symbols": [
         "ArtworkLayer",
         "UpdateCrop",
@@ -873,7 +921,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Provides the desktop modal entrypoint, confirmation and notice helpers, footer actions, labelled input rows, and styled text fields. The game editor can register a transfer and later configure its installed executable.",
+      "summary": "Provides the desktop modal entrypoint, confirmation and notice helpers, footer actions, labelled input rows, and styled text fields. The game editor can register a transfer and later configure its installed executable. Library maintenance reuses the scrollable modal and destructive footer action to review missing executable references.",
       "symbols": [
         "ShowModal",
         "Confirm",
@@ -948,11 +996,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Surfaces folder-watch status and controls, discovery review count, app status and update progress, library count, the notification bell and unread count, and the Ko-fi action.",
+      "summary": "Surfaces Items for review, app status, library count, the Notification and Operations fly-out triggers, and the Ko-fi action.",
       "symbols": [
         "StatusSurface",
-        "ManageFolder",
-        "FolderStatus",
         "OpenReviews",
         "ReviewCount",
         "StatusText",
@@ -961,13 +1007,15 @@
         "GameCount",
         "OpenNotifications",
         "NotificationCount",
+        "OpenOperations",
+        "ActiveOperationCount",
         "SupportButton"
       ],
       "related": [
-        "component.status-indicator",
         "style.desktop.artwork-glass",
         "pattern.desktop.updates",
-        "pattern.desktop.notifications"
+        "pattern.desktop.notifications",
+        "pattern.desktop.operations"
       ]
     },
     {
@@ -975,9 +1023,27 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Notifications.cs",
-      "summary": "Lists recent launcher events in the main content area with unread emphasis, source-specific navigation, and a mark-all-as-read action.",
-      "symbols": ["RenderNotifications", "MarkNotificationsRead", "OpenNotification"],
-      "related": ["pattern.desktop.footer", "style.button.settings-row"]
+      "summary": "Lists recent launcher events in the footer fly-out with unread emphasis, source-specific navigation, and Mark all as read.",
+      "symbols": ["BuildNotificationHistory", "MarkNotificationsRead", "OpenNotification"],
+      "related": ["pattern.desktop.footer-flyout", "style.button.settings-row"]
+    },
+    {
+      "id": "pattern.desktop.footer-flyout",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.FooterFlyout.cs",
+      "summary": "Anchors the active fly-out above the status bar with light dismissal and focus restoration.",
+      "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout", "SlideFooterFlyout"],
+      "related": ["component.footer-flyout", "pattern.desktop.footer"]
+    },
+    {
+      "id": "pattern.desktop.operations",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
+      "summary": "Groups the watched-folder status, folder management and Rescan controls separately from active work and recent results. Library scans and archive jobs show progress and cancellation, with ETA where available.",
+      "symbols": ["BeginFooterOperation", "BuildOperations", "BuildLibraryWatchControls", "TrackLibraryScan", "FinishFooterOperation"],
+      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "component.status-indicator", "style.progress-bar", "style.section", "icon.operations"]
     },
     {
       "id": "pattern.desktop.game-card",
@@ -1004,9 +1070,11 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Layers the game backdrop and dark gradient behind the title, optional logo, metadata, history, and wrapping actions that include a wrench for the game's Mods list.",
+      "summary": "Scrolls the game hero and its wrapping local, Community hub, and captures actions above the friend sections. The hero artwork fades vertically into the solid canvas.",
       "symbols": [
         "Details",
+        "GameDetailsScroll",
+        "GameDetailsHero",
         "ArtworkHost",
         "GameInfo",
         "GameTitle",
@@ -1021,11 +1089,17 @@
         "EditGameButton",
         "RefreshSteamButton",
         "GameModsButton",
-        "GameOptions"
+        "GameOptions",
+        "CommunityHubButton",
+        "MyCapturesButton",
+        "GameSocialColumns",
+        "GameSocialPlayers",
+        "GameSocialFeed"
       ],
       "related": [
         "pattern.desktop.artwork-renderer",
         "pattern.desktop.game-details-id",
+        "pattern.desktop.game-friend-activity",
         "pattern.desktop.genre-chips",
         "pattern.desktop.store-tags",
         "pattern.desktop.game-menu",
@@ -1044,7 +1118,7 @@
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Mods.cs",
       "summary": "Groups shared packages and managed installations with symbolic actions. Manage and the game wrench open the same installed-first list with green ticks. The cached version chooser displays usage counts. Guided OptiScaler and REFramework setup prefers an eligible cached package. The RenoDX Settings row offers catalog refresh and information. The game dialog downloads or imports the add-on for setup or update. Installed mods share update previews, uninstall, verification, and affected-file actions.",
-      "symbols": ["AvailableModProviders", "BuildMods", "RenderOptiScalerUpdateCheck", "CheckModUpdates", "RefreshRenoDxCatalog", "ModIcon", "ModPackageInfo", "ManagedModSettingsRow", "ModSettingsRow", "DownloadModPackage", "DeleteModPackage", "ModDeleteButton", "ModCacheDeleteButton", "RefreshGameModList", "RenderGameModWarnings", "RefreshModInspection", "ShowGameMods", "ShowGameManagedMod", "ShowGameOptiScaler", "ShowGameReShade", "ShowGameAddon", "ShowModSetup", "ShowModSetupPreview", "ShowModDownloads", "ShowModPlan", "ModFileRow", "ShowManagedMod", "UpgradeReShade", "ShowModVerification", "ShowAffectedModFiles", "DxgiSpoofingRow", "ConfirmModUninstall"],
+      "symbols": ["AvailableModProviders", "BuildMods", "RenderOptiScalerUpdateCheck", "CheckModUpdates", "RefreshRenoDxCatalog", "ModIcon", "ModPackageInfo", "ManagedModSettingsRow", "DownloadModPackage", "DeleteModPackage", "ModDeleteButton", "ModCacheDeleteButton", "RefreshGameModList", "RenderGameModWarnings", "RefreshModInspection", "ShowGameMods", "ShowGameManagedMod", "ShowGameOptiScaler", "ShowGameReShade", "ShowGameAddon", "ShowModSetup", "ShowModSetupPreview", "ShowModDownloads", "ShowModPlan", "ModFileRow", "ShowManagedMod", "UpgradeReShade", "ShowModVerification", "ShowAffectedModFiles", "DxgiSpoofingRow", "ConfirmModUninstall"],
       "related": ["pattern.desktop.game-details", "pattern.desktop.common-builders", "pattern.desktop.dialogs", "pattern.desktop.preference-controls", "helper.launcher-menus", "helper.lucide-icon-catalog", "style.button.settings-row", "style.button.destructive", "style.warning-panel", "style.choice-picker", "style.game-icon", "style.section", "style.tooltip", "style.progress-bar", "icon.wrench", "icon.info", "icon.check", "icon.refresh", "icon.download", "icon.delete", "icon.replace", "icon.edit", "token.modified"]
     },
     {
@@ -1088,7 +1162,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Creates the game action menu shared by details and game cards. Offers Open Folder, Edit game, Refresh from Steam, Add to collection, and Remove from library.",
+      "summary": "Creates the game action menu shared by details and game cards. Offers Archive for eligible installations and Restore for archived games.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
@@ -1120,7 +1194,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit, and its sort picker shared with the sidebar. Sorting from either picker preserves Home's vertical scroll position.",
+      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Preloads one additional row of portraits on each side of the viewport where available. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1216,9 +1290,18 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays the profile volume with a four-segment usage bar and labelled values, the fetched artwork optimization switch and measured savings.",
+      "summary": "Displays Installed games, Game archives, Game assets, Other launcher data, Other, and Free space for the profile volume, plus the fetched artwork optimization switch and measured savings.",
       "symbols": ["BuildStorage", "AddVolumeUsage", "StorageVolumeBar", "UpdateArtworkOptimization"],
       "related": ["pattern.desktop.preference-controls", "style.section", "style.toggle-switch", "token.neutral", "token.line"]
+    },
+    {
+      "id": "pattern.desktop.game-archives",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
+      "summary": "Opens archive options for the recorded installation. Shows the destination path in the same chooser for in-place and custom archives. Storage sets defaults, including the Windows restore ownership choice, and gameplay pausing. It lists archived games with sizes and Restore.",
+      "symbols": ["BuildArchiveSettings", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "RunGameArchive", "ApplyGameplayArchivePreference"],
+      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive"]
     },
     {
       "id": "pattern.desktop.library-settings",
@@ -1281,12 +1364,86 @@
       ]
     },
     {
+      "id": "pattern.desktop.social-tools",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.cs",
+      "summary": "Social settings places Enable Social in the shared Account section panel. The titlebar opens the sign-in form or Profile. The form explains proof of work and shows progress for sign-in and enrollment. Enrollment displays the private sign-in number with a Copy action.",
+      "symbols": ["ShowSocialTools", "BuildSocialSettings", "SocialEnrollmentNumber"],
+      "related": ["component.modal-dialog", "style.modal-field", "style.progress-bar", "style.button.quiet", "style.button.settings-row", "style.section", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "component.social-avatar",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/SocialAvatarView.cs",
+      "summary": "Clips account pictures to a rounded square and shows a user icon until an avatar is available.",
+      "symbols": ["SocialAvatarView"],
+      "related": ["pattern.desktop.social-tools", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "pattern.desktop.social-widget",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs",
+      "summary": "Shows Sign in or the current account next to the window controls while Social is enabled. Windows restores the saved account after reopening the launcher. The account drop-down opens Profile or Friends and separates Sign out.",
+      "symbols": ["InitializeSocialWidget", "OpenSocialMenu", "ShowSocialFriends"],
+      "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet", "pattern.desktop.social-friends"]
+    },
+    {
+      "id": "pattern.desktop.social-friends",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs",
+      "summary": "Uses full-width, borderless groups for incoming requests, sent requests, and accepted friends. Pending and accepted rows use the same avatar control.",
+      "symbols": ["ShowSocialFriends", "FriendRow", "FriendStatus"],
+      "related": ["component.modal-dialog", "component.social-avatar", "style.preference-row", "pattern.desktop.social-widget"]
+    },
+    {
+      "id": "pattern.desktop.game-friend-activity",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs",
+      "summary": "Groups matching accepted-friend avatars and recent per-game milestones in shared sections beneath the hero. The avatar grid and feed sit side by side when space permits and stack at narrow widths.",
+      "symbols": ["RenderSocialGameDetails", "PositionGameActivityColumns", "ApplyGameActivitySnapshot"],
+      "related": ["pattern.desktop.game-details", "component.social-avatar", "style.section"]
+    },
+    {
+      "id": "pattern.desktop.community-hub",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.cs",
+      "summary": "Shows a game's screenshot posts in the modal section style with viewing, pagination, visibility changes, and deletion.",
+      "symbols": ["ShowCommunityHub", "ViewScreenshot"],
+      "related": ["pattern.desktop.game-details", "component.modal-dialog", "style.section", "pattern.desktop.capture-manager"]
+    },
+    {
+      "id": "pattern.desktop.capture-manager",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Captures.cs",
+      "summary": "Uses the shared picker, numeric field, switches, and dialog buttons to browse originals and prepare screenshots for sharing.",
+      "symbols": ["ShowCaptureManager", "OpenGameCaptureManager"],
+      "related": ["pattern.desktop.community-hub", "component.modal-dialog", "style.number-input", "style.choice-picker", "style.toggle-switch"]
+    },
+    {
+      "id": "pattern.desktop.account-storage",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs",
+      "summary": "Shows the signed-in account's measured remote usage against 1 GB in Profile and the capture manager using the shared section and progress bar.",
+      "symbols": ["BuildAccountStorage"],
+      "related": ["pattern.desktop.social-tools", "pattern.desktop.capture-manager", "style.section", "style.progress-bar"]
+    },
+    {
       "id": "pattern.desktop.preference-controls",
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Builds toggles and shared pickers that align to the button's left edge when they fit and its right edge near the launcher boundary. Override reasons disable affected rows, supply help text, and preserve the saved preference.",
+      "summary": "Builds shared action rows with right-aligned controls and separators. Pickers align to the button's left edge when they fit and its right edge near the launcher boundary. Override reasons disable affected rows, supply help text, and preserve the saved preference.",
       "symbols": [
+        "SettingsActionRow",
+        "AddSettingsActionRow",
         "PreferenceRow",
         "PreferenceToggle",
         "BindPreferenceAvailability",
@@ -1347,7 +1504,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Rss.cs",
-      "summary": "Displays RSS articles with selectable text, headings, quotes, code, and inline images. Magnet and .torrent links are clickable in article content, the main link, and up to sixteen enclosure actions. About release notes reuse the native text blocks.",
+      "summary": "Displays RSS articles with selectable text, headings, quotes, code, and inline images. Opening an article clears its unread notification. Magnet and .torrent links are clickable in article content, the main link, and up to sixteen enclosure actions. About release notes reuse the native text blocks.",
       "symbols": [
         "RenderRssArticle",
         "ArticleText",
@@ -1403,9 +1560,10 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Shows Home, Collections, Web, RSS, and Settings. Library and Collections share semibold headings, smaller light sort labels, and animated list clips with plus-leading Add new actions.",
+      "summary": "Scrolls Home, Collections, Web, RSS, both sidebar sections, and Settings in one vertical viewport. Library and Collections expand to full height and use animated clips, shared heading styles, sort controls, and plus-leading Add new actions. The game list prepares an extra row on each side of the viewport where available and supports wrapped transfer status.",
       "symbols": [
         "LibrarySurface",
+        "SidebarScroll",
         "HomeNav",
         "CollectionsNav",
         "WebNav",
@@ -1416,6 +1574,7 @@
         "LibrarySectionClip",
         "CollectionsSectionClip",
         "LibraryGames",
+        "SidebarGamePanel",
         "LibraryEmpty",
         "LibraryCollections",
         "CollectionsEmpty",
@@ -1423,7 +1582,7 @@
         "AddCollection",
         "SettingsNav"
       ],
-      "selectors": ["ListBox.sidebar-list ListBoxItem", "TextBlock.sidebar-heading", "TextBlock.sidebar-sort"],
+      "selectors": ["ListBox.sidebar-list", "ListBox.sidebar-list ListBoxItem", "TextBlock.sidebar-heading", "TextBlock.sidebar-sort"],
       "resourceKeys": ["LG.SidebarRowHeight", "LG.Font.12", "LG.Font.11"],
       "related": [
         "component.library-row",
@@ -1549,9 +1708,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs",
-      "summary": "Adds settings pages with browser privacy and single-tab controls, inline homepage and search URL, bundled provider favicons, global torrent bandwidth limits, optional gameplay pause for both transfer engines, torrent connection and ratio controls, file visibility, and a folder picker for the downloads directory.",
-      "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "BuildFileViewerSettings"],
-      "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files"]
+      "summary": "Adds settings pages for browser privacy, tabs, transfer controls, file visibility, and the downloads folder. Transfer Manager tests and saves a qBittorrent WebUI connection with optional category and path settings, then enables the provider switch.",
+      "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "ShowQbittorrentConnection", "BuildFileViewerSettings"],
+      "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files", "component.modal-dialog", "style.modal-field"]
     },
     {
       "id": "pattern.desktop.web-quick-access",
@@ -1714,12 +1873,14 @@
       "kind": "state",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Window state class set when translucency is disabled. The context menu uses it to decide whether to sample its backdrop.",
+      "summary": "Window state classes for opaque launcher surfaces or opaque context menus. Either disables backdrop sampling in context menus.",
       "classes": [
-        "lg-opaque"
+        "lg-opaque",
+        "lg-opaque-context-menus"
       ],
       "symbols": [
-        "ApplyTranslucency"
+        "ApplyTranslucency",
+        "ApplyContextMenuTranslucency"
       ]
     },
     {
@@ -1950,7 +2111,7 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Gives game search and rule suggestions the same frame and fixed row height, and animates the container height under lg-motion.",
+      "summary": "Gives search and rule suggestions a framed animated list. Rule suggestions use the choice picker insets and the selected interface font.",
       "selectors": [
         "Border.lg-search-frame",
         ".lg-motion Grid.lg-search-dropdown[IsVisible=True]",
@@ -1964,12 +2125,24 @@
         "lg-motion"
       ],
       "resourceKeys": [
-        "LG.SearchResultRowHeight"
+        "LG.SearchResultRowHeight",
+        "LG.ChoicePopupPadding"
       ],
       "symbols": [
         "SearchDropdown",
         "SearchResults"
       ]
+    },
+    {
+      "id": "style.rule-suggestion",
+      "kind": "style",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
+      "summary": "Uses the shared choice row padding in the editable rule suggestion list.",
+      "selectors": ["ListBox.lg-rule-suggestions ListBoxItem"],
+      "classes": ["lg-rule-suggestions"],
+      "resourceKeys": ["LG.ChoiceItemPadding"],
+      "related": ["style.desktop.search-results", "style.choice-picker"]
     },
     {
       "id": "style.heading",
@@ -2366,7 +2539,9 @@
         "PortraitFrame",
         "PlaytimePill",
         "ModdedBadge",
-        "ModdedWrench"
+        "ModdedWrench",
+        "ArchivedBadge",
+        "ArchivedBox"
       ]
     },
     {
@@ -2377,7 +2552,7 @@
       "summary": "Applies the shared artwork clip and outline. The logo uses adjustable space above and below it, and the fallback title has a local contrast backing.",
       "resourceKey": "{x:Type lg:LandscapeGameCard}",
       "targetType": "LandscapeGameCard",
-      "symbols": ["LandscapeFrame", "LandscapeTitleBacking", "LandscapeTitle", "LandscapeLogoLayout", "LandscapeLogo", "LandscapeOutline"],
+      "symbols": ["LandscapeFrame", "LandscapeTitleBacking", "LandscapeTitle", "LandscapeLogoLayout", "LandscapeLogo", "LandscapeOutline", "LandscapeArchivedBadge"],
       "related": ["component.landscape-game-card"]
     },
     {
@@ -2548,7 +2723,7 @@
       "kind": "token",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Tokens.axaml",
-      "summary": "Built-in purple used by the original palette and the Default colour preset.",
+      "summary": "Built-in blue #7BA2F1 used by the default accent palette and colour preset.",
       "resourceKey": "LG.DefaultAccentColor",
       "related": ["token.accent", "token.accentfill", "component.colour-picker"]
     },
@@ -2587,7 +2762,7 @@
       "kind": "token",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Publishes the selected font family for shared text, including popups that use the desktop resource.",
+      "summary": "Publishes the selected font family for launcher controls and text through the application styles, including detached popups.",
       "resourceKey": "LG.InterfaceFont",
       "symbols": [
         "ApplyFont"

@@ -12,6 +12,8 @@ Per-user Setup and portable installations support the **Automatic updates** opt-
 
 Performance contains the Windows hardware rendering and process priority preferences. A saved hardware rendering change opens a restart prompt with Later and Restart now. Restart now requires games and busy operations to finish before handing off to a replacement process. **Set process priority** is off by default and takes effect on subsequent launches. It asks Windows for High CPU priority on the tracked game process.
 
+**Loosey Overlay** contains **Capture screenshots** and **Shutter sound** on Windows 10 version 1903 and later. Capture starts off. Once capture is enabled, the shutter plays after each successful save by default. Both switches apply immediately after the profile saves. [Loosey Overlay](capture.md)
+
 Miscellaneous contains Reset first-usage prompts, which clears the usage acknowledgement and automatic-update opt-in in the same save. The running launcher updates the Automatic updates switch and cancels any automatic update download before handoff. The reset row uses the shared disabled preference style while both prompts are pending.
 
 Miscellaneous also contains **Always open Magnet links**, off by default. The Magnet confirmation’s **Always open** checkbox enables the same preference after adding the transfer. Turning the setting off restores the confirmation for Magnet links opened in the browser. [Web workspace](web.md)
@@ -27,9 +29,13 @@ The main window reuses `RestoreWindow` to restore and activate the launcher when
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Settings.cs`
 
+Appearance → Motion offers **Depth Parallax** as a Windows x64 opt-in under Interactive Artwork Shift. Enabling it prepares the 50 MB depth model. It requires hardware rendering and follows Reduce Motion and Interactive Artwork Shift. Storage's **Optimize fetched artwork** can save disk space independently of the model's bounded input. [Depth artwork pipeline](steam.md#avalonialglauncherdesktopartworkdepthcs)
+
 Renders Appearance, Library, and About. About places release notes for the installed version below the release-channel picker and update controls. The settings code applies font size, interface scale, translucency, and motion to the live shell. Reusable preference rows disable overridden choices, expose the reason, and keep the underlying preference available for restoration. For example, Reduce Motion overrides Interactive Artwork Shift.
 
 `CompactToggle` builds caption-free switches for settings, mod dialogs, and RSS subscription rows. The switch track occupies the full width of the control so it aligns with neighbouring buttons at the end of a row.
+
+`SettingsActionRow` and `AddSettingsActionRow` align actions to the right of their labels and insert a rule between consecutive rows. Mods and Storage share these builders.
 
 Library → Game Details contains the Windows **Theme music** toggle, off by default. When enabled, game details play a local custom or matched Steam soundtrack track while the launcher is active. [Theme music](steam.md)
 
@@ -43,11 +49,11 @@ Library → Home → Recently played window offers 1–12 months through the sha
 
 Appearance uses `BuildChoicePicker` for the font family, font size, and scale. Its button displays the current value, and its scrollable menu uses the same frosted surface, spacing, and motion as context menus. The menu aligns to the button's left edge and switches to its right edge if the measured menu would extend past the launcher. Font families keep keyboard text search. The preference applies after the menu closes so changes to typography and scale leave the closing animation aligned with its trigger. Collections use the same picker for member sorting and rule matching, attributes, and operators. Mods use it for OptiScaler’s DLL name and DXGI spoofing, the ReShade graphics API, and RenoDX add-on variants.
 
-Theme includes a Default accent colour picker for the launcher palette. Its dialog shows colour-only preset buttons and a square live preview the same height as the six-digit hex field. Apply saves the selection and updates the launcher immediately. Selecting the first purple swatch restores the built-in palette. The Artwork accent colour switch is enabled by default and uses the selected game's artwork colour on Game Details when available.
+Theme includes a Default accent colour picker for the launcher palette. Its dialog shows colour-only preset buttons and a square live preview the same height as the six-digit hex field. Apply saves the selection and updates the launcher immediately. Selecting the first swatch restores the built-in blue `#7BA2F1` accent. Lavender preserves the earlier purple as a preset. The Artwork accent colour switch is enabled by default and uses the selected game's artwork colour on Game Details when available.
 
-Colourway maps the interface's surface and foreground roles to Classic, dark Adwaita, Catppuccin Mocha, Everforest dark medium, and Tokyo Night. Classic retains its directional background lighting. The other colourways use solid canvas and placeholder colours. Accent resources are applied afterward and keep the existing default and artwork controls. The Widget Customisation subpage overrides the shared control, panel, and artwork radii and scales the opacity of existing small, popup, and dialog shadows. Defaults use each original radius and full shadow strength. [Adwaita CSS variables](https://github.com/GNOME/libadwaita/blob/main/doc/css-variables.md) · [Catppuccin Mocha palette](https://catppuccin.com/palette/) · [Everforest palette](https://github.com/sainnhe/everforest/blob/master/palette.md) · [Tokyo Night palette](https://github.com/folke/tokyonight.nvim/blob/main/lua/tokyonight/colors/night.lua)
+Colourway defaults to Tokyo Night and offers Classic, dark Adwaita, Catppuccin Mocha, and Everforest dark medium as alternatives. Classic retains its directional background lighting. The other colourways use solid canvas and placeholder colours. Accent resources are derived from the active colourway and the current accent. Widget Customisation defaults to 4 px for shared control, panel, and artwork corners and 100% for shadows. The Theme radii choice restores each component type's radius. Explicit saved appearance choices take precedence over defaults. [Adwaita CSS variables](https://github.com/GNOME/libadwaita/blob/main/doc/css-variables.md) · [Catppuccin Mocha palette](https://catppuccin.com/palette/) · [Everforest palette](https://github.com/sainnhe/everforest/blob/master/palette.md) · [Tokyo Night palette](https://github.com/folke/tokyonight.nvim/blob/main/lua/tokyonight/colors/night.lua)
 
-`BindPreferenceAvailability` gives disabled preference rows the same muted treatment and exposes the reason on hover and through accessibility metadata. Interactive Artwork Shift and Reset first-usage prompts use it.
+Global translucency and context menu translucency start on. Turning off only the context menu setting keeps other frosted launcher surfaces active. Turning off global translucency disables and unchecks the menu switch while retaining its saved value for restoration. `BindPreferenceAvailability` gives disabled rows the same muted treatment and exposes the reason on hover and through accessibility metadata. Interactive Artwork Shift and Reset first-usage prompts also use it.
 
 The scale picker offers presets and a Custom dialog that accepts any whole percentage from 75 through 200. Existing in-range values retain their saved percentage. An unset scale defaults to 100%.
 
@@ -58,7 +64,11 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
 
-Builds the Storage destination in Settings. The segmented volume bar uses theme brushes, a readable name and a four-row legend with byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread and refreshes measured savings as the cache changes. The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
+The Game archives section configures the destination, algorithm, effort, and Windows restore ownership defaults for lossless game archives. It also lists archived games with original and compressed sizes and a Restore action. [Game archives](archives.md)
+
+Builds the Storage destination in Settings. The volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. It uses theme brushes, an accessible name, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
+
+The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
 
 The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
 
@@ -69,6 +79,8 @@ The worker retries Windows sharing and access errors up to three times with a ha
 Builds the Browser, Transfer Manager, and File Viewer pages using the shared preference rows, choice menus, and dialogs. Browser defaults to an empty homepage, no search provider, a visible tab strip, and enabled uBO Lite and pop-up blocking. The homepage and search template are inline fields. The choice menu uses embedded provider favicons. DDG and DDG-NOAI share DuckDuckGo’s favicon. None and Custom keep symbolic icons, and the template enables when Custom is selected. Transfer Manager defaults to IPv4, all addresses, DHT on, and a stop ratio of 1.0. Bind, protocol, and DHT are read when the torrent engine starts. The shared number spinner saves on step, Enter, or focus loss and applies the ratio live. File Viewer shows hidden items and filename extensions by default. Its Quick Access section changes the launcher downloads directory through the folder picker. The profile stores saved settings and retains previous values if saving fails.
 
 [Web settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs) · [Web workspace](web.md)
+
+Transfer Manager's **qBittorrent → Test connection** opens a modal for the WebUI address, username, and masked password. An authenticated check displays the application and Web API versions and enables **Save**. Changing the address, username, or password requires another check. Closing clears the password and cancels any active check. A saved connection enables the separate **Use qBittorrent** switch, which starts off. The **Category** is optional and suggests **Loosey Launcher**. Remote connections require an absolute server download root and its matching Windows folder or network share. A qBittorrent instance on Windows loopback can use Windows paths directly when both mapping fields are empty. [qBittorrent connection service](../core.md#srcqbittorrentconnectioncs)
 
 ## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/google.png`
 
@@ -93,9 +105,15 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs`
 
+The launcher publishes its selected font through the application styles so native popups, dialog fields, editable suggestions, menus and footer fly-outs use the same family. A local font choice still takes precedence for content such as RSS code. Choice menus and collection rule suggestions use the same panel and row padding tokens.
+
+The shared game menu offers Archive for eligible installed titles and Restore for archived titles. The Archive dialog starts with the Storage defaults and accepts independent choices for the current title. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
+
 Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 
 When a game save fails, Add game and Edit game keep the draft open and show a retry message in the form. The previous library and ignored paths are restored, and the discovery list and Steam retry state change only after a successful save.
+
+While signed in with activity sharing enabled, Add game saves a pending Social milestone alongside the new game. Failed saves restore the outbox with the previous library. [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 Edit game shows total playtime as whole hours and minutes. An unchanged duration preserves the exact saved seconds, including any partial minute. An edited duration replaces the total in the same save as the other fields. Failed saves restore the previous total and keep the entered values available for retry. The edit leaves the last launch timestamp and session tracking state intact. Later tracked sessions add to the edited total.
 
@@ -105,7 +123,7 @@ The Steam App ID field accepts a numeric ID or a title query in Add game, Edit g
 
 **Manage metadata** opens from the game context menu and the left side of the **Edit game** footer. Opening it from Edit game preserves the parent form and returns focus there when the child dialog closes. [Game media](steam.md)
 
-Confirmation dialogs can use the shared red button treatment for the submit action. The cached mod download confirmation uses that treatment.
+Confirmation dialogs can use the shared red button treatment for the submit action. Removing a game, a cached mod download, or missing executable entries uses that treatment and focuses Cancel when the dialog opens. [Library maintenance](app.md#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
 
 `ShowFirstUsagePrompts` runs on startup for new and reset profiles. It presents the usage disclosure first and then offers automatic updates on builds that support in-app updates.
 

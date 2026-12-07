@@ -49,6 +49,30 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check release version and notes
+        if: github.base_ref == 'main' || github.base_ref == 'next'
+        shell: pwsh
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BASE: ${{ github.base_ref }}
+        run: |
+          if ($env:PR_BASE -ceq 'next' -and !$env:PR_TITLE.StartsWith('chore(release): prepare ', [StringComparison]::Ordinal)) {
+            return
+          }
+          $project = [xml](Get-Content -Raw -LiteralPath 'avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj')
+          $version = $project.Project.PropertyGroup.Version
+          $tag = "v$version"
+          if ($env:PR_BASE -ceq 'next') {
+            if ($env:PR_TITLE -cnotmatch '^chore\(release\): prepare (?<tag>v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-next\.(?<revision>[1-9][0-9]{0,4}))$' -or
+                $Matches.base -cne $version -or [int]$Matches.revision -gt 65534) {
+              throw 'Use chore(release): prepare vX.Y.Z-next.N with the Desktop project base version and a revision from 1 to 65534.'
+            }
+            $tag = $Matches.tag
+          } elseif ($env:PR_TITLE -cne "chore(release): $tag") {
+            throw 'The release title must match the Desktop project version.'
+          }
+          & ./scripts/Test-ReleaseNotes.ps1 -Tag $tag
+
       - name: Set up .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
@@ -65,25 +89,14 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Test
 
-      - name: Check release version
-        if: github.base_ref == 'main'
-        shell: pwsh
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          $project = [xml](Get-Content -Raw -LiteralPath 'avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj')
-          $version = $project.Project.PropertyGroup.Version
-          if ($env:PR_TITLE -cne "chore(release): v$version") {
-            throw 'The release title must match the Desktop project version.'
-          }
-
       - name: Run Windows integration smoke
-        if: github.base_ref == 'next' || github.base_ref == 'main' || github.ref == 'refs/heads/next'
+        if: github.base_ref == 'next' || github.base_ref == 'main'
         shell: pwsh
         env:
           IncludeSourceRevisionInInformationalVersion: 'false'
         run: |
-          & ./build.ps1 -Smoke
+          & ./build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./tests/Verify-AvaloniaMigration.ps1
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           & ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Compiler $compiler -Smoke

@@ -125,9 +125,21 @@ An in-place ReShade upgrade verifies the installed standard DLL, then journals t
 
 Vulkan applies its game activation file via the same journal after validating or registering the shared layer. A registration failure rolls back the game operation. Verification reports missing or invalid shared registrations and allows normal edits to the activation INI. Uninstall archives edited activation settings before removing the game file.
 
+Library maintenance retires matching active manifests under the mod operation lock. It preserves the retired records, original backups, deployed files and shared packages. A failed library save restores the active manifests, and an outstanding mod journal blocks retirement. [Library maintenance](app.md#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
+## `avalonia/LGLauncher.Desktop/Mods/ModTransactions.Archives.cs`
+
+Serializes game archive operations with mod installation, uninstall, and recovery. A pending mod journal, an overlapping target, or conflicting file ownership blocks archiving. **Keep managed mods** copies the per-game record, rollback files, and saved configurations with the installed game. Restore checks that the record belongs to the original install root, the staged game includes its rendering executable, and the rollback files match their stored hashes. The existing mod verification flow checks the restored build and shared Vulkan layer.
+
+Copying managed mod data into archive staging cooperates with the gameplay pause between chunks. [Game archives](archives.md)
+
+**Remove managed mods** applies full uninstall to staging. It requires an unambiguous removal, restores verified originals, excludes managed additions, and saves edited INIs to the staged mod record. The archive operation publishes the inactive record after verifying the archive and keeps the live record recoverable until publication. Inactive records from earlier uninstalls stay in the profile with their saved configurations. Shared package caches and machine-wide dependencies stay in place. [Mod harness](../../../tests/Verify-AvaloniaMods.ps1)
+
 ## `avalonia/LGLauncher.Desktop/Mods/ModVerification.cs`
 
 Exercises package validation, catalog refresh and offline fallback, install and removal recovery, and guided eligibility using disposable data. The guided fixture checks stale replacement previews and recovery of a missing game library. The RenoDX fixture verifies Steam and alias matching, rejected index changes, package identity, variant requirements, direct setup and update with an empty RenoDX cache, and selective uninstall. The optional `-Archives` argument supplies the official release files for offline validation, including standard and full add-on ReShade installers. The ReShade fixtures check the extracted payload, API choices, original file restoration, coexistence, selective uninstall, and recovery from an interrupted upgrade. Vulkan fixtures inject a registry substitute to check registration failure, reuse, shared upgrades, external layer protection, and archived settings. [Test harness](../../../tests/Verify-AvaloniaMods.ps1) · [UI verification](verification.md)
+
+The game archive fixture checks that staging preserves edited INIs and verified rollback data, that staged uninstall restores originals and keeps unmanaged files, and that ambiguous changes block removal while the live mod installation stays intact. It also checks that the retired record keeps its saved settings and no longer claims the game's files.
 
 ## `avalonia/LGLauncher.Desktop/Mods/ModRenoDxCatalog.cs`
 

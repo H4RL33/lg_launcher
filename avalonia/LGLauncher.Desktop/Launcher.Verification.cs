@@ -2,7 +2,9 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -42,7 +44,10 @@ internal sealed partial class Launcher
                     "Restarting with hardware rendering disabled still exposed GPU rendering.");
             }
             StartWatcher();
-            Require(ToolTip.GetTip(ManageFolder) as string == (_library.Folder ?? "Choose a library folder"),
+            Require(BuildLibraryWatchControls().Content is WrapPanel watchControls &&
+                watchControls.Children.OfType<Button>().Any(button =>
+                    AutomationProperties.GetName(button) == "Manage library folder" &&
+                    Equals(ToolTip.GetTip(button), _library.Folder ?? "Choose a library folder")),
                 "The existing watched folder setting did not render.");
             if (_library.Games.FirstOrDefault() is { } existing)
             {
@@ -72,6 +77,16 @@ internal sealed partial class Launcher
             return;
         }
 
+        Require(ActiveColourway.Name == "Tokyo Night" &&
+            this.FindResource("LG.AccentFill") is ISolidColorBrush { Color: var accent } && accent == Color.Parse("#7BA2F1") &&
+            Equals(this.FindResource("LG.ControlRadius"), new CornerRadius(4)) &&
+            Equals(this.FindResource("LG.PanelRadius"), new CornerRadius(4)) &&
+            Equals(this.FindResource("LG.ArtworkInsetRadius"), new CornerRadius(4)) &&
+            Equals(this.FindResource("LG.PopupShadow"), BoxShadows.Parse("0 7 20 #55000000")) &&
+            !_library.Preferences.DisableTranslucency && !_library.Preferences.DisableArtworkAccent,
+            "A profile without saved appearance choices did not use the Tokyo Night defaults.");
+
+        await VerifyUnifiedSidebar(preview);
         await VerifyStorage(preview);
         var game = _library.Games.Single(entry => entry.Id == "manual");
         var older = _library.Games.Single(entry => entry.Id == "prezoom");
@@ -115,7 +130,7 @@ internal sealed partial class Launcher
         var gameTip = OpenedPopups.Where(popup => popup.PlacementTarget == recentCard)
             .Select(popup => popup.Child).OfType<ToolTip>().Single();
         await WaitFor(() => gameTip.Opacity == 1, "The game tooltip did not open.");
-        var styledGameTip = gameTip.CornerRadius.TopLeft == 8 && gameTip.BorderThickness == new Thickness(1) &&
+        var styledGameTip = Equals(gameTip.CornerRadius, this.FindResource("LG.ControlRadius")) && gameTip.BorderThickness == new Thickness(1) &&
             Equals(gameTip.Background, this.FindResource("LG.SurfaceRaised")) && Equals(gameTip.Foreground, this.FindResource("LG.Text")) &&
             gameTip.FontFamily.Name == FontFamily.Name && gameTip.Content is string tipText && tipText.Contains(game.Title);
         var tipDescription = $"{gameTip.Background}, {gameTip.Foreground}, {gameTip.CornerRadius}, {gameTip.BorderThickness}, {gameTip.FontFamily.Name} (expected {FontFamily.Name})";
@@ -253,6 +268,28 @@ internal sealed partial class Launcher
             UpdateFeed.Read(asset, new Version(99, 2, 0, 10)).UpdateAvailable &&
             !UpdateFeed.Read(asset, new Version(99, 2, 1, 1)).UpdateAvailable,
             "The release channel accepted the wrong tags or packages, or did not preserve forward-only updates.");
+        var brandedPreviewAsset = previewAsset.Replace("LG-Launcher", "Loosey-Launcher");
+        var combinedPreviewAsset = previewAsset.Replace("]}", "," + brandedPreviewAsset.Split('[', 2)[1]);
+        var brandedResult = UpdateFeed.Read($"[{combinedPreviewAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        Require(brandedResult.Installer?.Url.Segments[^1] == "Loosey-Launcher.exe" &&
+            brandedResult.SetupInstaller?.Url.Segments[^1] == "Loosey-Launcher-Setup-99.2.0.10.exe",
+            "The updater did not prefer the new portable and Setup asset names when legacy aliases were listed first.");
+        var invalidBrandedAsset = combinedPreviewAsset.Replace(
+            "releases/download/v99.2.0-next.10/Loosey-Launcher", "releases/download/v99.2.0-next.9/Loosey-Launcher");
+        var fallbackResult = UpdateFeed.Read($"[{invalidBrandedAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        Require(fallbackResult.Installer?.Url.Segments[^1] == "LG-Launcher.exe" &&
+            fallbackResult.SetupInstaller?.Url.Segments[^1] == "LG-Launcher-Setup-99.2.0.10.exe",
+            "The updater did not fall back to valid legacy assets when the branded URLs were invalid.");
+        const string setupOnlyPreview = """
+            [{"tag_name":"v99.2.0-next.10","prerelease":true,"assets":[{
+                "name":"Loosey-Launcher-Setup-99.2.0.10.exe","state":"uploaded","size":456,
+                "digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "browser_download_url":"https://github.com/H4RL33/lg_launcher/releases/download/v99.2.0-next.10/Loosey-Launcher-Setup-99.2.0.10.exe"
+            }]}]
+            """;
+        var setupOnlyResult = UpdateFeed.Read(setupOnlyPreview, new Version(99, 2, 0, 9), includePreviews: true);
+        Require(setupOnlyResult.UpdateAvailable && setupOnlyResult.SetupInstaller?.Length == 456 &&
+            setupOnlyResult.Installer == null, "The installer-only preview was not offered to installed launchers.");
         using (var client = new HttpClient(new ReleaseFixture()))
         {
             var check = await UpdateFeed.Check(CancellationToken.None, client);
@@ -266,14 +303,15 @@ internal sealed partial class Launcher
                 "The Next update check did not link to the expected prerelease.");
         }
 
-        Require(FolderStatus.Tone == StatusTone.Active, "The existing watched folder did not start.");
+        Require(_watcher != null, "The existing watched folder did not start.");
         Require(_discoveries.Single().Path == Path.Combine(Program.DataDirectory, "New Discovery.exe"),
             "The scan lost the saved ignored path.");
         Require(Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop &&
             _startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
             AutomationProperties.GetName(OpenReviews) == "1 item for review" &&
-            Grid.GetColumn(ManageFolder) < Grid.GetColumn(OpenReviews) && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
+            Grid.GetColumn(OpenReviews) == 0 && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
             "Startup did not complete or the status line is out of order.");
+        await VerifyLibraryScanOperations(Path.GetDirectoryName(preview)!);
 
         SelectGame(game);
         await WaitFor(() => _detailsRequest == null, "The custom artwork did not finish loading.");
@@ -285,6 +323,7 @@ internal sealed partial class Launcher
             Equals(LibrarySurface.Background, DragBar.Background) && Equals(StatusSurface.Background, DragBar.Background),
             "The window chrome did not share the game's frosted artwork.");
         await VerifyArtworkParallax();
+        VerifyArtworkDepth();
         Require(GenreChips.Children.Count == 2, "The detail view did not show the genres.");
         _motion = true;
         SendArtworkPointer(LibrarySurface, new Point(30, 100));
@@ -432,7 +471,7 @@ internal sealed partial class Launcher
         Require(!_chromeArtwork.IsVisible && Equals(LibrarySurface.Background, this.FindResource("LG.Sidebar")),
             "Settings retained the game's frosted artwork.");
         Require(PageBody.Children.OfType<Button>().Select(Avalonia.Automation.AutomationProperties.GetName).SequenceEqual(
-            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Mods", "About"]),
+            ["Appearance", "App Behaviour", "Library", "Storage", "RSS", "Browser", "Transfer Manager", "File Viewer", "Social", "Mods", "About"]),
             "Settings did not show the expected sections.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "settings.png"));
         await VerifyMods(game, preview);
@@ -471,8 +510,9 @@ internal sealed partial class Launcher
             "App Behaviour did not enable contribution reminders by default.");
         Require(switches.Any(toggle => AutomationProperties.GetName(toggle) == "Always open Magnet links" && toggle.IsChecked == false),
             "App Behaviour did not default to confirming Magnet links.");
-        var count = OperatingSystem.IsWindows() ? 9 : 7;
-        var uncheckedCount = OperatingSystem.IsWindows() ? 4 : 3;
+        var overlayOptionCount = WindowsGameCapture.IsAvailable ? 2 : 0;
+        var count = (OperatingSystem.IsWindows() ? 9 : 7) + overlayOptionCount;
+        var uncheckedCount = (OperatingSystem.IsWindows() ? 4 : 3) + (WindowsGameCapture.IsAvailable ? 1 : 0);
         Require(switches.Length == count && switches.Count(toggle => toggle.IsChecked != true) == uncheckedCount && !_library.Preferences.AutomaticUpdates,
             "App Behaviour did not display its persisted options or enable updates by opt-in.");
         Require(PageBody.GetVisualDescendants().OfType<Button>().All(button => button.Content as string != "Check for new updates"),
@@ -636,6 +676,29 @@ internal sealed partial class Launcher
         }
     }
 
+    private void VerifyArtworkDepth()
+    {
+        Require(ArtworkDepth.InputDimensions(3840, 2160) == new SKSizeI(924, 518) &&
+            ArtworkDepth.InputDimensions(7680, 2160) == new SKSizeI(1022, 294),
+            "Depth estimation did not preserve widescreen proportions within its input limit.");
+        using var artwork = new SKBitmap(64, 64);
+        for (var y = 0; y < artwork.Height; y++)
+        {
+            for (var x = 0; x < artwork.Width; x++)
+            {
+                artwork.SetPixel(x, y, new SKColor((byte)(x * 4), 0, 0));
+            }
+        }
+        using var depth = new ArtworkDepthFrame(artwork, [255, 255, 0, 0], new SKSizeI(2, 2));
+        using var result = new SKBitmap(64, 64);
+        using var canvas = new SKCanvas(result);
+        using var shader = depth.CreateParallaxShader(new Rect(0, 0, 64, 64), new Rect(0, 0, 1, 1), new Vector(8, 0));
+        using var paint = new SKPaint { Shader = shader };
+        canvas.DrawRect(0, 0, 64, 64, paint);
+        Require(result.GetPixel(32, 8).Red < result.GetPixel(32, 56).Red - 12,
+            "The foreground and background did not move by different amounts.");
+    }
+
     private void SendArtworkPointer(Control source, Point position)
     {
         var root = TopLevel.GetTopLevel(source)!;
@@ -648,7 +711,7 @@ internal sealed partial class Launcher
     {
         menu.UpdateLayout();
         var items = menu.Items.OfType<MenuItem>().ToArray();
-        Require(menu.IsOpen && menu.Classes.Contains("lg-menu") && menu.CornerRadius.TopLeft == 8 &&
+        Require(menu.IsOpen && menu.Classes.Contains("lg-menu") && Equals(menu.CornerRadius, this.FindResource("LG.ControlRadius")) &&
             Equals(menu.Background, this.FindResource("LG.Surface")) &&
             items.All(item => item.Classes.Contains("lg-menu-item") && item.CornerRadius.TopLeft == 5 &&
                 item.FontFamily == FontFamily),
@@ -689,9 +752,12 @@ internal sealed partial class Launcher
             LastPlayedUtc = index <= 8 ? now.AddDays(-2).AddHours(-index) : index == 9 ? now.AddMonths(-4) : null,
             CustomArtworkId = index == 2 ? brightId : index <= 8 ? game.CustomArtworkId : null,
             CustomLogoId = index == 1 ? logoId : null,
+            SteamId = 1_900_000_000 + index,
             PlaySeconds = index == 32 ? 60 : index == 31 ? 59 : 0
         }).ToArray();
         var extraCollections = Enumerable.Range(1, 5).Select(index => new GameCollection { Name = $"Sample collection {index}" }).ToArray();
+        var portraits = Directory.CreateDirectory(Path.Combine(_store.ArtworkDirectory, "portraits"));
+        var portraitPaths = extraGames.Select(sample => Path.Combine(portraits.FullName, $"{sample.SteamId}.jpg")).ToArray();
         try
         {
             game.LastPlayedUtc = now.AddMonths(-6);
@@ -721,6 +787,11 @@ internal sealed partial class Launcher
                 using var png = bright.Encode(SKEncodedImageFormat.Png, 100);
                 using var backdrop = File.Create(brightPath!);
                 png.SaveTo(backdrop);
+            }
+            var portraitSample = _steam.CachedPortrait(game.SteamId) ?? brightPath!;
+            foreach (var path in portraitPaths)
+            {
+                File.Copy(portraitSample, path);
             }
 
             Width = MinWidth;
@@ -780,6 +851,8 @@ internal sealed partial class Launcher
                     "Recently played cards changed with the portrait layout or lost navigation.");
                 Capture(Path.Combine(reports, size.Item1 == 730 ? "home-sections.png" : $"home-sections-{size.Item1}.png"));
             }
+            await VerifyHomePortraitBuffer(library, reports);
+            await VerifyHomeLibraryRightEdge(library, reports);
             Width = originalSize.Width;
             ContentScroll.Offset = new Vector(0, ContentScroll.Extent.Height);
             await WaitFor(() => library.GetVisualDescendants().OfType<GameCard>().Any(card => card.Title == extraGames[^1].Title),
@@ -860,6 +933,10 @@ internal sealed partial class Launcher
             Render();
             File.Delete(logoPath!);
             File.Delete(brightPath!);
+            foreach (var path in portraitPaths)
+            {
+                File.Delete(path);
+            }
             PreferencesChanged?.Invoke();
             ContentScroll.Offset = default;
         }
@@ -874,6 +951,86 @@ internal sealed partial class Launcher
 
             int ExpectedColumns(double availableWidth) => Enumerable.Range(1, GameTileColumns).Last(columns =>
                 columns == 1 || columns * GameTileMinimumWidth + (columns - 1) * GameTileColumnSpacing <= availableWidth);
+        }
+    }
+
+    private async Task VerifyHomePortraitBuffer(ItemsControl library, string previews)
+    {
+        (Width, Height) = (730, 510);
+        UpdateLayout();
+        var viewport = ContentScroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+        var rows = library.Items.Cast<Game[]>().ToArray();
+        var extent = ContentScroll.Extent.Height;
+        foreach (var position in new[] { .45, .65, .45 })
+        {
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y * position);
+            UpdateLayout();
+            var realized = library.GetVisualDescendants().OfType<UniformGrid>()
+                .Where(row => row.Children.FirstOrDefault() is GameCard)
+                .ToDictionary(row => Array.FindIndex(rows, games => games[0].Title == ((GameCard)row.Children[0]).Title));
+            var visible = realized.Where(entry => entry.Value.TranslatePoint(default, viewport) is { } origin &&
+                origin.Y < viewport.Bounds.Height && origin.Y + entry.Value.Bounds.Height > 0).Select(entry => entry.Key).ToArray();
+            Require(visible.Length > 0 && visible.Min() > 0 && visible.Max() < rows.Length - 1,
+                "The Home buffer fixture did not reach the middle of the Library.");
+            Require(realized.TryGetValue(visible.Min() - 1, out var above) && realized.TryGetValue(visible.Max() + 1, out _) &&
+                realized.Count < rows.Length, "Home did not realize the adjacent rows on both sides of the viewport.");
+            var below = realized[visible.Max() + 1];
+            await WaitFor(() => above!.Children.Concat(below.Children).OfType<GameCard>().All(card => card.Artwork is Bitmap),
+                "An off-screen Home row did not preload its portraits.");
+            Require(Math.Abs(ContentScroll.Extent.Height - extent) < 1, "Realizing Home rows moved the scroll extent.");
+        }
+        Capture(Path.Combine(previews, "home-library-buffer.png"));
+        library.ScrollIntoView(rows.Length - 1);
+        await WaitFor(() => library.ContainerFromIndex(rows.Length - 1) is { } last &&
+            last.TranslatePoint(default, viewport) is { } origin && origin.Y >= -1 &&
+            origin.Y + last.Bounds.Height <= viewport.Bounds.Height + 1,
+            "A request to bring the last virtualized Home row into view did not reach that row.");
+    }
+
+    private async Task VerifyHomeLibraryRightEdge(ItemsControl library, string previews)
+    {
+        var originalSize = (Width, Height);
+        var originalScale = _library.Preferences.InterfaceScalePercent;
+        var viewport = ContentScroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+        try
+        {
+            foreach (var scale in new[] { 100, 125 })
+            {
+                _library.Preferences.InterfaceScalePercent = scale;
+                ApplyInterfaceScale();
+                var threshold = 205 + 54 + 4 * GameTileMinimumWidth + 3 * GameTileColumnSpacing;
+                foreach (var widthOffset in new[] { -3, -1, 0, 1, 2, 3, 5, 7 })
+                {
+                    Width = Math.Max(MinWidth, threshold * scale / 100d + widthOffset);
+                    PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader").BringIntoView();
+                    await Task.Delay(25);
+                    UpdateLayout();
+                    var columns = Enumerable.Range(1, GameTileColumns).Last(count =>
+                        count == 1 || count * GameTileMinimumWidth + (count - 1) * GameTileColumnSpacing <= library.Bounds.Width);
+                    Require(library.Items[0] is Game[] firstRow && firstRow.Length == columns,
+                        $"Home did not use the largest column count that fit at {Width:0.##} DIP and {scale}% scale.");
+                    var row = library.GetVisualDescendants().OfType<UniformGrid>().First(grid =>
+                        grid.Children.Count == columns && grid.Children[0] is GameCard);
+                    var lastCard = row.Children[^1];
+                    var lastRight = lastCard.TranslatePoint(new Point(lastCard.Bounds.Width, 0), row)!.Value.X;
+                    var viewportRight = lastCard.TranslatePoint(new Point(lastCard.Bounds.Width, 0), viewport)!.Value.X;
+                    Require(lastRight <= row.Bounds.Width + .01 && viewportRight <= viewport.Bounds.Width + .01,
+                        $"The Library's last card extended past its row at {Width:0.##} DIP and {scale}% scale. " +
+                        $"Row {row.Bounds.Width:0.##}, card edge {lastRight:0.##}, viewport {viewport.Bounds.Width:0.##}, " +
+                        $"card edge in viewport {viewportRight:0.##}.");
+                }
+                var firstRealizedRow = library.GetVisualDescendants().OfType<UniformGrid>().First(grid =>
+                    grid.Children.Count > 0 && grid.Children[0] is GameCard);
+                firstRealizedRow.BringIntoView();
+                UpdateLayout();
+                Capture(Path.Combine(previews, $"home-library-right-edge-{scale}.png"));
+            }
+        }
+        finally
+        {
+            _library.Preferences.InterfaceScalePercent = originalScale;
+            ApplyInterfaceScale();
+            (Width, Height) = originalSize;
         }
     }
 
@@ -1142,6 +1299,143 @@ internal sealed partial class Launcher
         }
     }
 
+    private async Task VerifyUnifiedSidebar(string preview)
+    {
+        var games = Enumerable.Range(1, 36).Select(index => new Game { Title = $"ZZ Fixture game {index:00}" }).ToArray();
+        var transferGame = games[11];
+        transferGame.SetupTransferId = "sidebar-fixture";
+        const string transferStatus = "Waiting for the linked transfer to finish before starting setup";
+        GetEntry(transferGame).SetTransferStatus(transferStatus);
+        var collections = Enumerable.Range(1, 30).Select(index => new GameCollection { Name = $"ZZ Fixture collection {index:00}" }).ToArray();
+        var previousSize = (Width, Height);
+        var previousMotion = _motion;
+        var previews = Path.GetDirectoryName(preview)!;
+        _library.Games.AddRange(games);
+        _library.Collections.AddRange(collections);
+        try
+        {
+            _motion = false;
+            RenderSidebar();
+            UpdateLayout();
+            var scrolls = LibrarySurface.GetVisualDescendants().OfType<ScrollViewer>().ToArray();
+            Require(scrolls.Length == 1, $"The sidebar should have one scroll area, but has {scrolls.Length}.");
+            var scroll = scrolls[0];
+            var peer = new ScrollViewerAutomationPeer(scroll);
+            var viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().Single();
+            var libraryToggle = ((Grid)LibrarySectionHeader.Content!).Children.OfType<Button>().First();
+            var collectionsToggle = ((Grid)CollectionsSectionHeader.Content!).Children.OfType<Button>().First();
+            foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = size;
+                HomeNav.Focus();
+                scroll.Offset = default;
+                await WaitFor(() => scroll.Viewport.Height > 0 && InsideViewport(HomeNav) &&
+                    !InsideViewport(CollectionsSectionHeader), "The expanded Library did not extend beyond the top of the sidebar.");
+                var standardRowHeight = (double)this.FindResource("LG.SidebarRowHeight")!;
+                await WaitFor(() => LibraryGames.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
+                    InsideViewport(row) && Math.Abs(row.Bounds.Height - standardRowHeight) < 1),
+                    "The sidebar did not display a game at the standard row height.");
+                Require(scroll.Extent.Width <= scroll.Viewport.Width + 1 &&
+                    LibraryGames.GetRealizedContainers().Count() < games.Length,
+                    "The sidebar scrolled horizontally or realized offscreen games.");
+                Capture(Path.Combine(previews, $"sidebar-overflow-top-{size.Item1}.png"));
+
+                scroll.Offset = new Vector(0, 231);
+                UpdateLayout();
+                var transferRow = LibraryGames.GetRealizedContainers().OfType<ListBoxItem>()
+                    .Single(row => row.Content is LibraryEntry entry && entry.Game == transferGame);
+                Require(transferRow.Bounds.Height > 32 && transferRow.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == transferStatus),
+                    "The sidebar clipped the linked transfer status to a standard-height game row.");
+                for (var step = 0; step < 5; step++)
+                {
+                    scroll.Offset = new Vector(0, 231 + 19 * step);
+                    UpdateLayout();
+                    VerifyGameRowBuffer();
+                }
+                Capture(Path.Combine(previews, $"sidebar-overflow-middle-{size.Item1}.png"));
+
+                var rowNavigation = LibraryGames.GetVisualDescendants().OfType<ItemsPresenter>().Single().Panel as INavigableContainer;
+                Require(rowNavigation?.GetControl(NavigationDirection.Last, null, false) is ListBoxItem lastRow &&
+                    LibraryGames.IndexFromContainer(lastRow) == LibraryGames.ItemCount - 1 && InsideViewport(lastRow),
+                    "Game row navigation could not bring the last game into the shared viewport.");
+
+                AddGame.BringIntoView();
+                await WaitFor(() => InsideViewport(AddGame) && !InsideViewport(HomeNav),
+                    "Bringing Add new game into view did not scroll the entire sidebar.");
+                Require(LibraryGames.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
+                    row.Content is LibraryEntry entry && entry.Game == games[^1] && InsideViewport(row)),
+                    "The last game was clipped out of the expanded Library.");
+
+                Require(SettingsNav.Focus(NavigationMethod.Tab), "Keyboard focus could not reach Settings.");
+                await WaitFor(() => InsideViewport(SettingsNav) && InsideViewport(AddCollection) && !InsideViewport(HomeNav),
+                    "Keyboard focus did not scroll the sidebar to the Collections footer and Settings.");
+                Require(LibraryCollections.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
+                    row.Content is SidebarCollection entry && entry.Collection == collections[^1] && InsideViewport(row)),
+                    "The last collection was clipped out of the expanded Collections list.");
+                Capture(Path.Combine(previews, $"sidebar-overflow-bottom-{size.Item1}.png"));
+                Require(peer.IsControlElement() && peer.GetName() == "Launcher sidebar" &&
+                    peer.VerticallyScrollable && !peer.HorizontallyScrollable,
+                    "The launcher sidebar did not expose its shared scroll area to automation.");
+                peer.SetScrollPercent(ScrollPatternIdentifiers.NoScroll, 0);
+                await WaitFor(() => InsideViewport(HomeNav), "Automation did not scroll the sidebar back to the top.");
+
+                var expandedExtent = scroll.Extent.Height;
+                libraryToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitFor(() => !LibrarySection.IsVisible && CollectionsSection.IsVisible &&
+                    InsideViewport(CollectionsSectionHeader) && scroll.Extent.Height < expandedExtent - 500,
+                    "Collapsing Library did not remove its full height from the shared scroll area.");
+                scroll.Offset = new Vector(0, 30);
+                UpdateLayout();
+                Require(scroll.Offset.Y > 0 && InsideViewport(libraryToggle), "The scrolled Library heading was outside the viewport.");
+                libraryToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                UpdateLayout();
+                await WaitFor(() => InsideViewport(libraryToggle) && LibraryGames.GetRealizedContainers().OfType<ListBoxItem>()
+                    .Any(row => LibraryGames.IndexFromContainer(row) == 0 && InsideViewport(row)),
+                    "Expanding Library while scrolled did not keep the heading and first game in view.");
+                libraryToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                collectionsToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitFor(() => !CollectionsSection.IsVisible && InsideViewport(SettingsNav) &&
+                    scroll.Extent.Height <= scroll.Viewport.Height + 1, "Collapsed sections still reserved sidebar scroll space.");
+                Capture(Path.Combine(previews, $"sidebar-both-collapsed-{size.Item1}.png"));
+                collectionsToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                libraryToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitFor(() => LibrarySection.IsVisible && CollectionsSection.IsVisible &&
+                    scroll.Extent.Height >= expandedExtent - 1, "Reopening the sections did not restore their full height.");
+            }
+            HomeNav.Focus();
+            scroll.Offset = default;
+
+            bool InsideViewport(Control control) =>
+                control.TranslatePoint(default, viewport) is { } position && position.Y >= -1 &&
+                position.Y + control.Bounds.Height <= viewport.Bounds.Height + 1 && control.Bounds.Height > 0;
+
+            void VerifyGameRowBuffer()
+            {
+                var rows = LibraryGames.GetRealizedContainers().OfType<ListBoxItem>()
+                    .ToDictionary(row => LibraryGames.IndexFromContainer(row));
+                var visible = rows.Where(pair => pair.Value.TranslatePoint(default, viewport) is { } position &&
+                        position.Y + pair.Value.Bounds.Height > 0 && position.Y < viewport.Bounds.Height)
+                    .Select(pair => pair.Key).ToArray();
+                Require(visible.Length > 0, "The scrolled sidebar had no visible game rows.");
+                var first = visible.Min();
+                var last = visible.Max();
+                Require(first > 0 && rows.ContainsKey(first - 1) && last < LibraryGames.ItemCount - 1 && rows.ContainsKey(last + 1),
+                    $"The sidebar did not preload a game row on each side of the viewport at offset {scroll.Offset.Y}. " +
+                    $"Visible indexes {first}–{last}, realized indexes {string.Join(", ", rows.Keys)}.");
+                Require(rows.Count <= visible.Length + 2, "The sidebar realized games beyond its row buffer.");
+            }
+        }
+        finally
+        {
+            foreach (var game in games) _library.Games.Remove(game);
+            foreach (var collection in collections) _library.Collections.Remove(collection);
+            _motion = previousMotion;
+            (Width, Height) = previousSize;
+            RenderSidebar();
+        }
+    }
+
     private async Task VerifySidebarCollections(GameCollection dynamicCollection, string preview)
     {
         var manual = _library.Collections.Single(collection => !collection.IsDynamic);
@@ -1223,16 +1517,20 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 await VerifySidebarReveal(LibrarySectionHeader, LibrarySectionClip, LibrarySection, "library");
                 await VerifySidebarReveal(CollectionsSectionHeader, CollectionsSectionClip, CollectionsSection, "collections");
-                var gameRow = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().First();
-                var collectionRows = LibraryCollections.GetVisualDescendants().OfType<ListBoxItem>().ToArray();
-                Require(collectionRows.Length == _library.Collections.Count && collectionRows.Count(row => row.IsSelected) == 1 &&
-                    collectionRows.All(row => row.Bounds.Height == gameRow.Bounds.Height) &&
-                    LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
+                var standardRowHeight = (double)this.FindResource("LG.SidebarRowHeight")!;
+                var selectedRows = 0;
+                Require(LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
                     LibraryCollections.TranslatePoint(default, SidebarLists)!.Value.Y,
-                    "Collections did not follow the Library and match its row height.");
-                Capture(Path.Combine(previews, $"sidebar-collections-{size.Width}.png"));
-                foreach (var row in collectionRows)
+                    "Collections did not follow the Library in the shared sidebar.");
+                for (var index = 0; index < LibraryCollections.ItemCount; index++)
                 {
+                    LibraryCollections.ScrollIntoView(index);
+                    await WaitFor(() => LibraryCollections.ContainerFromIndex(index) is ListBoxItem { Bounds.Height: > 0 },
+                        $"The Collections list did not realize row {index} at width {size.Width}.");
+                    var row = (ListBoxItem)LibraryCollections.ContainerFromIndex(index)!;
+                    Require(Math.Abs(row.Bounds.Height - standardRowHeight) < 1,
+                        $"The collection row {index} did not match the shared sidebar row height.");
+                    if (row.IsSelected) selectedRows++;
                     var item = (SidebarCollection)row.Content!;
                     var icon = row.GetVisualDescendants().OfType<SymbolIcon>().Single();
                     var expected = item.Collection.IsDynamic
@@ -1242,6 +1540,8 @@ internal sealed partial class Launcher
                         Equals(icon.Data, expected), $"The {item.Title} sidebar icon did not match its collection type " +
                         $"(size {icon.Bounds.Size}, matching symbol {Equals(icon.Data, expected)}).");
                 }
+                Require(selectedRows == 1, "The sidebar did not select the open collection.");
+                Capture(Path.Combine(previews, $"sidebar-collections-{size.Width}.png"));
                 var picker = SortPicker();
                 var menu = PreferenceMenu(picker);
                 picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1415,6 +1715,17 @@ internal sealed partial class Launcher
             .Single(control => AutomationProperties.GetName(control) == "Hardware rendering");
         var priority = section.GetVisualDescendants().OfType<ToggleSwitch>()
             .Single(control => AutomationProperties.GetName(control) == "Set process priority");
+        var overlay = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+            .SingleOrDefault(control => Equals(control.Header, "Loosey Overlay"));
+        var screenshots = overlay?.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(control => AutomationProperties.GetName(control) == "Capture screenshots");
+        var shutter = overlay?.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(control => AutomationProperties.GetName(control) == "Shutter sound");
+        Require(WindowsGameCapture.IsAvailable == (screenshots != null),
+            "Loosey Overlay availability did not match Windows Graphics Capture support.");
+        Require(screenshots == null || screenshots.IsChecked == false, "Loosey Overlay did not start off.");
+        Require(shutter == null || shutter is { IsChecked: true, IsEffectivelyEnabled: false },
+            "The shutter sound preference did not default to on or wait for capture to be enabled.");
         Require(priority.IsChecked == false, "Set process priority did not default to off under Performance.");
         Require(toggle.IsChecked == true && section.GetVisualDescendants().Contains(toggle),
             "Hardware rendering did not default to on under Performance.");
@@ -1443,6 +1754,30 @@ internal sealed partial class Launcher
                     CaptureControl(section, Path.Combine(reports, "app-behaviour-performance-enabled.png"));
                     priority.IsChecked = false;
                     Require(!_store.Load().Preferences.SetProcessPriority, "Set process priority could not be turned off.");
+                }
+                if (overlay != null && screenshots != null && shutter != null)
+                {
+                    overlay.BringIntoView();
+                    await Task.Delay(85);
+                    Capture(Path.Combine(reports, $"app-behaviour-loosey-overlay-{size.Width}.png"));
+                    if (size.Width == 1230)
+                    {
+                        screenshots.IsChecked = true;
+                        Require(_store.Load().Preferences.EnableLooseyOverlay && _captureShortcut == null,
+                            "The screenshot opt-in did not save, or installed a hook without a game.");
+                        Require(shutter.IsEffectivelyEnabled, "Enabling capture did not make the shutter setting available.");
+                        CaptureControl(overlay, Path.Combine(reports, "app-behaviour-loosey-overlay-enabled.png"));
+                        shutter.IsChecked = false;
+                        Require(_store.Load().Preferences.DisableCaptureShutterSound, "Turning off the shutter sound did not save.");
+                        CaptureControl(overlay, Path.Combine(reports, "app-behaviour-loosey-overlay-muted.png"));
+                        await VerifyCaptureNoticeAppearance(reports);
+                        shutter.IsChecked = true;
+                        Require(!_store.Load().Preferences.DisableCaptureShutterSound, "Turning on the shutter sound did not save.");
+                        screenshots.IsChecked = false;
+                        Require(!_store.Load().Preferences.EnableLooseyOverlay && !shutter.IsEffectivelyEnabled,
+                            "Turning off screenshots did not save or disable the shutter option.");
+                    }
+                    if (size.Width == 730) section.BringIntoView();
                 }
                 toggle.IsChecked = false;
                 Require(_store.Load().Preferences.DisableHardwareRendering, "Turning off hardware rendering was not saved.");
@@ -1493,6 +1828,75 @@ internal sealed partial class Launcher
 
         static Button RestartButton(ModalDialog dialog, string label) =>
             dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, label));
+    }
+
+    private async Task VerifyCaptureNoticeAppearance(string reports)
+    {
+        var center = this.PointToScreen(new Point(Bounds.Width / 2, Bounds.Height / 2));
+        var target = new CaptureWindow(0, Environment.ProcessId, center);
+        var prefs = _library.Preferences;
+        await CaptureNotice(CaptureNoticeKind.Ready, "Active · F12 to capture", "loosey-overlay-notice.png");
+        await CaptureNotice(CaptureNoticeKind.Saved, "Screenshot saved", "loosey-overlay-saved.png");
+
+        var previous = (prefs.InterfaceFont, prefs.InterfaceFontSize, prefs.InterfaceScalePercent, prefs.Colourway,
+            prefs.WidgetRadius, prefs.WidgetShadowStrength, prefs.DisableTranslucency, prefs.ReduceMotion, prefs.DefaultAccentColour);
+        try
+        {
+            prefs.InterfaceFont = "Consolas";
+            prefs.InterfaceFontSize = 18;
+            prefs.InterfaceScalePercent = 150;
+            prefs.Colourway = "Everforest";
+            prefs.WidgetRadius = 16;
+            prefs.WidgetShadowStrength = 0;
+            prefs.DisableTranslucency = true;
+            prefs.ReduceMotion = true;
+            prefs.DefaultAccentColour = "#E0AF68";
+            ApplyFont();
+            ApplyColourway();
+            ApplyWidgetTheme();
+            await CaptureNotice(CaptureNoticeKind.Saved, "Screenshot saved", "loosey-overlay-saved-custom.png");
+        }
+        finally
+        {
+            (prefs.InterfaceFont, prefs.InterfaceFontSize, prefs.InterfaceScalePercent, prefs.Colourway, prefs.WidgetRadius,
+                prefs.WidgetShadowStrength, prefs.DisableTranslucency, prefs.ReduceMotion, prefs.DefaultAccentColour) = previous;
+            ApplyFont();
+            ApplyColourway();
+            ApplyWidgetTheme();
+        }
+
+        async Task CaptureNotice(CaptureNoticeKind kind, string expected, string fileName)
+        {
+            ShowCaptureNotice(target, kind);
+            try
+            {
+                await Task.Delay(85);
+                var notice = _captureNotice ?? throw new InvalidOperationException("The overlay notice did not open.");
+                Require(notice is { IsVisible: true, IsActive: false, ShowInTaskbar: false },
+                    "The overlay notice did not appear without taking focus.");
+                var label = notice.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == expected);
+                var layout = (LayoutTransformControl)notice.Content!;
+                var surface = (Border)layout.Child!;
+                Require(Equals(label.FontFamily, FontFamily) && Equals(label.FontSize, this.FindResource("LG.Font.12")) &&
+                    Equals(label.Foreground, this.FindResource("LG.Muted")) &&
+                    layout.LayoutTransform is ScaleTransform scale && scale.ScaleX == EffectiveInterfaceScale &&
+                    notice.ActualThemeVariant == ActualThemeVariant,
+                    "The overlay notice did not use the active interface font, colourway or scale.");
+                Require(Equals(surface.CornerRadius, this.FindResource("LG.PanelRadius")) &&
+                    Equals(surface.BoxShadow, this.FindResource("LG.SmallShadow")) &&
+                    notice.FindResource("LG.Surface") is ISolidColorBrush fill &&
+                    this.FindResource("LG.Surface") is ISolidColorBrush mainFill && fill.Color == mainFill.Color &&
+                    fill.Opacity == (prefs.DisableTranslucency ? 1 : .94),
+                    "The overlay notice did not use the active surface, corners, shadow or translucency.");
+                if (kind == CaptureNoticeKind.Saved)
+                {
+                    var icon = notice.GetVisualDescendants().OfType<SymbolIcon>().Single();
+                    Require(Equals(icon.Foreground, this.FindResource("LG.Accent")), "The saved notice did not use the active accent.");
+                }
+                CaptureControl(notice, Path.Combine(reports, fileName));
+            }
+            finally { CloseCaptureNotice(); }
+        }
     }
 
     private async Task VerifySetupUpdates(string preview)
@@ -1608,6 +2012,15 @@ internal sealed partial class Launcher
         finally { pseudoClasses.Remove(":pointerover"); }
         await WaitFor(() => Equals(frame.Background, startingFill) && Equals(frame.BorderBrush, startingBorder),
             "The text field hover colours did not fade out.");
+    }
+
+    private (int Width, int Height) FitVerificationWindow(int width, int height)
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var available = screen?.WorkingArea.Size.ToSize(screen.Scaling);
+        return available is { } size
+            ? (Math.Min(width, (int)size.Width - 32), Math.Min(height, (int)size.Height - 32))
+            : (width, height);
     }
 
     private static async Task WaitFor(Func<bool> condition, string error)

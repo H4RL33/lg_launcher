@@ -100,6 +100,7 @@ internal sealed partial class Launcher
 
     private void ShowHistoryEntry(HistoryEntry entry, bool animate)
     {
+        if (animate) DismissFooterFlyout();
         var view = entry.View;
         if (_editingArtwork) FinishArtworkMove(false);
         if (view.Page != Page.Game)
@@ -125,6 +126,7 @@ internal sealed partial class Launcher
         CloseSearch();
         ContentScroll.Offset = default;
         Render();
+        if (_page == Page.RssArticle && _rssOpenArticle is { } article) MarkRssArticleRead(article);
         _ = RefreshSelectedModStatus();
         if (entry.Scroll != default && ContentScroll.IsVisible)
         {

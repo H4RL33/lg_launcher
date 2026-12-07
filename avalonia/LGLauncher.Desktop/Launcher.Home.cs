@@ -14,6 +14,7 @@ namespace LGLauncher;
 internal sealed partial class Launcher
 {
     private const int GameTileColumnSpacing = 12;
+    private static readonly Thickness HomeLibraryRowMargin = new(0, 4, 0, 10);
     private const double RecentlyPlayedCardWidth = 268;
     private const int RecentlyPlayedArtworkWidth = 640;
     private const int RecentlyPlayedArtworkHeight = 360;
@@ -25,7 +26,6 @@ internal sealed partial class Launcher
     {
         PageTitle.Text = "Home";
         RenderHomeRss();
-        var games = SortedGames(_library.Games, _librarySort).ToArray();
         var recent = _library.RecentlyPlayed(DateTime.UtcNow).ToArray();
         var collections = _library.Collections.OrderBy(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
@@ -46,7 +46,7 @@ internal sealed partial class Launcher
         else AddHomeShelf("Collections", "HomeCollectionsRow", collections.Select(CollectionBrowseCard), 200,
             scrollbar: ScrollBarVisibility.Hidden);
 
-        if (games.Length == 0)
+        if (_library.Games.Count == 0)
         {
             PageBody.Children.Add(Heading("Library"));
             PageBody.Children.Add(Label("Add a game or watch a folder to get started.", muted: true));
@@ -73,11 +73,13 @@ internal sealed partial class Launcher
             var card = new LandscapeGameCard
             {
                 Title = game.Title,
+                IsArchived = game.Archive != null,
                 LogoVerticalPosition = game.EffectiveRecentLogoPosition,
                 Command = new LauncherCommand(() => SelectGame(game)),
                 ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
             };
             ToolTip.SetTip(card, GameCardTooltip(game));
+            if (game.Archive != null) Avalonia.Automation.AutomationProperties.SetHelpText(card, "Archived");
             return card;
         }).ToArray();
         var viewer = AddHomeShelf("Recently played", "RecentlyPlayedRow", cards, RecentlyPlayedCardWidth,
@@ -200,11 +202,16 @@ internal sealed partial class Launcher
             catch (Exception error) when (IsArtworkError(error)) { }
         }
 
-        Task<Bitmap?> DecodeArtwork(string? path) => Decode(path, RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight);
+        Task<Bitmap?> DecodeArtwork(string? path) => Decode(path, RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight, card.IsArchived);
 
-        Task<Bitmap?> Decode(string? path, int width, int height) =>
+        Task<Bitmap?> Decode(string? path, int width, int height, bool archived = false) =>
             path == null ? Task.FromResult<Bitmap?>(null) :
-                Task.Run(() => File.Exists(path) ? TryReadBitmap(path, width, height) : null, token);
+                Task.Run(() =>
+                {
+                    var picture = File.Exists(path) ? TryReadBitmap(path, width, height) : null;
+                    if (picture == null || !archived) return picture;
+                    using (picture) return DesaturateArtwork(picture);
+                }, token);
 
         void SetImage(Bitmap? picture, Action<Bitmap> show)
         {
@@ -307,22 +314,21 @@ internal sealed partial class Launcher
     private ItemsControl HomeLibraryGrid()
     {
         var columns = GameTileColumns;
+        double TileWidth(double width) => (width - (columns - 1) * GameTileColumnSpacing) / columns;
         var library = new ItemsControl
         {
             Name = "HomeLibraryGrid",
-            ItemsPanel = new FuncTemplate<Panel>(() => new VirtualizingStackPanel())
+            ItemsPanel = new FuncTemplate<Panel>(() => new HomeLibraryPanel((row, width) =>
+                GameCard.PortraitHeight(TileWidth(width)) + HomeLibraryRowMargin.Top + HomeLibraryRowMargin.Bottom +
+                (row.Any(ShowsTilePlaytime) ? GameCard.PlaytimeCaptionHeight : 0)))
         };
         library.ItemTemplate = new FuncDataTemplate<Game[]>((row, _) =>
         {
             if (row == null) return null;
-            var grid = new UniformGrid { Columns = columns, ColumnSpacing = GameTileColumnSpacing, Margin = new Thickness(0, 4, 0, 10) };
-            // Use the laid-out column width so a sort keeps the scroll extent while it realizes new rows.
-            var tileWidth = (library.Bounds.Width - (columns - 1) * GameTileColumnSpacing) / columns;
+            var grid = new HomeLibraryRow(TileWidth) { Columns = columns };
             foreach (var game in row)
             {
-                var card = BuildGameCard(game);
-                card.SizeArtworkForWidth(tileWidth);
-                grid.Children.Add(card);
+                grid.Children.Add(BuildGameCard(game));
             }
             return grid;
         });
@@ -336,5 +342,29 @@ internal sealed partial class Launcher
             PopulateHomeLibrary(library, columns);
         };
         return library;
+    }
+
+    private sealed class HomeLibraryRow : UniformGrid
+    {
+        private readonly Func<double, double> _tileWidth;
+
+        public HomeLibraryRow(Func<double, double> tileWidth)
+        {
+            _tileWidth = tileWidth;
+            ColumnSpacing = GameTileColumnSpacing;
+            Margin = HomeLibraryRowMargin;
+            // Rounding each cell independently can push the last card past the row.
+            UseLayoutRounding = false;
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var width = _tileWidth(availableSize.Width);
+            foreach (GameCard card in Children)
+            {
+                card.SizeArtworkForWidth(width);
+            }
+            return base.MeasureOverride(availableSize);
+        }
     }
 }
