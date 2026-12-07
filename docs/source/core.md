@@ -28,7 +28,9 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
-Archive preferences optionally store a directory, algorithm and effort. An archive record associates a title with its compressed file, original install folder and optional managed-mod installation identifier. Older profiles load their titles as installed and use LZMA2 and Balanced when archiving is configured. [Game archives](desktop/archives.md)
+Archive preferences store defaults for the destination directory, in-place storage, algorithm and effort. An archive record associates a title with its compressed file, original install folder, chosen algorithm, uncompressed game size and optional managed-mod installation identifier. Existing archive records can omit the algorithm and size. The launcher reads them from the archive when needed. Profiles without archive preferences default to LZMA2, Balanced and a separately chosen folder. [Game archives](desktop/archives.md)
+
+The optional `PauseArchivesDuringGameplay` preference defaults to off on fresh and existing profiles. [Game archives](desktop/archives.md)
 
 The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. `DisableCaptureShutterSound` records a preference for silent capture. Older profiles play the shutter after successful captures when the overlay is enabled. [Loosey Overlay](desktop/capture.md)
 
@@ -38,7 +40,9 @@ The optional `DisableSocialTools` preference records when the player turns off S
 
 ## `src/ProfileStorage.cs`
 
-Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. A single traversal classifies files beneath the profile's artwork and music directories as stored game assets and other profile files as launcher data. It skips reparse points and uses the remaining used capacity and total free space for the other two segments. Displayed logical file lengths are bounded by the drive's used capacity.
+Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library.
+
+The scan skips links and other volumes, and counts overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. Logical lengths are bounded by the volume's used capacity. Unattributed used capacity and total free space supply the last two segments. Scans can be cancelled and examine up to 250,000 entries per refresh.
 
 [Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
 

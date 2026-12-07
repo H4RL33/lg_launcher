@@ -71,21 +71,21 @@ jobs:
           }
           if ($preview) {
             pwsh -NoProfile -File ./build.ps1 -PreviewRevision $revision -Smoke
-            $path = Join-Path $stage 'LG-Launcher.exe'
+            $path = Join-Path $stage 'Loosey-Launcher.exe'
             Copy-Item -LiteralPath 'build/Loosey Launcher.exe' -Destination $path
             $hash = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
-            "$hash  LG-Launcher.exe" | Set-Content -LiteralPath (Join-Path $stage 'LG-Launcher.exe.sha256')
+            "$hash  Loosey-Launcher.exe" | Set-Content -LiteralPath (Join-Path $stage 'Loosey-Launcher.exe.sha256')
           } else {
             git fetch --quiet --no-tags --depth=1 $repository $assetRef
             $assetCommit = git rev-parse --verify FETCH_HEAD
             $archive = Join-Path $env:RUNNER_TEMP 'release-assets.tar'
-            git archive "--output=$archive" $assetCommit -- LG-Launcher.exe LG-Launcher.exe.sha256
+            git archive "--output=$archive" $assetCommit -- Loosey-Launcher.exe Loosey-Launcher.exe.sha256
             tar.exe -xf $archive -C $stage
             "asset-commit=$assetCommit" >> $env:GITHUB_OUTPUT
           }
-          $portable = Get-Item -LiteralPath (Join-Path $stage 'LG-Launcher.exe')
-          $checksum = (Get-Content -Raw -LiteralPath (Join-Path $stage 'LG-Launcher.exe.sha256')).Trim()
-          if ($checksum -notmatch '^([a-f0-9]{64}) [ *]LG-Launcher\.exe$' -or
+          $portable = Get-Item -LiteralPath (Join-Path $stage 'Loosey-Launcher.exe')
+          $checksum = (Get-Content -Raw -LiteralPath (Join-Path $stage 'Loosey-Launcher.exe.sha256')).Trim()
+          if ($checksum -notmatch '^([a-f0-9]{64}) [ *]Loosey-Launcher\.exe$' -or
               $Matches[1] -ne (Get-FileHash -LiteralPath $portable.FullName).Hash) {
             throw 'The staged portable checksum is invalid.'
           }
@@ -99,13 +99,16 @@ jobs:
         shell: pwsh
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          $portable = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe'
+          $portable = Join-Path $env:RELEASE_STAGE 'Loosey-Launcher.exe'
           & .\build-installer.ps1 -Launcher $portable -Compiler $compiler -Smoke
           if ($env:RELEASE_TAG.Contains('-next.')) {
             & .\tests\Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
           }
-          $setup = Get-Item -LiteralPath "build\LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
+          $setup = Get-Item -LiteralPath "build\Loosey-Launcher-Setup-$env:RELEASE_VERSION.exe"
           Copy-Item -LiteralPath $setup.FullName -Destination $env:RELEASE_STAGE
+          # Shipped update clients can discover the same verified binaries under their previous asset names.
+          Copy-Item -LiteralPath $portable -Destination (Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe')
+          Copy-Item -LiteralPath $setup.FullName -Destination (Join-Path $env:RELEASE_STAGE "LG-Launcher-Setup-$env:RELEASE_VERSION.exe")
 
       - name: Upload the verified release files
         if: github.ref_name == env.RELEASE_TAG
@@ -114,9 +117,11 @@ jobs:
         with:
           name: verified-release-${{ github.run_attempt }}
           path: |
-            ${{ env.RELEASE_STAGE }}/LG-Launcher.exe
-            ${{ env.RELEASE_STAGE }}/LG-Launcher.exe.sha256
+            ${{ env.RELEASE_STAGE }}/Loosey-Launcher.exe
+            ${{ env.RELEASE_STAGE }}/Loosey-Launcher.exe.sha256
             ${{ env.RELEASE_STAGE }}/RELEASE-NOTES.md
+            ${{ env.RELEASE_STAGE }}/Loosey-Launcher-Setup-${{ env.RELEASE_VERSION }}.exe
+            ${{ env.RELEASE_STAGE }}/LG-Launcher.exe
             ${{ env.RELEASE_STAGE }}/LG-Launcher-Setup-${{ env.RELEASE_VERSION }}.exe
           if-no-files-found: error
           compression-level: 0
@@ -166,23 +171,31 @@ jobs:
           RELEASE_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
         run: |
           $preview = $env:RELEASE_PREVIEW -ceq 'True'
-          $setupName = "LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
-          $expectedNames = @('LG-Launcher.exe', 'LG-Launcher.exe.sha256', 'RELEASE-NOTES.md', $setupName)
+          $setupName = "Loosey-Launcher-Setup-$env:RELEASE_VERSION.exe"
+          $legacySetupName = "LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
+          $expectedNames = @('Loosey-Launcher.exe', 'Loosey-Launcher.exe.sha256', 'RELEASE-NOTES.md', $setupName,
+            'LG-Launcher.exe', $legacySetupName)
           $files = @(Get-ChildItem -LiteralPath $env:RELEASE_STAGE -Force)
           if ($files.Count -ne $expectedNames.Count -or ($files | Where-Object {
               $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -cnotin $expectedNames
           })) {
             throw 'The release artifact does not contain the expected files.'
           }
-          $portable = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe'
-          $checksum = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe.sha256'
+          $portable = Join-Path $env:RELEASE_STAGE 'Loosey-Launcher.exe'
+          $checksum = Join-Path $env:RELEASE_STAGE 'Loosey-Launcher.exe.sha256'
           $notes = Join-Path $env:RELEASE_STAGE 'RELEASE-NOTES.md'
           $setup = Join-Path $env:RELEASE_STAGE $setupName
-          $downloads = @($portable, $checksum, $setup)
+          $legacyPortable = Join-Path $env:RELEASE_STAGE 'LG-Launcher.exe'
+          $legacySetup = Join-Path $env:RELEASE_STAGE $legacySetupName
+          $downloads = @($portable, $checksum, $setup, $legacyPortable, $legacySetup)
           $portableChecksum = (Get-Content -Raw -LiteralPath $checksum).Trim()
-          if ($portableChecksum -notmatch '^([a-f0-9]{64}) [ *]LG-Launcher\.exe$' -or
-              $Matches[1] -ne (Get-FileHash -LiteralPath $portable).Hash) {
+          $portableHash = (Get-FileHash -LiteralPath $portable).Hash
+          if ($portableChecksum -notmatch '^([a-f0-9]{64}) [ *]Loosey-Launcher\.exe$' -or $Matches[1] -ne $portableHash) {
             throw 'The artifact portable checksum is invalid.'
+          }
+          if ((Get-FileHash -LiteralPath $legacyPortable).Hash -ne $portableHash -or
+              (Get-FileHash -LiteralPath $legacySetup).Hash -ne (Get-FileHash -LiteralPath $setup).Hash) {
+            throw 'The compatibility download differs from its corresponding release download.'
           }
 
           $PSNativeCommandUseErrorActionPreference = $false
@@ -221,6 +234,7 @@ jobs:
           if ($stagedNotes.Replace("`r`n", "`n").TrimEnd("`n") -cne $publishedNotes.Replace("`r`n", "`n").TrimEnd("`n")) {
             throw "Published release notes do not match $notes."
           }
+          $publishedDigests = @{}
           foreach ($file in $downloads) {
             $name = Split-Path -Leaf $file
             $asset = $release.assets | Where-Object name -CEQ $name
@@ -229,7 +243,7 @@ jobs:
               throw "Missing or incomplete release download: $name"
             }
             # A retry builds a new installer, which can differ from the one already published.
-            if (!$alreadyPublished -or $file -cne $setup) {
+            if (!$alreadyPublished -or $file -cnotin @($setup, $legacySetup)) {
               $sha256 = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
               if ($asset.digest -cne "sha256:$sha256") { throw "Published checksum mismatch: $name" }
             }
@@ -237,6 +251,10 @@ jobs:
             if ($asset.browser_download_url -cne $url) { throw "Unexpected download URL for $name." }
             $response = Invoke-WebRequest -Uri $url -Method Head -MaximumRetryCount 3 -RetryIntervalSec 2 -TimeoutSec 30
             if ($response.StatusCode -ne 200) { throw "Release download is unavailable: $name" }
+            $publishedDigests[$name] = $asset.digest
+          }
+          if ($publishedDigests[$setupName] -cne $publishedDigests[$legacySetupName]) {
+            throw 'The published compatibility installer differs from the branded installer.'
           }
 
           if (!$preview) {

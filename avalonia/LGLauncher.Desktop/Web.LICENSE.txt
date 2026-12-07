@@ -166,7 +166,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 uBlock Origin Lite 2026.1124.1811
 
-LG Launcher includes the unmodified official Microsoft Edge archive.
+Loosey Launcher includes the unmodified official Microsoft Edge archive.
 uBlock Origin Lite is licensed under the GNU General Public License,
 version 3. The archive includes the full license and third-party notices.
 

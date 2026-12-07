@@ -281,7 +281,7 @@ internal sealed partial class Launcher
     {
         if (_webContent == null) return;
 
-        if (_webView != view) StatusFlyoutPopup.IsOpen = false;
+        if (_webView != view) DismissFooterFlyout();
         if (_webView == WebView.Files && view != WebView.Files) ClearWebFileSelection();
         _webView = view;
         for (var index = 0; index < _webSections.Length; index++)

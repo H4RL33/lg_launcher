@@ -7,22 +7,33 @@ namespace LGLauncher;
 
 internal static class GameArchiveCompression
 {
-    private const int XzBlockBytes = 16 * 1024 * 1024;
+    internal const int XzBlockBytes = 16 * 1024 * 1024;
     private const int XzBlockLimit = 262_144;
     private static ReadOnlySpan<byte> XzMagic => [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0];
     private static ReadOnlySpan<byte> ZstandardMagic => [0x28, 0xb5, 0x2f, 0xfd];
 
     public static async Task WriteAsync(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
-        Func<Stream, CancellationToken, Task> writeTar, CancellationToken token)
+        Func<Stream, CancellationToken, Task> writeTar, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
     {
-        await using var compression = algorithm switch
+        if (checkpoint == null)
+        {
+            await using var compression = OpenEncoder(output, algorithm, effort);
+            await writeTar(compression, token);
+            return;
+        }
+
+        await using var framed = CheckpointGameArchiveStream.OpenWriter(output, algorithm, effort, checkpoint, token);
+        await writeTar(framed, token);
+        await framed.FinishAsync(token);
+    }
+
+    internal static Stream OpenEncoder(Stream output, ArchiveAlgorithm algorithm, ArchiveEffort effort,
+        bool boundedFrame = false) => algorithm switch
         {
             ArchiveAlgorithm.Lzma2 => CreateXz(output, effort),
-            ArchiveAlgorithm.ZStandard => CreateZstandard(output, effort),
+            ArchiveAlgorithm.ZStandard => CreateZstandard(output, effort, boundedFrame),
             _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
         };
-        await writeTar(compression, token);
-    }
 
     private static Stream CreateXz(Stream output, ArchiveEffort effort)
     {
@@ -42,7 +53,7 @@ internal static class GameArchiveCompression
         }, leaveOpen: true);
     }
 
-    private static Stream CreateZstandard(Stream output, ArchiveEffort effort)
+    private static Stream CreateZstandard(Stream output, ArchiveEffort effort, bool boundedFrame)
     {
         var level = effort switch
         {
@@ -52,35 +63,54 @@ internal static class GameArchiveCompression
             _ => throw new ArgumentOutOfRangeException(nameof(effort))
         };
         var stream = new CompressionStream(output, level, leaveOpen: true);
+        if (boundedFrame && effort == ArchiveEffort.Maximum)
+            stream.SetParameter(ZSTD_cParameter.ZSTD_c_windowLog, 25);
         stream.SetParameter(ZSTD_cParameter.ZSTD_c_checksumFlag, 1);
         return stream;
     }
 
-    public static Stream OpenReader(Stream input, out ArchiveAlgorithm algorithm, CancellationToken token)
+    public static Stream OpenReader(Stream input, out ArchiveAlgorithm algorithm, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint = null)
     {
-        Span<byte> header = stackalloc byte[6];
+        Span<byte> header = stackalloc byte[8];
+        input.Position = 0;
         input.ReadExactly(header);
         input.Position = 0;
 
-        if (header.SequenceEqual(XzMagic))
+        if (header.SequenceEqual(CheckpointGameArchiveStream.Magic))
+        {
+            input.Position = header.Length;
+            return CheckpointGameArchiveStream.OpenReader(input, out algorithm, checkpoint, token);
+        }
+
+        if (header[..6].SequenceEqual(XzMagic))
         {
             ValidateXzProfile(input, token);
             algorithm = ArchiveAlgorithm.Lzma2;
-            return new XzSeekableStream(input, new XzDecompressOptions { MaxOutputSize = XzBlockBytes }, leaveOpen: true);
         }
-
-        if (header[..4].SequenceEqual(ZstandardMagic))
-        {
+        else if (header[..4].SequenceEqual(ZstandardMagic))
             algorithm = ArchiveAlgorithm.ZStandard;
-            var stream = new DecompressionStream(input, leaveOpen: true);
-            stream.SetParameter(ZSTD_dParameter.ZSTD_d_windowLogMax, 27);
-            return stream;
-        }
+        else
+            throw new InvalidDataException("The file is not a supported Loosey Launcher game archive.");
 
-        throw new InvalidDataException("The file is not an XZ or Zstandard game archive.");
+        var selectedAlgorithm = algorithm;
+        return checkpoint == null
+            ? OpenDecoder(input, selectedAlgorithm)
+            : new ResumableGameArchiveStream(() => OpenDecoder(input, selectedAlgorithm), checkpoint, token);
     }
 
-    private static void ValidateXzProfile(Stream input, CancellationToken token)
+    internal static Stream OpenDecoder(Stream input, ArchiveAlgorithm algorithm, bool boundedFrame = false)
+    {
+        input.Position = 0;
+        if (algorithm == ArchiveAlgorithm.Lzma2)
+            return new XzSeekableStream(input, new XzDecompressOptions { MaxOutputSize = XzBlockBytes }, leaveOpen: true);
+
+        var stream = new DecompressionStream(input, leaveOpen: true);
+        stream.SetParameter(ZSTD_dParameter.ZSTD_d_windowLogMax, boundedFrame ? 25 : 27);
+        return stream;
+    }
+
+    internal static void ValidateXzProfile(Stream input, CancellationToken token)
     {
         // The decoder reads its index and can allocate per block. Check the writer's bounded
         // profile before allowing it to allocate from an archive's untrusted metadata.

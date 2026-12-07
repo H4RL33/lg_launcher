@@ -27,6 +27,51 @@ internal sealed partial class ModTransactions(string profile, Action<ModTransact
     internal IReadOnlyList<ModInstallationRecord> FindForGame(string executable) => FindInstallations()
         .Where(record => Contains(record.Target.Root, executable)).ToArray();
 
+    internal bool ForgetInstallations(IReadOnlyCollection<ModInstallationRecord> records, Func<bool> saveLibrary)
+    {
+        if (records.Count == 0) return saveLibrary();
+        if (!_operations.Wait(0)) throw new IOException("Wait for the mod file operation to finish.");
+
+        var moved = new List<(string Active, string Retired)>();
+        var saved = false;
+        try
+        {
+            foreach (var record in records)
+            {
+                var folder = Folder(record.Id);
+                var active = StatePath(folder);
+                if (ReadState(folder)?.Installation is not { } current || current.Id != record.Id ||
+                    current.Target != record.Target || ReadJournal(folder) != null)
+                    throw new IOException("A managed installation changed or needs recovery. Review it before removing the entry.");
+
+                // Keep the ownership data and rollback files recoverable inside the profile.
+                var retired = Path.Combine(folder, $"retired-{Guid.NewGuid():N}.json");
+                File.Move(active, retired);
+                moved.Add((active, retired));
+            }
+
+            saved = saveLibrary();
+            return saved;
+        }
+        finally
+        {
+            try
+            {
+                if (!saved)
+                {
+                    var failed = false;
+                    foreach (var (active, retired) in moved)
+                    {
+                        try { File.Move(retired, active); }
+                        catch (Exception error) when (ModFailure(error)) { failed = true; }
+                    }
+                    if (failed) throw new IOException("A managed record could not be restored. Its retired record is still in the profile.");
+                }
+            }
+            finally { _operations.Release(); }
+        }
+    }
+
     internal static bool Contains(string root, string? path) => !String.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) &&
         (Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
 

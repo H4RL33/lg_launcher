@@ -19,6 +19,7 @@ internal sealed partial class Launcher
         internal string Stage { get; set; } = "";
         internal int? Progress { get; set; }
         internal bool CanCancel { get; set; } = true;
+        internal bool PausedForGameplay { get; set; }
         internal bool Finished { get; set; }
     }
 
@@ -40,9 +41,10 @@ internal sealed partial class Launcher
         Closed += (_, _) => _operationsTimer.Stop();
     }
 
-    private FooterOperation BeginFooterOperation(string title, string target, string stage, Action cancel)
+    private FooterOperation BeginFooterOperation(string title, string target, string stage, Action cancel, bool pausedForGameplay = false)
     {
-        var operation = new FooterOperation(title, target, cancel) { Stage = stage };
+        var operation = new FooterOperation(title, target, cancel) { Stage = stage, PausedForGameplay = pausedForGameplay };
+        if (pausedForGameplay) operation.Elapsed.Stop();
         _footerOperations.Insert(0, operation);
         while (_footerOperations.Count > 12)
         {
@@ -120,13 +122,14 @@ internal sealed partial class Launcher
     private void UpdateOperationRow(FooterOperation operation)
     {
         if (!_footerOperationRows.TryGetValue(operation, out var row)) return;
-        row.Stage.Text = operation.Stage;
+        var paused = operation.PausedForGameplay && operation.CanCancel;
+        row.Stage.Text = paused ? "Paused during gameplay" : operation.Stage;
         row.Cancel.IsVisible = !operation.Finished;
         row.Cancel.IsEnabled = operation.CanCancel;
         row.Progress.IsVisible = !operation.Finished || operation.Progress.HasValue;
-        row.Progress.IsIndeterminate = !operation.Finished && !operation.Progress.HasValue;
+        row.Progress.IsIndeterminate = !paused && !operation.Finished && !operation.Progress.HasValue;
         row.Progress.Value = operation.Progress ?? 0;
-        row.Estimate.IsVisible = !operation.Finished;
+        row.Estimate.IsVisible = !operation.Finished && !paused;
         row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
     }
 
