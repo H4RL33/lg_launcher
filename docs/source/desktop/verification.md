@@ -43,6 +43,12 @@ The sidebar fixture checks heading and sort label sizes, weight and alignment, a
 
 [Main smoke source](../../../avalonia/LGLauncher.Desktop/Launcher.Verification.cs) · [Migration harness](../../../tests/Verify-AvaloniaMigration.ps1)
 
+## `avalonia/LGLauncher.Desktop/Launcher.LibraryScan.Verification.cs`
+
+The migration fixture opens Operations without navigating away, checks the watched-folder controls, and verifies that a startup scan did not open the fly-out. It cancels a scan deferred during gameplay, checks that the previous discoveries remain, and rescans from Operations. **Items for review** still opens Discoveries directly. The fixture captures the paused scan and watched-folder controls at 730, 1230 and 1600 DIPs.
+
+[Library scan fixture](../../../avalonia/LGLauncher.Desktop/Launcher.LibraryScan.Verification.cs) · [Operations](operations.md)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Mods.Verification.cs`
 
 Exercises the wrench in Settings and game details, the package info and refresh buttons, and the Mods list in the migration fixture. It captures settings, game details, active downloads, preview preparation, the game file preview, and inline DXGI spoofing at narrow, typical, and wider sizes. It checks the prefilled request link and Mods-only scope note, continuity and cancellation during preview preparation, the shared DXGI picker, and an in-place edit on a managed installation. It also verifies the management action order, read-only installation verification, affected-file indicators, and the shared hotkey warning on the Mods list. Run the migration harness with `-ModsOnly` for this slice. The mod harness exercises the catalog, streamed package downloads, update checks, and transactions. [Mod harness](../../../tests/Verify-AvaloniaMods.ps1)

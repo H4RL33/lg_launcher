@@ -102,6 +102,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public Guid? ModInstallationId { get; init; }
         [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? Algorithm { get; init; }
         [DataMember(EmitDefaultValue = false)] public long? OriginalSize { get; init; }
+        [DataMember(EmitDefaultValue = false)] public string AccessControlDigest { get; init; }
+        [DataMember(EmitDefaultValue = false)] public bool UseCurrentOwner { get; init; }
     }
 
     [DataContract]

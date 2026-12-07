@@ -93,7 +93,7 @@ internal sealed class GameArchiveTransaction
         File.Move(temporary, _journalFile, overwrite);
     }
 
-    internal void Publish(GameArchiveIdentity? verified = null, long? originalSize = null)
+    internal void Publish(GameArchiveIdentity? verified = null, long? originalSize = null, string? accessControlDigest = null)
     {
         GameArchiveFiles.CheckAncestors(InstallRoot);
         GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(ArchiveFile)!);
@@ -109,7 +109,9 @@ internal sealed class GameArchiveTransaction
         var identity = GameArchiveIdentity.Read(_journal.Restoring ? ArchiveFile : ArchiveStage);
         if (verified != null && identity != verified)
             throw new IOException("The archive was replaced during the operation.");
-        var archive = originalSize is { } size ? _journal.Archive with { OriginalSize = size } : _journal.Archive;
+        var archive = originalSize is { } size
+            ? _journal.Archive with { OriginalSize = size, AccessControlDigest = accessControlDigest }
+            : _journal.Archive;
         _journal = _journal with { Prepared = identity, Archive = archive };
         Write(overwrite: true);
 

@@ -28,7 +28,7 @@ Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the cu
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
-Archive preferences store defaults for the destination directory, in-place storage, algorithm and effort. An archive record associates a title with its compressed file, original install folder, chosen algorithm, uncompressed game size and optional managed-mod installation identifier. Existing archive records can omit the algorithm and size. The launcher reads them from the archive when needed. Profiles without archive preferences default to LZMA2, Balanced and a separately chosen folder. [Game archives](desktop/archives.md)
+Archive preferences store defaults for the destination directory, in-place storage, algorithm and effort. An archive record associates a title with its compressed file, original install folder, chosen algorithm, uncompressed game size and optional managed-mod installation identifier. Archives with custom access permissions also save a digest that Restore checks before applying those permissions. The record also saves any per-game opt-in to restore with the current Windows account as owner. Existing archive records can omit the algorithm and size. The launcher reads them from the archive when needed. Profiles without archive preferences default to LZMA2, Balanced and a separately chosen folder. [Game archives](desktop/archives.md)
 
 The optional `PauseArchivesDuringGameplay` preference defaults to off on fresh and existing profiles. [Game archives](desktop/archives.md)
 

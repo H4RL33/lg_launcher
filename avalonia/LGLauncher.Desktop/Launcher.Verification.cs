@@ -44,7 +44,10 @@ internal sealed partial class Launcher
                     "Restarting with hardware rendering disabled still exposed GPU rendering.");
             }
             StartWatcher();
-            Require(ToolTip.GetTip(ManageFolder) as string == (_library.Folder ?? "Choose a library folder"),
+            Require(BuildLibraryWatchControls().Content is WrapPanel watchControls &&
+                watchControls.Children.OfType<Button>().Any(button =>
+                    AutomationProperties.GetName(button) == "Manage library folder" &&
+                    Equals(ToolTip.GetTip(button), _library.Folder ?? "Choose a library folder")),
                 "The existing watched folder setting did not render.");
             if (_library.Games.FirstOrDefault() is { } existing)
             {
@@ -290,14 +293,15 @@ internal sealed partial class Launcher
                 "The Next update check did not link to the expected prerelease.");
         }
 
-        Require(FolderStatus.Tone == StatusTone.Active, "The existing watched folder did not start.");
+        Require(_watcher != null, "The existing watched folder did not start.");
         Require(_discoveries.Single().Path == Path.Combine(Program.DataDirectory, "New Discovery.exe"),
             "The scan lost the saved ignored path.");
         Require(Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop &&
             _startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
             AutomationProperties.GetName(OpenReviews) == "1 item for review" &&
-            Grid.GetColumn(ManageFolder) < Grid.GetColumn(OpenReviews) && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
+            Grid.GetColumn(OpenReviews) == 0 && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
             "Startup did not complete or the status line is out of order.");
+        await VerifyLibraryScanOperations(Path.GetDirectoryName(preview)!);
 
         SelectGame(game);
         await WaitFor(() => _detailsRequest == null, "The custom artwork did not finish loading.");
