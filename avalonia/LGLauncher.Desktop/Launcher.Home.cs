@@ -73,11 +73,13 @@ internal sealed partial class Launcher
             var card = new LandscapeGameCard
             {
                 Title = game.Title,
+                IsArchived = game.Archive != null,
                 LogoVerticalPosition = game.EffectiveRecentLogoPosition,
                 Command = new LauncherCommand(() => SelectGame(game)),
                 ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
             };
             ToolTip.SetTip(card, GameCardTooltip(game));
+            if (game.Archive != null) Avalonia.Automation.AutomationProperties.SetHelpText(card, "Archived");
             return card;
         }).ToArray();
         var viewer = AddHomeShelf("Recently played", "RecentlyPlayedRow", cards, RecentlyPlayedCardWidth,
@@ -200,11 +202,16 @@ internal sealed partial class Launcher
             catch (Exception error) when (IsArtworkError(error)) { }
         }
 
-        Task<Bitmap?> DecodeArtwork(string? path) => Decode(path, RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight);
+        Task<Bitmap?> DecodeArtwork(string? path) => Decode(path, RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight, card.IsArchived);
 
-        Task<Bitmap?> Decode(string? path, int width, int height) =>
+        Task<Bitmap?> Decode(string? path, int width, int height, bool archived = false) =>
             path == null ? Task.FromResult<Bitmap?>(null) :
-                Task.Run(() => File.Exists(path) ? TryReadBitmap(path, width, height) : null, token);
+                Task.Run(() =>
+                {
+                    var picture = File.Exists(path) ? TryReadBitmap(path, width, height) : null;
+                    if (picture == null || !archived) return picture;
+                    using (picture) return DesaturateArtwork(picture);
+                }, token);
 
         void SetImage(Bitmap? picture, Action<Bitmap> show)
         {

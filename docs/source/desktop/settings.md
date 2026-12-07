@@ -60,6 +60,8 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
 
+The Game archives section configures the destination, algorithm and effort for lossless game archives. [Game archives](archives.md)
+
 Builds the Storage destination in Settings. The segmented volume bar uses theme brushes, a readable name and a four-row legend with byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread and refreshes measured savings as the cache changes. The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
 
 The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
@@ -72,7 +74,7 @@ Builds the Browser, Transfer Manager, and File Viewer pages using the shared pre
 
 [Web settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs) · [Web workspace](web.md)
 
-Transfer Manager's **qBittorrent → Test connection** opens a modal for the WebUI address, username, and masked password. An authenticated check displays the application and Web API versions. The modal uses temporary credentials and clears its password when closed. Closing during a check cancels the request. The dialog only checks connectivity. [qBittorrent connection service](../core.md#srcqbittorrentconnectioncs)
+Transfer Manager's **qBittorrent → Test connection** opens a modal for the WebUI address, username, and masked password. An authenticated check displays the application and Web API versions and enables **Save**. Changing the address, username, or password requires another check. Closing clears the password and cancels any active check. A saved connection enables the separate **Use qBittorrent** switch, which starts off. The **Category** is optional and suggests **Loosey Launcher**. Remote connections require an absolute server download root and its matching Windows folder or network share. A qBittorrent instance on Windows loopback can use Windows paths directly when both mapping fields are empty. [qBittorrent connection service](../core.md#srcqbittorrentconnectioncs)
 
 ## `avalonia/LGLauncher.Desktop/Assets/SearchProviders/google.png`
 
@@ -96,6 +98,8 @@ Loads installed release notes when their About section attaches. It reuses succe
 [Release notes source](../../../avalonia/LGLauncher.Desktop/Launcher.ReleaseNotes.cs) · [Official updates](updates.md) · [RSS renderer](rss.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs`
+
+The shared game menu offers Archive for eligible installed titles and Unarchive for archived titles. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
 
 Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 

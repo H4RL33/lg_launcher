@@ -143,7 +143,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 ## `tests/QbittorrentConnectionTests.cs`
 
-Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, and cancellation. Run with the core fixtures.
+Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, cancellation, optional category reuse, explicit save paths, magnet and descriptor submission, and hash-scoped commands. Run with the core fixtures.
 
 [qBittorrent fixture source](../../tests/QbittorrentConnectionTests.cs) · [Connection service](core.md#srcqbittorrentconnectioncs)
 
@@ -219,11 +219,17 @@ The same generated tone encoded as Ogg Opus. It checks that a supplied Opus trac
 
 Runs catalog, mod package, deployment, and recovery checks under `.build-work/mods-smoke/`. The default run uses synthetic fixtures, including the RenoDX index and release metadata and a test x64 DLL. Optional `-Archives` points to a directory containing the fixed official assets listed in the [reviewed package table](desktop/mods.md#avalonialglauncherdesktopmodsmodpackagescs) under their original filenames. Supply both the full add-on `ReShade_Setup_6.8.0_Addon.exe` and the standard `ReShade_Setup_6.8.0.exe` to exercise the upgrade. Optional `-Catalog` checks a generated OptiScaler wiki catalog through the launcher's downloader and cache. Both inputs can be used in the same run.
 
+The same fixture checks both managed mod staging paths used by game archives, including saved configurations and an uninstall preflight failure.
+
 The selected executable supplies the embedded fixtures. Any failed fixture fails the script, with the launcher report included in the error. The published v0.1.17 executable embeds an older DXGI spoofing fixture that can encounter a sharing violation after closing its disposable game process.
 
 [Mod harness](../../tests/Verify-AvaloniaMods.ps1)
 
 Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
+
+Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. It captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
+
+Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
 
 ## `tests/verify_torrent_pause.py`
 

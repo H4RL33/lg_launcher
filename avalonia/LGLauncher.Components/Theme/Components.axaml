@@ -7,6 +7,32 @@
                 <ResourceInclude Source="avares://LGLauncher.Components/Theme/Tokens.axaml"/>
                 <ResourceInclude Source="avares://LGLauncher.Components/Theme/Icons.axaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <ControlTheme x:Key="{x:Type lg:FooterFlyout}" TargetType="lg:FooterFlyout">
+                <Setter Property="Focusable" Value="True"/>
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Border Background="{DynamicResource LG.SurfaceRaised}" BorderBrush="{DynamicResource LG.Line}"
+                                BorderThickness="1" CornerRadius="{DynamicResource LG.PanelRadius}"
+                                BoxShadow="{DynamicResource LG.PopupShadow}">
+                            <Grid RowDefinitions="Auto,*" Margin="14,10,14,12" RowSpacing="8">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center"
+                                                      FontSize="{DynamicResource LG.Font.17}" FontWeight="SemiBold"/>
+                                    <Button Grid.Column="1" Classes="lg quiet" Width="28" Height="28" MinHeight="0" Padding="0"
+                                            Command="{TemplateBinding CloseCommand}" AutomationProperties.Name="Close" ToolTip.Tip="Close">
+                                        <lg:SymbolIcon Data="{DynamicResource LG.Icon.Close}" Width="14" Height="14"/>
+                                    </Button>
+                                </Grid>
+                                <ScrollViewer Name="FooterFlyoutScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                                              VerticalScrollBarVisibility="Auto">
+                                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                      HorizontalContentAlignment="Stretch" Margin="0,0,8,0"/>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter>
+            </ControlTheme>
             <ControlTheme x:Key="LG.Button" TargetType="Button">
                 <Setter Property="Background" Value="{DynamicResource LG.SurfaceRaised}"/>
                 <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
@@ -210,6 +236,14 @@
                                                 <lg:SymbolIcon Name="ModdedWrench" Data="{DynamicResource LG.Icon.Wrench}" Foreground="White"
                                                                Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
+                                            <Border Name="ArchivedBadge" Width="26" Height="26" Margin="7" HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top" Background="{DynamicResource LG.SurfaceRaised}"
+                                                    BorderBrush="{DynamicResource LG.Line}" BorderThickness="1"
+                                                    CornerRadius="{DynamicResource LG.ControlRadius}" AutomationProperties.Name="Archived"
+                                                    IsVisible="{TemplateBinding IsArchived}" IsHitTestVisible="False">
+                                                <lg:SymbolIcon Name="ArchivedBox" Data="{DynamicResource LG.Icon.Archive}" Foreground="White"
+                                                               Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
                                         </Grid>
                                     </Button>
                                 </Border>
@@ -232,12 +266,12 @@
                     <Setter Property="MinWidth" Value="0"/>
                     <Setter Property="Padding" Value="4,0"/>
                 </Style>
-                <Style Selector="^:compact /template/ Border#ModdedBadge">
+                <Style Selector="^:compact /template/ Border#ModdedBadge, ^:compact /template/ Border#ArchivedBadge">
                     <Setter Property="Width" Value="22"/>
                     <Setter Property="Height" Value="22"/>
                     <Setter Property="Margin" Value="4"/>
                 </Style>
-                <Style Selector="^:compact /template/ lg|SymbolIcon#ModdedWrench">
+                <Style Selector="^:compact /template/ lg|SymbolIcon#ModdedWrench, ^:compact /template/ lg|SymbolIcon#ArchivedBox">
                     <Setter Property="Width" Value="13"/>
                     <Setter Property="Height" Value="13"/>
                 </Style>
@@ -266,6 +300,14 @@
                                                    HorizontalAlignment="Left" MaxHeight="76"/>
                                         </Grid>
                                     </Grid>
+                                    <Border Name="LandscapeArchivedBadge" Width="26" Height="26" Margin="7" HorizontalAlignment="Right"
+                                            VerticalAlignment="Top" Background="{DynamicResource LG.SurfaceRaised}"
+                                            BorderBrush="{DynamicResource LG.Line}" BorderThickness="1"
+                                            CornerRadius="{DynamicResource LG.ControlRadius}" AutomationProperties.Name="Archived"
+                                            IsVisible="{TemplateBinding IsArchived}" IsHitTestVisible="False">
+                                        <lg:SymbolIcon Data="{DynamicResource LG.Icon.Archive}" Foreground="White"
+                                                       Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
                                 </Panel>
                             </Border>
                             <Border Name="LandscapeOutline" Classes="lg-artwork-outline"/>

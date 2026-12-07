@@ -100,6 +100,83 @@ internal static class QbittorrentConnectionTests
             check(true, "A canceled qBittorrent check preserves caller cancellation");
         }
         await VerifyCancellationAfterLogin(check);
+        await VerifyTransferRequests(check);
+        await VerifyCategoryCreation(check);
+    }
+
+    private static async Task VerifyTransferRequests(Action<bool, string> check)
+    {
+        const string hash = "1234567890123456789012345678901234567890";
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var address = new Uri($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/proxy/");
+        var serve = Serve(server, new Route[]
+        {
+            new("POST", "/proxy/api/v2/auth/login", new Response("200 OK", "Ok.", "Set-Cookie: SID=session; Path=/\r\n")),
+            new("GET", "/proxy/api/v2/torrents/categories", new Response("200 OK", "{\"existing\":{\"savePath\":\"/other\"}}")),
+            new("POST", "/proxy/api/v2/torrents/add", new Response("200 OK", "Ok.")),
+            new("POST", "/proxy/api/v2/torrents/add", new Response("200 OK",
+                $"{{\"success_count\":1,\"failure_count\":0,\"pending_count\":0,\"added_torrent_ids\":[\"{hash}\"]}}")),
+            new("GET", $"/proxy/api/v2/torrents/info?hashes={hash}",
+                new Response("200 OK", $"[{{\"hash\":\"{hash}\",\"tags\":\"launcher-fixture\",\"content_path\":\"/games/demo\"}}]")),
+            new("POST", "/proxy/api/v2/torrents/stop", new Response("200 OK", "")),
+            new("POST", "/proxy/api/v2/auth/logout", new Response("204 No Content", ""))
+        }, deadline.Token);
+        await using (var session = await QbittorrentTransferSession.ConnectAsync(address, "tester", "secret", deadline.Token))
+        {
+            await session.EnsureCategoryAsync("existing", deadline.Token);
+            await session.AddAsync("magnet:?xt=urn:btih:" + hash, null, "/games", "existing", "launcher-fixture", true, deadline.Token);
+            await session.AddAsync(null, "test descriptor"u8.ToArray(), "/games", "", "launcher-fixture", false, deadline.Token);
+            var torrents = await session.GetAsync([hash], deadline.Token);
+            check(torrents.Length == 1 && torrents[0].HasTag("launcher-fixture") && torrents[0].ContentPath == "/games/demo",
+                "qBittorrent reads launcher ownership and the server content path");
+            await session.CommandAsync("stop", hash, null, deadline.Token);
+        }
+        var requests = await serve;
+        check(requests[2].Body.Contains("name=savepath\r\n\r\n/games", StringComparison.Ordinal) &&
+            requests[2].Body.Contains("name=autoTMM\r\n\r\nfalse", StringComparison.Ordinal) &&
+            requests[2].Body.Contains("name=category\r\n\r\nexisting", StringComparison.Ordinal) &&
+            requests[2].Body.Contains("name=stopped\r\n\r\ntrue", StringComparison.Ordinal) &&
+            requests[3].Body.Contains("name=torrents; filename=download.torrent", StringComparison.Ordinal) &&
+            requests[3].Body.Contains("\r\n\r\ntest descriptor\r\n", StringComparison.Ordinal) &&
+            requests[5].Body == $"hashes={hash}",
+            "qBittorrent reuses categories, disables automatic moves, and controls only the requested hash");
+    }
+
+    private static async Task VerifyCategoryCreation(Action<bool, string> check)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var address = new Uri($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/proxy/");
+        var serve = Serve(server, new Route[]
+        {
+            new("POST", "/proxy/api/v2/auth/login", new Response("200 OK", "Ok.", "Set-Cookie: SID=session; Path=/\r\n")),
+            new("GET", "/proxy/api/v2/torrents/categories", new Response("200 OK", "{}")),
+            new("POST", "/proxy/api/v2/torrents/createCategory", new Response("200 OK", "")),
+            new("GET", "/proxy/api/v2/torrents/categories", new Response("200 OK", "{}")),
+            new("POST", "/proxy/api/v2/torrents/createCategory", new Response("409 Conflict", "")),
+            new("GET", "/proxy/api/v2/torrents/categories", new Response("200 OK", "{}")),
+            new("POST", "/proxy/api/v2/auth/logout", new Response("204 No Content", ""))
+        }, deadline.Token);
+        await using (var session = await QbittorrentTransferSession.ConnectAsync(address, "tester", "secret", deadline.Token))
+        {
+            await session.EnsureCategoryAsync("Loosey Launcher", deadline.Token);
+            try
+            {
+                await session.EnsureCategoryAsync("Invalid", deadline.Token);
+                check(false, "qBittorrent accepted a failed category creation.");
+            }
+            catch (IOException error)
+            {
+                check(error.Message.Contains("Invalid", StringComparison.Ordinal) && error.Message.Contains("409", StringComparison.Ordinal),
+                    "qBittorrent surfaces the rejected category and WebUI response status");
+            }
+        }
+        var requests = await serve;
+        check(requests[2].Body == "category=Loosey+Launcher&savePath=",
+            "qBittorrent creates a missing category without changing another category's settings");
     }
 
     private static async Task VerifyCancellationAfterLogin(Action<bool, string> check)

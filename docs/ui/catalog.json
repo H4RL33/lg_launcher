@@ -108,13 +108,14 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Widgets.cs",
-      "summary": "Displays a responsive two-to-three portrait tile, accessible open action, optional playtime, and a compact white wrench badge for managed mods.",
+      "summary": "Displays a responsive two-to-three portrait tile, accessible open action, optional playtime, and badges for managed mods and archived games.",
       "symbols": [
         "GameCard",
         "Title",
         "Playtime",
         "ShowPlaytime",
         "IsModded",
+        "IsArchived",
         "Artwork",
         "ArtworkStretch",
         "ArtworkHeight",
@@ -132,8 +133,8 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Widgets.cs",
-      "summary": "Displays a native 16:9 game button with landscape artwork and a left-aligned logo with adjustable vertical placement or centred wrapped title.",
-      "symbols": ["LandscapeGameCard", "Title", "Artwork", "Logo", "LogoVerticalPosition"],
+      "summary": "Displays a native 16:9 game button with landscape artwork, a left-aligned logo or wrapped title, and an archived badge.",
+      "symbols": ["LandscapeGameCard", "Title", "Artwork", "IsArchived", "Logo", "LogoVerticalPosition"],
       "related": ["theme.landscape-game-card", "pattern.desktop.recently-played"]
     },
     {
@@ -453,6 +454,43 @@
       "summary": "Open the installed game's folder.",
       "resourceKey": "LG.Icon.FolderOpen",
       "targetType": "SymbolIcon"
+    },
+    {
+      "id": "icon.archive",
+      "kind": "icon",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Icons.axaml",
+      "summary": "Shows the existing Lucide archive box for archived games and archive actions.",
+      "resourceKey": "LG.Icon.Archive",
+      "targetType": "SymbolIcon"
+    },
+    {
+      "id": "icon.operations",
+      "kind": "icon",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Icons.axaml",
+      "summary": "Opens the archive and restore operations list from the status bar.",
+      "resourceKey": "LG.Icon.Operations",
+      "targetType": "SymbolIcon"
+    },
+    {
+      "id": "component.footer-flyout",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/FooterFlyout.cs",
+      "summary": "Provides the shared header, close action, and scrollable content for footer fly-outs.",
+      "symbols": ["FooterFlyout", "CloseCommand"],
+      "related": ["theme.footer-flyout", "pattern.desktop.footer-flyout"]
+    },
+    {
+      "id": "theme.footer-flyout",
+      "kind": "control-theme",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
+      "summary": "Uses the existing raised surface, rounded border and popup shadow with a fixed header.",
+      "resourceKey": "{x:Type lg:FooterFlyout}",
+      "targetType": "FooterFlyout",
+      "symbols": ["FooterFlyoutScroll"]
     },
     {
       "id": "icon.game",
@@ -958,7 +996,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Surfaces folder-watch status and controls, discovery review count, app status and update progress, library count, the notification bell and unread count, and the Ko-fi action.",
+      "summary": "Surfaces folder watch, app status, library count, the Notification and Operations fly-out triggers, and the Ko-fi action.",
       "symbols": [
         "StatusSurface",
         "ManageFolder",
@@ -971,13 +1009,17 @@
         "GameCount",
         "OpenNotifications",
         "NotificationCount",
+        "OpenOperations",
+        "ActiveOperationCount",
+        "StatusFlyoutPopup",
         "SupportButton"
       ],
       "related": [
         "component.status-indicator",
         "style.desktop.artwork-glass",
         "pattern.desktop.updates",
-        "pattern.desktop.notifications"
+        "pattern.desktop.notifications",
+        "pattern.desktop.operations"
       ]
     },
     {
@@ -985,9 +1027,27 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Notifications.cs",
-      "summary": "Lists recent launcher events in the main content area with unread emphasis, source-specific navigation, and a mark-all-as-read action.",
-      "symbols": ["RenderNotifications", "MarkNotificationsRead", "OpenNotification"],
-      "related": ["pattern.desktop.footer", "style.button.settings-row"]
+      "summary": "Lists recent launcher events in the footer fly-out with unread emphasis, source-specific navigation, and Mark all as read.",
+      "symbols": ["BuildNotificationHistory", "MarkNotificationsRead", "OpenNotification"],
+      "related": ["pattern.desktop.footer-flyout", "style.button.settings-row"]
+    },
+    {
+      "id": "pattern.desktop.footer-flyout",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.FooterFlyout.cs",
+      "summary": "Anchors the active fly-out above the status bar with light dismissal and focus restoration.",
+      "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout"],
+      "related": ["component.footer-flyout", "pattern.desktop.footer"]
+    },
+    {
+      "id": "pattern.desktop.operations",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
+      "summary": "Displays active archive and restore jobs, recent results, progress, estimated time remaining, and cancellation.",
+      "symbols": ["BeginFooterOperation", "BuildOperations", "FinishFooterOperation"],
+      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "style.progress-bar", "icon.operations"]
     },
     {
       "id": "pattern.desktop.game-card",
@@ -1106,7 +1166,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Creates the game action menu shared by details and game cards. Offers Open Folder, Edit game, Refresh from Steam, Add to collection, and Remove from library.",
+      "summary": "Creates the game action menu shared by details and game cards. Shows Archive or Unarchive when appropriate for the title and its storage settings.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
@@ -1237,6 +1297,15 @@
       "summary": "Displays the profile volume with a four-segment usage bar and labelled values, the fetched artwork optimization switch and measured savings.",
       "symbols": ["BuildStorage", "AddVolumeUsage", "StorageVolumeBar", "UpdateArtworkOptimization"],
       "related": ["pattern.desktop.preference-controls", "style.section", "style.toggle-switch", "token.neutral", "token.line"]
+    },
+    {
+      "id": "pattern.desktop.game-archives",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
+      "summary": "Sets the archive directory, algorithm and effort. Uses the shared path picker and confirmation dialog, reports progress in Operations, and offers a managed-mod choice when applicable.",
+      "symbols": ["BuildArchiveSettings", "ManageGameArchive", "RunGameArchive"],
+      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "component.modal-dialog", "style.progress-bar", "icon.archive"]
     },
     {
       "id": "pattern.desktop.library-settings",
@@ -1640,7 +1709,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs",
-      "summary": "Adds settings pages for browser privacy, tabs, search and homepage, transfer controls, file visibility, and the downloads folder. Transfer Manager opens a qBittorrent WebUI connection test with a masked password and a version or error result.",
+      "summary": "Adds settings pages for browser privacy, tabs, transfer controls, file visibility, and the downloads folder. Transfer Manager tests and saves a qBittorrent WebUI connection with optional category and path settings, then enables the provider switch.",
       "symbols": ["BuildBrowserSettings", "BuildTransferSettings", "ShowQbittorrentConnection", "BuildFileViewerSettings"],
       "related": ["pattern.desktop.web-browser", "pattern.desktop.web-downloads", "pattern.desktop.web-files", "component.modal-dialog", "style.modal-field"]
     },
@@ -2459,7 +2528,9 @@
         "PortraitFrame",
         "PlaytimePill",
         "ModdedBadge",
-        "ModdedWrench"
+        "ModdedWrench",
+        "ArchivedBadge",
+        "ArchivedBox"
       ]
     },
     {
@@ -2470,7 +2541,7 @@
       "summary": "Applies the shared artwork clip and outline. The logo uses adjustable space above and below it, and the fallback title has a local contrast backing.",
       "resourceKey": "{x:Type lg:LandscapeGameCard}",
       "targetType": "LandscapeGameCard",
-      "symbols": ["LandscapeFrame", "LandscapeTitleBacking", "LandscapeTitle", "LandscapeLogoLayout", "LandscapeLogo", "LandscapeOutline"],
+      "symbols": ["LandscapeFrame", "LandscapeTitleBacking", "LandscapeTitle", "LandscapeLogoLayout", "LandscapeLogo", "LandscapeOutline", "LandscapeArchivedBadge"],
       "related": ["component.landscape-game-card"]
     },
     {
