@@ -6,7 +6,6 @@ namespace LGLauncher;
 
 internal sealed class ArchiveCompressionWorker : IDisposable
 {
-    internal const int ChunkSize = 128 * 1024;
     private readonly Process _process;
     private readonly CancellationTokenRegistration _stop;
     private readonly CancellationToken _operationToken;
@@ -37,17 +36,14 @@ internal sealed class ArchiveCompressionWorker : IDisposable
 
     internal Stream Result => _process.StandardOutput.BaseStream;
 
-    internal async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+    internal async ValueTask SendFrameAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
         try
         {
             BinaryPrimitives.WriteInt32LittleEndian(_command, bytes.Length);
             var input = _process.StandardInput.BaseStream;
             await input.WriteAsync(_command, token);
-            if (!bytes.IsEmpty)
-                await input.WriteAsync(bytes, token);
-            else
-                await input.FlushAsync(token);
+            await input.WriteAsync(bytes, token);
         }
         catch (IOException error)
         {
@@ -81,28 +77,20 @@ internal sealed class ArchiveCompressionWorker : IDisposable
             using var input = Console.OpenStandardInput();
             using var output = Console.OpenStandardOutput();
             var frameSize = CheckpointGameArchiveStream.FrameSize(algorithm);
-            using var packed = new MemoryStream(frameSize + CheckpointGameArchiveStream.MaximumFrameOverhead);
+            using var packed = new MemoryStream();
             var command = new byte[sizeof(int)];
-            var data = new byte[frameSize];
+            byte[]? data = null;
             while (input.Read(command, 0, 1) != 0)
             {
                 input.ReadExactly(command.AsSpan(1));
                 packed.SetLength(0);
-                var received = 0;
                 var count = BinaryPrimitives.ReadInt32LittleEndian(command);
-                while (count != 0)
-                {
-                    if (count < 0 || count > ChunkSize || count > frameSize - received)
-                        return 1;
-                    input.ReadExactly(data.AsSpan(received, count));
-                    received += count;
-                    input.ReadExactly(command);
-                    count = BinaryPrimitives.ReadInt32LittleEndian(command);
-                }
-
-                if (received == 0) return 1;
+                if (count <= 0 || count > frameSize) return 1;
+                data ??= new byte[frameSize];
+                if (packed.Capacity == 0) packed.Capacity = frameSize + CheckpointGameArchiveStream.MaximumFrameOverhead;
+                input.ReadExactly(data.AsSpan(0, count));
                 using (var encoder = GameArchiveCompression.OpenEncoder(packed, algorithm, effort, boundedFrame: true))
-                    encoder.Write(data, 0, received);
+                    encoder.Write(data, 0, count);
                 if (packed.Length <= 0 || packed.Length > frameSize + CheckpointGameArchiveStream.MaximumFrameOverhead)
                     return 1;
                 BinaryPrimitives.WriteInt32LittleEndian(command, (int)packed.Length);

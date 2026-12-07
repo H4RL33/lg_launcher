@@ -10,6 +10,8 @@ For code changes, start with the [developer documentation](docs/README.md), [cod
 
 Manage each game's artworks, logos, tags, genres, and more through intuitive interfaces. Or, alternatively, search for your game on Steam to source all of this automatically!
 
+Loosey Launcher stores manually entered metadata and copies of imported artwork and theme music in your Windows profile at `%LOCALAPPDATA%\LG Launcher`. After saving, you can move or delete the original media files.
+
 ### Playtime Tracking, Last Played Date, and Recently Played
 
 Automatically add game-time to each game when finished with your session, and edit game-time anytime to keep your records up-to-date.
@@ -39,11 +41,15 @@ You can also mark a transfer as a game download, in which case it'll be added to
 
 Archive games you want to keep without leaving them installed. Store the lossless archive beside the game folder or in a separate folder, such as on a bulk-storage drive. Set your defaults in **Settings → Storage**, then choose the location, algorithm and effort for each game when you select **Archive**.
 
-Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory. Set a compression memory budget in Storage or in the Archive dialog to limit how many compression workers run together.
+Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory. Set a preset or custom compression memory budget in Storage or in the Archive dialog, or use system memory with a 4 GiB reserve.
 
 On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
 
 Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.
+
+The sidebar groups archived titles under **Archived**, below **Collections**.
+
+Request Archive on more games while an archive is running to add them to **Operations**. Drag the handles to change the queued order or use Up and Down on a focused handle.
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
 

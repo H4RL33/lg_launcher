@@ -18,6 +18,7 @@ internal sealed partial class Launcher
         var root = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(preview)!, "archive-fixture")).FullName;
         await VerifyOperationsFlyout(root);
         await VerifyArchiveGameplayPause(root);
+        await VerifyArchiveQueue(root);
         var games = Directory.CreateDirectory(Path.Combine(root, "games")).FullName;
         var install = Directory.CreateDirectory(Path.Combine(games, "Fixture")).FullName;
         var archives = Directory.CreateDirectory(Path.Combine(root, "archives")).FullName;
@@ -74,6 +75,29 @@ internal sealed partial class Launcher
         Require(_store.Load().Preferences.ArchiveUseCurrentOwner, "Storage did not save the owner default.");
         var memoryDefault = ArchiveButton(PageBody, "Default compression memory budget");
         Require(AutomationProperties.GetHelpText(memoryDefault) == "Current value 2 GiB", "The compression budget did not default to 2 GiB.");
+        await ChoosePreference(memoryDefault, "Use system memory");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == GameArchiveCompression.SystemMemoryBudget,
+            "Storage did not save the system memory option.");
+        await SelectPreferenceOption(memoryDefault, "Custom…");
+        await WaitFor(() => ActiveModDialog is { } editor &&
+            AutomationProperties.GetName(editor) == "Custom compression memory budget", "Custom did not open the archive budget editor.");
+        var budgetDialog = ActiveModDialog!;
+        var budgetField = budgetDialog.Body.GetVisualDescendants().OfType<TextBox>().Single(field =>
+            AutomationProperties.GetName(field) == "Compression memory in MiB");
+        budgetField.Text = Int32.MaxValue.ToString();
+        await WaitFor(() => budgetDialog.Body.Children.OfType<TextBlock>().Any(
+            label => label.Name == "ArchiveMemoryWarning" && label.IsVisible), "The custom budget did not warn below the memory reserve.");
+        foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
+        {
+            var size = FitVerificationWindow(requested.Item1, requested.Item2);
+            (Width, Height) = size;
+            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3, "The custom budget dialog did not resize.");
+            Capture(Path.Combine(root, $"archive-memory-warning-{size.Width}.png"));
+        }
+        budgetField.Text = "3072";
+        ArchiveSubmit(budgetDialog, "Apply");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == 3072 &&
+            AutomationProperties.GetHelpText(memoryDefault) == "Current value 3072 MiB", "Storage did not save the custom MiB budget.");
         await ChoosePreference(memoryDefault, "4 GiB");
         Require(_store.Load().Preferences.ArchiveMemoryMiB == 4096, "Storage did not save the compression budget.");
         var overrideWork = ShowArchiveOptions(game, install, hasManagedMods: false);
@@ -101,7 +125,15 @@ internal sealed partial class Launcher
         await ChoosePreference(effort, "Balanced");
         var memory = ArchiveButton(options, "Archive memory budget");
         Require(AutomationProperties.GetHelpText(memory) == "Current value 4 GiB", "Archive did not use the saved compression budget.");
-        await ChoosePreference(memory, "1 GiB");
+        await SelectPreferenceOption(memory, "Custom…");
+        await WaitFor(() => ActiveModDialog is { } editor &&
+            AutomationProperties.GetName(editor) == "Custom compression memory budget", "Archive did not open the per-game budget editor.");
+        var perGameBudget = ActiveModDialog!;
+        perGameBudget.Body.GetVisualDescendants().OfType<TextBox>().Single(field =>
+            AutomationProperties.GetName(field) == "Compression memory in MiB").Text = "1536";
+        ArchiveSubmit(perGameBudget, "Apply");
+        await WaitFor(() => ActiveModDialog == options && AutomationProperties.GetHelpText(memory) == "Current value 1536 MiB",
+            "The Archive dialog did not apply the per-game custom budget.");
         var inPlace = ArchiveToggle(options);
         var destination = ArchiveButton(options, "Choose archive folder");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
@@ -133,6 +165,8 @@ internal sealed partial class Launcher
         Require(game.Archive == record && _store.Load().Games.Single(item => item.Id == game.Id).Archive == record &&
             !Directory.Exists(install) && File.Exists(record.File) && game.CollectionIds.SequenceEqual(sample.CollectionIds),
             "The archive did not replace the installed files and persist the same library entry.");
+        Require(!_shownEntries.Any(entry => entry.Game == game) && _shownArchivedEntries.Any(entry => entry.Game == game),
+            "Archiving did not move the game from Library to Archived in the sidebar.");
         var backup = Directory.CreateDirectory(Path.Combine(root, "profile-backup")).FullName;
         File.Copy(Path.Combine(ArchiveProfile, "library.json.bak"), Path.Combine(backup, "library.json"));
         Require(new LibraryStore(backup).Load().Games.Single(item => item.Id == game.Id).Archive == record,
@@ -155,11 +189,22 @@ internal sealed partial class Launcher
             var expectedSizes = $"Original: {FormatWebTransferSize(payload.Length)} · Archive: {FormatWebTransferSize(new FileInfo(record.File).Length)}";
             await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == expectedSizes),
                 "Storage did not show the original game size and the actual archive length.");
+            var moveAction = ArchiveButton(PageBody, $"Move archive for {game.Title}");
+            var restoreAction = ArchiveButton(PageBody, $"Restore {game.Title}");
+            Require(moveAction.Content is SymbolIcon && !moveAction.Classes.Contains("quiet") &&
+                restoreAction.Classes.Contains("primary") &&
+                restoreAction.GetVisualDescendants().OfType<SymbolIcon>().Any(icon => Equals(icon.Data, this.FindResource("LG.Icon.Archive"))) &&
+                moveAction.FindAncestorOfType<Grid>()?.GetVisualDescendants().OfType<Border>()
+                    .Any(border => border.Classes.Contains("lg-game-icon")) == true,
+                "The archived game row did not use its icon, bordered Move, and primary Restore styles.");
             PageBody.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == expectedSizes).BringIntoView();
             await Task.Delay(40);
             Capture(Path.Combine(root, $"archived-games-{size.Width}.png"));
 
-            SelectGame(game);
+            ArchivedGames.SelectedItem = _shownArchivedEntries.Single(entry => entry.Game == game);
+            Require(_page == Page.Game && _game == game && LibraryGames.SelectedItem == null,
+                "Selecting a sidebar archive did not open its game page.");
+            ArchivedGames.ScrollIntoView(ArchivedGames.SelectedItem);
             await WaitFor(() => _detailsRequest == null && _artwork.Picture != null, "Archived detail artwork did not load.");
             Require(PlayActionLabel.Text == "Restore" && PlayGame.IsEnabled, "Archived game details did not offer Restore.");
             Require(IsGrayscale(_artwork.Picture!), "Archived detail artwork retained color.");
@@ -247,6 +292,8 @@ internal sealed partial class Launcher
         Capture(Path.Combine(root, "restore-confirm.png"));
         ArchiveSubmit(ActiveModDialog!, "Restore");
         await WaitFor(() => game.Archive == null && !_archiveOperation, "Restore from Storage did not complete.");
+        Require(_shownEntries.Any(entry => entry.Game == game) && !_shownArchivedEntries.Any(entry => entry.Game == game),
+            "Restoring from Storage did not move the game back to Library in the sidebar.");
         Require(File.ReadAllBytes(executable).SequenceEqual(payload) && !File.Exists(record.File) &&
             _store.Load().Games.Single(item => item.Id == game.Id).Archive == null,
             "Restore did not recover the executable or clean up the archive.");
