@@ -33,6 +33,47 @@ internal sealed partial class Launcher
         internal long? CompletedAt { get; set; }
         internal bool Finished => CompletedAt.HasValue;
         internal bool ShowEstimate { get; init; } = true;
+        internal bool CompressionOnlyEstimate { get; set; }
+        internal CompressionRate? Compression { get; set; }
+    }
+
+    private sealed class CompressionRate(long totalBytes)
+    {
+        private static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
+        private readonly Queue<(TimeSpan Elapsed, long Bytes)> _samples = new();
+        private long _written;
+        private TimeSpan _lastUpdate;
+
+        internal void Record(TimeSpan elapsed, long written)
+        {
+            _written = written;
+            _lastUpdate = elapsed;
+            _samples.Enqueue((elapsed, written));
+            Trim(elapsed);
+        }
+
+        internal void Restart(TimeSpan elapsed)
+        {
+            _samples.Clear();
+            Record(elapsed, _written);
+        }
+
+        internal double? SecondsRemaining(TimeSpan elapsed)
+        {
+            Trim(elapsed);
+            if (elapsed - _lastUpdate >= Window || !_samples.TryPeek(out var start) || _written >= totalBytes)
+                return null;
+
+            var seconds = (elapsed - start.Elapsed).TotalSeconds;
+            var processed = _written - start.Bytes;
+            return seconds >= 2 && processed > 0 ? (totalBytes - _written) * seconds / processed : null;
+        }
+
+        private void Trim(TimeSpan elapsed)
+        {
+            while (_samples.Count > 1 && elapsed - _samples.Peek().Elapsed > Window)
+                _samples.Dequeue();
+        }
     }
 
     private sealed record FooterOperationRow(TextBlock Stage, TextBlock Estimate, ProgressBar Progress, Button Cancel,
@@ -291,7 +332,10 @@ internal sealed partial class Launcher
         row.Progress.IsIndeterminate = !operation.QueuedForArchive && !paused && !operation.Finished && !operation.Progress.HasValue;
         row.Progress.Value = operation.Progress ?? 0;
         row.Estimate.IsVisible = !operation.QueuedForArchive && operation.ShowEstimate && !operation.Finished && !paused;
-        row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
+        var elapsed = operation.Elapsed.Elapsed;
+        row.Estimate.Text = operation.CompressionOnlyEstimate
+            ? FormatCompressionEstimate(operation.Progress, operation.Compression?.SecondsRemaining(elapsed))
+            : FormatOperationEstimate(operation.Progress, elapsed);
     }
 
     private static string FormatOperationEstimate(double? percent, TimeSpan elapsed)
@@ -303,5 +347,19 @@ internal sealed partial class Launcher
         if (seconds < 60) return prefix + $"About {Math.Max(1, Math.Ceiling(seconds))} s left";
         if (seconds < 3600) return prefix + $"About {Math.Ceiling(seconds / 60)} min left";
         return prefix + $"About {Math.Ceiling(seconds / 3600)} hr left";
+    }
+
+    private static string FormatCompressionEstimate(double? percent, double? seconds)
+    {
+        var prefix = percent.HasValue ? $"{Math.Floor(percent.Value)}% · " : "";
+        if (seconds is not > 0) return prefix + "Estimating time remaining…";
+
+        var rounded = Math.Ceiling(seconds.Value);
+        var hours = Math.Floor(rounded / 3600);
+        var minutes = Math.Floor(rounded % 3600 / 60);
+        var remainder = rounded % 60;
+        var duration = hours > 0 ? $"{hours} hr {minutes} min {remainder} s"
+            : minutes > 0 ? $"{minutes} min {remainder} s" : $"{remainder} s";
+        return prefix + $"About {duration} left to compress";
     }
 }
