@@ -1128,7 +1128,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Shows a matched Steam App ID beside Playtime and Last Launched. Unmatched games omit the stat.",
+      "summary": "Shows a matched Steam App ID beside Last Launched and Modded as a button that opens the app in SteamDB. Unmatched games omit the stat.",
       "symbols": [
         "SteamAppId",
         "SteamLabel",
@@ -1136,7 +1136,9 @@
         "LastPlayed"
       ],
       "related": [
-        "pattern.desktop.game-details"
+        "pattern.desktop.game-details",
+        "style.button.quiet",
+        "icon.external-link"
       ]
     },
     {

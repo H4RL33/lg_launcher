@@ -51,8 +51,10 @@ internal sealed partial class Launcher
             var lastLaunched = LastPlayed.TranslatePoint(default, Details);
             var genres = GenreChips.TranslatePoint(default, Details);
             var tags = StoreTags.TranslatePoint(default, Details);
-            Require(SteamAppId.IsVisible && !SteamAppId.IsHitTestVisible && !SteamAppId.Focusable &&
+            Require(SteamAppId.IsVisible && SteamAppId.IsHitTestVisible && SteamAppId.Focusable &&
                 SteamLabel.Text == Int32.MaxValue.ToString(CultureInfo.InvariantCulture) &&
+                Equals(SteamAppId.CommandParameter, "https://steamdb.info/app/2147483647/") &&
+                AutomationProperties.GetName(SteamAppId) == "Open Steam App ID 2147483647 in SteamDB" &&
                 SteamAppId.Parent == LastPlayed.Parent?.Parent && SteamLabel.FontWeight == LastPlayed.FontWeight &&
                 appId is { } idPoint && lastLaunched is { } playedPoint && idPoint.X > playedPoint.X &&
                 Math.Abs(idPoint.Y - playedPoint.Y) < 1 && genres is { } genrePoint && tags is { } tagPoint &&
@@ -105,7 +107,7 @@ internal sealed partial class Launcher
             Require(GameTitle.IsVisible && !GameLogo.IsVisible && GameLogo.Source == null,
                 "The previous game's logo remained visible on a local game.");
             Require(!RefreshSteamButton.IsEnabled, "An unmatched game could refresh from Steam.");
-            Require(!SteamAppId.IsVisible && SteamLabel.Text == null && !StoreTags.IsVisible,
+            Require(!SteamAppId.IsVisible && SteamAppId.CommandParameter == null && SteamLabel.Text == null && !StoreTags.IsVisible,
                 "A local game retained metadata for a previous Steam app.");
             await CaptureStats("unmatched");
         }
@@ -121,12 +123,13 @@ internal sealed partial class Launcher
 
         async Task CaptureStats(string match)
         {
-            foreach (var size in new[] { new Size(730, 510), new Size(1230, 805), new Size(1600, 900) })
+            foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
-                Width = size.Width;
-                Height = size.Height;
-                await Task.Delay(85);
-                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"game-stats-{match}-{size.Width}.png"));
+                var fitted = FitVerificationWindow(size.Item1, size.Item2);
+                (Width, Height) = fitted;
+                await WaitFor(() => Math.Abs(ClientSize.Width - fitted.Width) < 3, "Game details did not resize.");
+                UpdateLayout();
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"game-stats-{match}-{fitted.Width}.png"));
             }
         }
     }
