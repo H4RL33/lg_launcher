@@ -95,7 +95,8 @@ jobs:
         env:
           IncludeSourceRevisionInInformationalVersion: 'false'
         run: |
-          & ./build.ps1 -Smoke
+          & ./build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./tests/Verify-AvaloniaMigration.ps1
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           & ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Compiler $compiler -Smoke
