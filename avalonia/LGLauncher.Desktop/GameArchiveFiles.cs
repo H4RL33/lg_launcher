@@ -26,17 +26,26 @@ internal static class GameArchiveFiles
         }
     }
 
-    internal static void CopyDirectory(string source, string destination, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
+    internal static void CopyDirectory(string source, string destination, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
     {
         if (Directory.Exists(destination) || File.Exists(destination))
             throw new IOException("The staging directory already exists.");
+        var permissions = new List<(string Path, bool Directory, string Access)>();
         Copy(new DirectoryInfo(source), destination);
+        foreach (var (path, directory, access) in permissions)
+        {
+            token.ThrowIfCancellationRequested();
+            checkpoint?.Invoke(token).GetAwaiter().GetResult();
+            GameArchiveAccessControl.Restore(path, directory, access);
+        }
 
         void Copy(DirectoryInfo directory, string target)
         {
             token.ThrowIfCancellationRequested();
             checkpoint?.Invoke(token).GetAwaiter().GetResult();
             CheckEntry(directory);
+            CollectPermissions(directory.FullName, target, directory: true);
             Directory.CreateDirectory(target);
             foreach (var item in directory.EnumerateFileSystemInfos())
             {
@@ -50,6 +59,7 @@ internal static class GameArchiveFiles
                 }
                 else
                 {
+                    CollectPermissions(item.FullName, path, directory: false);
                     using var input = File.OpenRead(item.FullName);
                     using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                     if (checkpoint == null) input.CopyToAsync(output, token).GetAwaiter().GetResult();
@@ -66,9 +76,16 @@ internal static class GameArchiveFiles
             Directory.SetLastAccessTimeUtc(target, directory.LastAccessTimeUtc);
             File.SetAttributes(target, directory.Attributes);
         }
+
+        void CollectPermissions(string sourcePath, string targetPath, bool directory)
+        {
+            if (GameArchiveAccessControl.ReadSource(sourcePath, directory, allowGameOwnerReplacement) is { } access)
+                permissions.Add((targetPath, directory, access));
+        }
     }
 
-    internal static async Task<string> SnapshotAsync(string root, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null)
+    internal static async Task<string> SnapshotAsync(string root, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
     {
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await AppendDirectory(new DirectoryInfo(root)).ConfigureAwait(false);
@@ -116,7 +133,8 @@ internal static class GameArchiveFiles
             Path = Path.GetRelativePath(root, item.FullName),
             item.Attributes,
             item.CreationTimeUtc,
-            item.LastWriteTimeUtc
+            item.LastWriteTimeUtc,
+            AccessControl = GameArchiveAccessControl.ReadSource(item.FullName, item is DirectoryInfo, allowGameOwnerReplacement)
         }));
     }
 

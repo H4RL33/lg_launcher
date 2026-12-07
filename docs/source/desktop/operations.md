@@ -12,6 +12,8 @@ Hosts the shared fly-out above the right side of the status bar. The Operations 
 
 The Operations pulse icon shows the active count. The fly-out lists current work and up to 12 recent operations for the current launcher session. Archive and Restore add rows with the title, stage, progress, Cancel, and an estimated time remaining when enough progress is available. The estimate updates from elapsed time and reported progress. Preparation and final verification can show indeterminate progress. Cancel stops work before the library commit and lets the archive transaction reconcile its staging state. Dismissing the fly-out leaves the operation running. Files and Transfers protect paths involved in an active archive operation, and restarts wait for it to finish.
 
+The Library folder section above the jobs shows the watch status and opens the existing folder management dialog. Rescan refreshes discoveries. The folder controls are disabled during update handoff. Startup and watcher scans appear as active work and update the latest library scan row without opening the fly-out or displacing archive history with repeated entries. Scans wait during gameplay. Cancel stops a pending or running scan and keeps the existing discovery results. **Items for review** in the footer continues to open Discoveries.
+
 When **Pause archives during gameplay** is enabled, the stage reads **Paused during gameplay** once work reaches its checkpoint. The elapsed time stops until the job resumes, the estimate is hidden, and Cancel remains available.
 
 The Archives-only fixture exercises slide-in and slide-out, dismissal, reopening during exit, reduced motion, a running operation, ETA, pausing, and cancellation. It captures the fly-out at narrow, typical, and wider supported sizes.

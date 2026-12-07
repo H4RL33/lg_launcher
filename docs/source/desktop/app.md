@@ -1,6 +1,6 @@
 # Application shell and startup
 
-The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. [Footer fly-outs](operations.md)
+The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The folder watch status and controls sit in Operations. Items for review opens Discoveries. [Footer fly-outs](operations.md)
 
 [Desktop source index](README.md)
 
@@ -108,6 +108,8 @@ The status bar bell opens the profile's notification history. The main window di
 `Launch` passes the profile's process priority opt-in to `GameSessions` for the selected executable. Successful launches and exits update Social presence. Successful launches stage a game milestone when the account is sharing activity. An exact asynchronous Steam match wakes publication for a game that was previously unmatched. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs) · [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 Starting or ending a tracked game updates the optional gameplay pause for archive operations. [Game archives](archives.md)
+
+Library scans use the same watch and discovery paths at startup, after folder changes, and after filesystem events. Scans wait while a tracked game is running and restart after the last game exits unless canceled. Operations shows one current or most recent library scan. A canceled or superseded scan preserves the last completed discovery list. [Operations](operations.md)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 

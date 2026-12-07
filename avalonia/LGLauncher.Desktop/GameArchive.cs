@@ -1,7 +1,10 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Formats.Tar;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LzmaNet;
 using SharpCompress.Common;
 
@@ -9,7 +12,8 @@ namespace LGLauncher;
 
 internal static class GameArchive
 {
-    private const int Version = 1;
+    private const int LegacyVersion = 1;
+    private const int PermissionsVersion = 2;
     private const int BufferSize = 128 * 1024;
     private const int ManifestLimit = 64 * 1024 * 1024;
     private const int EntryLimit = 250_000;
@@ -26,15 +30,17 @@ internal static class GameArchive
     };
 
     private sealed record Entry(string Name, bool Directory, long Length, string? Digest,
-        long Created, long Modified, long Accessed, FileAttributes Attributes);
+        long Created, long Modified, long Accessed, FileAttributes Attributes,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccessControl = null);
 
     private sealed record Manifest(int Version, ArchiveAlgorithm Algorithm, string Executable, List<Entry> Entries);
 
-    public static async Task<long> CreateAsync(string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
+    public static async Task<(long OriginalSize, string? AccessControlDigest)> CreateAsync(
+        string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
         ArchiveEffort effort, string? modData, IProgress<int>? progress, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint = null)
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
     {
-        long originalSize = 0;
+        (long OriginalSize, string? AccessControlDigest) result = default;
         await RunAsync(async () =>
         {
             if (checkpoint != null) await checkpoint(token);
@@ -46,13 +52,14 @@ internal static class GameArchive
 
             var executable = GameRoot + "/" + executableRelative.Replace('\\', '/');
             ValidateName(executable);
-            var entries = await ScanAsync(roots, token, checkpoint);
+            var entries = await ScanAsync(roots, token, checkpoint, allowGameOwnerReplacement);
             if (!entries.Any(entry => PathComparer.Equals(entry.Name, executable) && !entry.Directory))
                 throw new InvalidDataException("The game executable is missing from the archive source.");
 
             progress?.Report(5);
             entries = await HashSourcesAsync(roots, entries, new ProgressRange(progress, 5, 29, entries), token, checkpoint);
-            var manifest = new Manifest(Version, algorithm, executable, entries);
+            var accessDigest = AccessControlDigest(entries, token);
+            var manifest = new Manifest(accessDigest == null ? LegacyVersion : PermissionsVersion, algorithm, executable, entries);
             var metadataPath = Path.Combine(Path.GetDirectoryName(outputPath)!, $".loosey-archive-{Guid.NewGuid():N}.manifest");
             await using var metadata = new FileStream(metadataPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                 BufferSize, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
@@ -95,7 +102,7 @@ internal static class GameArchive
                 var verified = await ReadAsync(outputPath, null, progress, 74, token, checkpoint: checkpoint);
                 if (verified.Algorithm != algorithm || verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
                     throw new InvalidDataException("The compressed archive does not match the installation that was read.");
-                originalSize = OriginalGameBytes(verified);
+                result = (OriginalGameBytes(verified), accessDigest);
             }
             catch
             {
@@ -104,7 +111,7 @@ internal static class GameArchive
                 throw;
             }
         }, token);
-        return originalSize;
+        return result;
     }
 
     public static async Task<long> ReadOriginalSizeAsync(string path, CancellationToken token)
@@ -137,7 +144,7 @@ internal static class GameArchive
 
     public static Task ExtractAsync(string archivePath, string destination, string? modDataDestination,
         IProgress<int>? progress, CancellationToken token, ArchiveAlgorithm? expectedAlgorithm = null,
-        Func<CancellationToken, Task>? checkpoint = null) => RunAsync(async () =>
+        Func<CancellationToken, Task>? checkpoint = null, string? expectedAccessControlDigest = null) => RunAsync(async () =>
         {
             var sourcePath = Path.GetFullPath(archivePath);
             var roots = Roots(destination, modDataDestination);
@@ -147,19 +154,21 @@ internal static class GameArchive
                 RequireNewPath(root);
             }
 
-            await ReadAsync(sourcePath, roots, progress, 0, token, expectedAlgorithm, checkpoint);
+            await ReadAsync(sourcePath, roots, progress, 0, token, expectedAlgorithm, checkpoint, expectedAccessControlDigest);
         }, token);
 
-    public static Task ValidateSourceAsync(string source, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null) =>
-        RunAsync(() => ScanAsync(Roots(source, null), token, checkpoint), token);
+    public static Task ValidateSourceAsync(string source, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null,
+        bool allowGameOwnerReplacement = false) =>
+        RunAsync(() => ScanAsync(Roots(source, null), token, checkpoint, allowGameOwnerReplacement), token);
 
     public static Task VerifySourceAsync(string archivePath, string source, string? modData, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint = null) =>
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false) =>
         RunAsync(async () =>
         {
             var manifest = await ReadAsync(archivePath, null, null, 0, token, checkpoint: checkpoint);
             var roots = Roots(source, modData);
-            var entries = await HashSourcesAsync(roots, await ScanAsync(roots, token, checkpoint), null, token, checkpoint);
+            var entries = await HashSourcesAsync(roots, await ScanAsync(roots, token, checkpoint, allowGameOwnerReplacement),
+                null, token, checkpoint);
             var expected = manifest.Entries.ToDictionary(entry => entry.Name, StringComparer.Ordinal);
             if (entries.Count != expected.Count || entries.Any(entry =>
                     !expected.TryGetValue(entry.Name, out var previous) || previous with { Accessed = entry.Accessed } != entry))
@@ -189,7 +198,7 @@ internal static class GameArchive
     }
 
     private static async Task<List<Entry>> ScanAsync(Dictionary<string, string> roots, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint)
+        Func<CancellationToken, Task>? checkpoint, bool allowGameOwnerReplacement)
     {
         var entries = new List<Entry>();
         var pending = new Stack<(string Name, string Path)>(roots.Reverse().Select(root => (root.Key, root.Value)));
@@ -206,13 +215,15 @@ internal static class GameArchive
 
             var attributes = File.GetAttributes(item.Path);
             var directory = attributes.HasFlag(FileAttributes.Directory);
-            GameArchiveFileSystem.ValidateSource(item.Path, directory, attributes);
+            var replaceOwner = allowGameOwnerReplacement &&
+                (item.Name == GameRoot || item.Name.StartsWith(GameRoot + "/", StringComparison.Ordinal));
+            var access = GameArchiveFileSystem.ValidateSource(item.Path, directory, attributes, replaceOwner);
             if (roots.ContainsKey(item.Name) && !directory)
                 throw new InvalidDataException($"The archive source is not a directory: {item.Path}");
 
             var length = directory ? 0 : new FileInfo(item.Path).Length;
             entries.Add(new Entry(item.Name, directory, length, null, File.GetCreationTimeUtc(item.Path).Ticks,
-                File.GetLastWriteTimeUtc(item.Path).Ticks, File.GetLastAccessTimeUtc(item.Path).Ticks, attributes));
+                File.GetLastWriteTimeUtc(item.Path).Ticks, File.GetLastAccessTimeUtc(item.Path).Ticks, attributes, access));
 
             if (directory)
             {
@@ -263,7 +274,7 @@ internal static class GameArchive
 
     private static async Task<Manifest> ReadAsync(string archivePath, Dictionary<string, string>? roots,
         IProgress<int>? progress, int progressStart, CancellationToken token, ArchiveAlgorithm? expectedAlgorithm = null,
-        Func<CancellationToken, Task>? checkpoint = null)
+        Func<CancellationToken, Task>? checkpoint = null, string? expectedAccessControlDigest = null)
     {
         if (checkpoint != null) await checkpoint(token);
         EnsureRealPath(archivePath);
@@ -276,6 +287,9 @@ internal static class GameArchive
         var manifest = await ReadManifestAsync(reader, algorithm, token);
         if (roots != null && manifest.Entries.Any(entry => entry.Name == ModsRoot) && !roots.ContainsKey(ModsRoot))
             throw new InvalidDataException("The archive contains managed mods and needs a staging folder for them.");
+        if (roots != null && !StringComparer.OrdinalIgnoreCase.Equals(
+            AccessControlDigest(manifest.Entries, token), expectedAccessControlDigest))
+            throw new InvalidDataException("The archive's access permissions do not match the saved library record.");
 
         var directories = new List<(string Path, Entry Entry)>();
         var verificationProgress = new ProgressRange(progress, progressStart, 99, manifest.Entries);
@@ -337,6 +351,19 @@ internal static class GameArchive
         for (var index = directories.Count - 1; index >= 0; index--)
             RestoreMetadata(directories[index].Path, directories[index].Entry);
 
+        if (roots != null && expectedAccessControlDigest != null)
+        {
+            // Finish content verification first. Set parent permissions before their children's
+            // so Windows can propagate inherited rules before individual DACLs are verified.
+            foreach (var entry in manifest.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                if (checkpoint != null) await checkpoint(token);
+                if (entry.AccessControl is { } access)
+                    GameArchiveAccessControl.Restore(Resolve(roots, entry.Name), entry.Directory, access);
+            }
+        }
+
         progress?.Report(100);
         return manifest;
     }
@@ -358,7 +385,7 @@ internal static class GameArchive
             throw new InvalidDataException("The game archive manifest is damaged.", error);
         }
 
-        if (manifest == null || manifest.Version != Version || manifest.Algorithm != algorithm ||
+        if (manifest == null || manifest.Version is not (LegacyVersion or PermissionsVersion) || manifest.Algorithm != algorithm ||
             manifest.Entries == null || manifest.Entries.Count == 0 || manifest.Entries.Count > EntryLimit ||
             string.IsNullOrWhiteSpace(manifest.Executable))
             throw new InvalidDataException("The game archive uses an unsupported manifest version or algorithm.");
@@ -368,6 +395,7 @@ internal static class GameArchive
             throw new InvalidDataException("The archive executable is outside the game directory.");
 
         var seen = new Dictionary<string, Entry>(PathComparer);
+        var hasAccessControl = false;
         foreach (var entry in manifest.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -382,12 +410,48 @@ internal static class GameArchive
                   StringComparer.Ordinal.Equals(parent.Name, entry.Name[..separator]);
             if (!validParent || !seen.TryAdd(entry.Name, entry) || !ValidMetadata(entry))
                 throw new InvalidDataException($"The archive contains invalid or conflicting entry metadata: {entry.Name}");
+
+            if (entry.AccessControl is { } access)
+            {
+                if (manifest.Version != PermissionsVersion)
+                    throw new InvalidDataException("An older game archive cannot contain explicit access permissions.");
+                GameArchiveAccessControl.Validate(access, entry.Directory);
+                hasAccessControl = true;
+            }
         }
 
+        if (manifest.Version == PermissionsVersion && !hasAccessControl)
+            throw new InvalidDataException("The game archive is missing its access permissions.");
         if (!seen.TryGetValue(manifest.Executable, out var executable) || executable.Directory)
             throw new InvalidDataException("The archive does not contain its recorded executable.");
 
         return manifest;
+    }
+
+    private static string? AccessControlDigest(List<Entry> entries, CancellationToken token)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var found = false;
+        foreach (var entry in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if (entry.AccessControl is not { } access)
+                continue;
+            found = true;
+            hash.AppendData(entry.Directory ? "D"u8 : "F"u8);
+            AppendField(hash, entry.Name);
+            AppendField(hash, access);
+        }
+        return found ? Convert.ToHexString(hash.GetHashAndReset()) : null;
+
+        static void AppendField(IncrementalHash hash, string value)
+        {
+            var bytes = Encoding.UTF8.GetBytes(value);
+            Span<byte> length = stackalloc byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
+            hash.AppendData(length);
+            hash.AppendData(bytes);
+        }
     }
 
     private static bool ValidMetadata(Entry entry) =>
