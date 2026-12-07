@@ -62,7 +62,7 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
 
-The Game archives section configures the destination, algorithm and effort defaults for lossless game archives. It also lists archived games with original and compressed sizes and a Restore action. [Game archives](archives.md)
+The Game archives section configures the destination, algorithm, effort, and Windows restore ownership defaults for lossless game archives. It also lists archived games with original and compressed sizes and a Restore action. [Game archives](archives.md)
 
 Builds the Storage destination in Settings. The volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. It uses theme brushes, an accessible name, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
 

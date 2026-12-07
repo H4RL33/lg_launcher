@@ -12,7 +12,7 @@ The Archive and Restore actions run in the background and report progress, estim
 
 Storage lists archived games with a Restore action, the original size of the game content that was compressed, and the length of the compressed file on disk, including any mod data kept with the game. It reads legacy game sizes from the bounded archive manifest in the background. The list marks unavailable sizes and refreshes when archive or restore completes.
 
-If Windows cannot reproduce the owner of the game tree, the Archive dialog offers **Use my Windows account as owner on restore**. This is off for each new job. Opting in leaves the live installation untouched while the archive is written, preserves supported access rules, and uses the restore process's Windows owner for the new files. Restore repeats the ownership choice before extracting. The option applies to game files, while managed mod records follow their existing ownership rules.
+On Windows, **Use my Windows account as owner on restore** in Storage sets the initial choice for new archives. It starts off and the Archive dialog can override it for each game. Opting in leaves the live installation untouched while the archive is written, preserves supported access rules, and uses the restore process's Windows owner for the new files. Restore repeats the choice stored with that archive before extracting. The option applies to game files, while managed mod records follow their existing ownership rules.
 
 If the installation has managed mods, the confirmation offers an opt-in to remove them. Keeping mods archives their profile records and rollback files alongside the game. Removing mods applies the uninstall rules to a folder copy and retains edited managed configurations through the usual mod recovery data. [Managed mod transactions](mods.md#avalonialglauncherdesktopmodsmodtransactionsarchivescs)
 
@@ -37,6 +37,8 @@ Records one pending transaction in the active profile before publishing anything
 The Archives-only desktop fixture uses an isolated profile and game folder. It changes the per-game defaults, archives alongside the installation, checks both profile copies, and restores from Storage. It checks legacy size lookup, collision and codec mismatch handling, cancellation, and interrupted publication recovery. It also inspects grayscale card artwork and the Restore action. It scrolls to the Home Library before checking the archived badge on the virtualized portrait. It requests widths of 730, 1230 and 1600 DIPs for the options dialog, Storage, Home, a collection, and Game Details, capped by the display's working area. The fixture also runs the codec round-trip checks.
 
 [Desktop archive fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs) · [Build and test guide](../build-and-tests.md)
+
+The fixture also verifies that Storage saves the ownership default, an individual archive can override it, and changing it leaves existing archives governed by their recorded choice.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ArchivePause.Verification.cs`
 

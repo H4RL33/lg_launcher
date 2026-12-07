@@ -67,6 +67,20 @@ internal sealed partial class Launcher
             _library.Preferences.ArchiveInPlace, "The destination override changed the global archive defaults.");
         _library.Preferences.ArchiveInPlace = false;
 
+        Navigate(Page.Storage);
+        var ownerDefault = await ArchiveOwnerToggle();
+        Require(ownerDefault.IsChecked == false, "The owner default was enabled on an existing profile.");
+        ownerDefault.IsChecked = true;
+        Require(_store.Load().Preferences.ArchiveUseCurrentOwner, "Storage did not save the owner default.");
+        var overrideWork = ShowArchiveOptions(game, install, hasManagedMods: false);
+        var overrideDialog = ActiveModDialog!;
+        var ownerOverride = ArchiveOwnerChoice(overrideDialog);
+        Require(ownerOverride.IsChecked == true, "Archive did not start with the saved owner default.");
+        ownerOverride.IsChecked = false;
+        ArchiveSubmit(overrideDialog, "Archive");
+        Require((await overrideWork)?.UseCurrentOwner == false && _library.Preferences.ArchiveUseCurrentOwner,
+            "Changing the owner for one archive changed the saved default.");
+
         var archiveWork = ManageGameArchive(game);
         Require(ActiveModDialog is { } active && AutomationProperties.GetName(active) == "Archive game",
             "Archive did not open the options directly for the known game folder.");
@@ -99,10 +113,7 @@ internal sealed partial class Launcher
                 $"The in-place folder control changed height at width {size.Width}.");
             Capture(Path.Combine(root, $"archive-options-{size.Width}.png"));
         }
-        var ownerChoice = options.Body.Children.OfType<CheckBox>().Single(choice =>
-            Equals(choice.Content, "Use my Windows account as owner on restore"));
-        Require(ownerChoice.IsChecked != true, "The owner change was opted in automatically.");
-        ownerChoice.IsChecked = true;
+        Require(ArchiveOwnerChoice(options).IsChecked == true, "The archive dialog did not use the saved owner default.");
         ArchiveSubmit(options, "Archive");
         await archiveWork;
         var record = game.Archive ?? throw new InvalidOperationException("The Archive action did not save the archived game.");
@@ -119,6 +130,7 @@ internal sealed partial class Launcher
         Require(new LibraryStore(backup).Load().Games.Single(item => item.Id == game.Id).Archive == record,
             "The recovery profile did not record that the game was archived.");
 
+        DismissFooterFlyout();
         // The next.4 profile stored no size or algorithm. Read the same archive as that older profile would.
         game.Archive = record with { Algorithm = null, OriginalSize = null };
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
@@ -128,6 +140,10 @@ internal sealed partial class Launcher
             Navigate(Page.Storage);
             await WaitFor(() => Math.Abs(ClientSize.Width - size.Item1) < 3, "The archive settings window did not resize.");
             Capture(Path.Combine(root, $"storage-{size.Width}.png"));
+            var setting = await ArchiveOwnerToggle();
+            (setting.Parent as Control ?? setting).BringIntoView();
+            await Task.Delay(40);
+            Capture(Path.Combine(root, $"archive-owner-default-{size.Width}.png"));
             var expectedSizes = $"Original: {FormatWebTransferSize(payload.Length)} · Archive: {FormatWebTransferSize(new FileInfo(record.File).Length)}";
             await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == expectedSizes),
                 "Storage did not show the original game size and the actual archive length.");
@@ -191,6 +207,9 @@ internal sealed partial class Launcher
         }
 
         Navigate(Page.Storage);
+        (await ArchiveOwnerToggle()).IsChecked = false;
+        Require(!_store.Load().Preferences.ArchiveUseCurrentOwner && game.Archive == record,
+            "Changing the owner default changed an existing archive.");
         UpdateLayout();
         var restore = ArchiveButton(PageBody, $"Restore {game.Title}");
         restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -292,6 +311,19 @@ internal sealed partial class Launcher
             }, "The archive folder picker did not load the selected folder.");
             choose!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
+
+        async Task<ToggleSwitch> ArchiveOwnerToggle()
+        {
+            UpdateLayout();
+            ToggleSwitch? setting = null;
+            await WaitFor(() => (setting = PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+                .SingleOrDefault(toggle => AutomationProperties.GetName(toggle) == ArchiveOwnerLabel)) != null,
+                "The archive owner default did not attach.");
+            return setting!;
+        }
+
+        static CheckBox ArchiveOwnerChoice(ModalDialog dialog) => dialog.Body.Children.OfType<CheckBox>()
+            .Single(choice => Equals(choice.Content, ArchiveOwnerLabel));
 
         static Button ArchiveButton(Control surface, string name) => surface.GetVisualDescendants().OfType<Button>()
             .Single(button => AutomationProperties.GetName(button) == name);
