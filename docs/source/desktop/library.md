@@ -19,12 +19,23 @@ Recently played landscape cards and library portrait cards use grayscale artwork
 
 Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
 
+The Home library starts loading portraits for one additional row above and below the visible rows, where available. It also prepares the first row as the Library approaches the bottom of the Home viewport.
+
 Recently played lists every game whose launch timestamp falls within the saved month window, newest first. Its 16:9 cards use up to 268 DIP of the available width and show the artwork at full brightness. The left-aligned logo honours Use Game Logos and the position saved in Manage metadata. The fallback title stays centred vertically. The shelf requests and retains bounded artwork near the horizontal viewport, cancels requests when a card leaves that range, and releases artwork when the shelf closes. All three shelves hide horizontal scrollbars and support scrolling with accessible arrows or a horizontal input gesture when a row overflows. RSS supplies header settings and refresh actions.
 
 - **Depends on** the main window's page body, card factory and UI helpers, the recent RSS and collection card builders, the shared `LandscapeGameCard` and `SmoothScroll`, and the bounded artwork and logo decoders.
 - **Used by** the main view dispatcher, the RSS partial for its Home shelf, and the smoke tests for overflow, row sizing, and scroll behaviour.
 
 [Home source](../../../avalonia/LGLauncher.Desktop/Launcher.Home.cs) · [RSS](rss.md) · [Verification](verification.md)
+
+## `avalonia/LGLauncher.Desktop/HomeLibraryPanel.cs`
+
+Virtualizes Home's portrait rows inside the shared page scroller. It calculates the extent from the column width, row margins, and visible playtime captions. The extent stays stable as portraits arrive or rows are realized. The panel uses its effective viewport to find the buffered range and only requests a new measure on scroll when that range changes. A row with keyboard focus stays attached until focus leaves it and the range next updates.
+
+- **Depends on** Avalonia's `VirtualizingPanel` and item container generator, and on Home's portrait row sizing.
+- **Used by** Home's Library grid. The desktop fixture checks portrait preloading in both scroll directions, sort-position preservation, and fractional tile widths.
+
+[Home library panel](../../../avalonia/LGLauncher.Desktop/HomeLibraryPanel.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Collections.cs`
 

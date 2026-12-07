@@ -191,6 +191,7 @@ internal sealed partial class Launcher : Window
             if (!_startupComplete) await InitializeStartup(null);
             else if (!acceptedBeforeStartup) { StartWatcher(); Scan(); }
             if (_closed) return;
+            if (ConfiguredSocialService() is { } endpoint) RestoreSocialSession(endpoint);
             Render();
             RecoverPendingModsOnStartup();
             StartModCatalogRefresh();
@@ -227,7 +228,7 @@ internal sealed partial class Launcher : Window
             DisposeWebTransfers();
             DisposeWebBrowser();
             DialogHost.CloseAll();
-            SetSocialSession(null);
+            SetSocialSession(null, remember: false);
             _socialAccounts?.Dispose();
             _searchDelay.Stop();
             _rssTimer.Stop();
@@ -535,7 +536,7 @@ internal sealed partial class Launcher : Window
             IsModded = game.Archive == null && game.IsModded && !_library.Preferences.HideTileModIndicator,
             IsArchived = game.Archive != null,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
-            ShowPlaytime = TrackPlaytime && !_library.Preferences.HideTilePlaytime && game.PlaySeconds >= 60,
+            ShowPlaytime = ShowsTilePlaytime(game),
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
             ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
         };
@@ -544,6 +545,8 @@ internal sealed partial class Launcher : Window
         LoadCardArtwork(card, game);
         return card;
     }
+
+    private bool ShowsTilePlaytime(Game game) => TrackPlaytime && !_library.Preferences.HideTilePlaytime && game.PlaySeconds >= 60;
 
     private string GameCardTooltip(Game game)
     {
@@ -874,6 +877,8 @@ internal sealed partial class Launcher : Window
         {
             _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
+            CancelArtworkDepth();
+            ResetArtworkParallax(immediate: true);
             UpdateCaptureTracking();
             SocialGameStarted(game);
             ApplyGameplayTransferPreference();
@@ -925,7 +930,11 @@ internal sealed partial class Launcher : Window
             if (_rssRefreshPending) RequestRssRefresh();
         }
         Render();
-        if (returnedFromPlay) TryShowContributionReminder();
+        if (returnedFromPlay)
+        {
+            _ = LoadArtworkDepth();
+            TryShowContributionReminder();
+        }
         TryAutomaticUpdate();
     }
 

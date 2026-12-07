@@ -6,6 +6,8 @@ The footer's Notifications and Operations icons open a shared fly-out while the 
 
 ## `avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj`
 
+The Windows build bundles ONNX Runtime and DirectML for the opt-in artwork depth feature and embeds their licenses and notices directly from the pinned NuGet packages. The model file is fetched on demand into the user profile. [Artwork depth pipeline](steam.md#avalonialglauncherdesktopartworkdepthcs)
+
 Defines the desktop executable, assembly version, linked core sources, and embedded resources. It embeds the OptiScaler catalog, references the 7z reader, the Markdig release-notes parser, and the experimental web and transfer packages, and marks single-file publishes as eligible for the in-app updater. The Setup upgrade smoke harness uses `SetupFixtureAppId` to build disposable bundles for its unique per-user registration.
 
 The project embeds its MIT license as `LGLauncher.LICENSE.txt`, so the portable executable and the executable installed by Windows Setup carry the notice. [Project license](../../../LICENSE)

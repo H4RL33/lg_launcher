@@ -12,6 +12,8 @@ The desktop migration fixture opens Storage on an older profile, verifies the si
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.cs`
 
+The artwork depth check verifies bounded widescreen sizing and renders a two-depth fixture through the parallax shader. Appearance checks verify the opt-in default, saved preference, and Reduce Motion override. The migration harness keeps these fixtures independent of a live model download and GPU inference.
+
 Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
 The startup fixture requires the classic desktop lifetime before checking the main window, the splash window dismissal, and the status line.
@@ -26,7 +28,7 @@ The collection sidebar check opens a collection from its row, checks collection 
 
 The Library fixture opens Home, collapses and reopens the Library sidebar list, checks the plus signs and collection type chooser, and verifies that reverse sorting updates the list and Home grid together. A longer fixture checks the single sidebar viewport, reaching the last game, last collection, and Settings while offscreen rows remain virtualized. It verifies the adjacent game row buffer after successive scroll steps, checks that linked transfer status can wrap, and tests keyboard and automation scrolling. It captures both ends of the sidebar, the scrolled game list with transfer status, and the two collapsed headings at widths of 730, 1230, and 1600 DIPs. The collection grid fixture checks the modded portrait indicator.
 
-The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, artwork without a gradient, adjustable logo placement, title fallback, and the context menu. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels.
+The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, artwork without a gradient, adjustable logo placement, title fallback, and the context menu. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels. The portrait grid check scrolls down and back up, verifies both adjacent rows preload their artwork, and checks that distant rows stay virtualized.
 
 The App Behaviour fixture checks the rendering restart prompt in both directions, deferred restart, restart blocked during gameplay, the saved preference after reopening, and the software compositor. It checks that the Set process priority switch starts off and saves immediately in both directions, and captures Performance at three widths. It also verifies that the reset row dims while both prompts are pending and exercises the same prompt sequence used at startup.
 
