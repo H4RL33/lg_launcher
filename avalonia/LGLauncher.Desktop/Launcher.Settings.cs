@@ -119,8 +119,12 @@ internal sealed partial class Launcher
                             value => prefs.ReduceMotion = value, ApplyMotionPreference),
                         PreferenceToggle("Interactive Artwork Shift", "Shift game artwork as the pointer moves across the window.",
                             !prefs.DisableArtworkShift, value => prefs.DisableArtworkShift = !value,
-                            () => ResetArtworkParallax(immediate: true),
-                            overrideReason: () => prefs.ReduceMotion ? "Overridden by Reduce Motion." : null)
+                            ApplyArtworkDepthPreference,
+                            overrideReason: () => prefs.ReduceMotion ? "Overridden by Reduce Motion." : null),
+                        PreferenceToggle("Depth Parallax",
+                            "Downloads a 50 MB model for GPU depth on Game Details. Optimize fetched artwork in Storage can save disk space.",
+                            prefs.EnableArtworkDepth, value => prefs.EnableArtworkDepth = value, ApplyArtworkDepthPreference,
+                            overrideReason: ArtworkDepthOverride)
                     }
                 })
             }

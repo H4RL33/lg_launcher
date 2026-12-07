@@ -10,12 +10,20 @@ The titlebar **Sign in** button opens the account form. It explains that signing
 
 Copy places the original grouped number on the clipboard, including leading zeroes. On Windows the launcher supplies the format that excludes it from clipboard history and cloud sync. [Windows clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats)
 
-The launcher holds the bearer session in memory. Closing the form cancels pending enrollment and profile requests and clears the private number. Explicit sign-out clears the local session and attempts service-side revocation even if the form closes. A stale edit or an interrupted save response refetches the current profile so the player can review it before submitting again. Account setup and profile edits leave the saved game library untouched.
+On Windows, activation and sign-in save the bearer session in Credential Manager and request a remembered session from the service. Opening the launcher restores the saved session for the same Windows account, launcher profile, and service address. Portable and Setup updates reuse that scope. The first successful sync loads the account name and avatar. A temporary network failure leaves the saved session available. Explicit sign-out or disabling Social removes the saved session and attempts immediate service-side revocation. A rejected session is removed locally.
+
+Closing the form cancels pending enrollment and profile requests and clears the private number. A stale edit or an interrupted save response refetches the current profile so the player can review it before submitting again. Account setup and profile edits leave the saved game library untouched.
 
 - **Depends on** the shared modal controls, the main window lifetime, and the [HTTPS account client](../core.md#srcsocialaccountsclientcs).
 - **Used by** Settings and the isolated desktop fixture.
 
 [Social Tools source](../../../avalonia/LGLauncher.Desktop/Launcher.Social.cs)
+
+## `avalonia/LGLauncher.Desktop/SocialSessionStore.cs`
+
+Stores a bounded bearer session and its wire expiry as a generic Windows credential. The credential target hashes the profile directory and configured account service address. Credential Manager keeps it for the current Windows account on this machine. The store deletes malformed or expired entries on read. The launcher keeps the saved credential on normal shutdown and clears it on sign-out or when the service rejects the session.
+
+[Session store](../../../avalonia/LGLauncher.Desktop/SocialSessionStore.cs) · [Windows credential persistence](https://learn.microsoft.com/windows/win32/api/wincred/ns-wincred-credentialw)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Storage.cs`
 
@@ -69,7 +77,7 @@ Reads static PNG and JPEG sources below 100,000 bytes. The chooser recommends a 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Verification.cs`
 
-Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch in its shared settings panel. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. The proof fixture checks the CPU notice and holds verified submissions to inspect progress during new UIN creation and sign-in. It captures the account views and both switch states at 730, 1230, and up to 1600 DIPs within the current display's work area. Run the harness with `-SocialOnly`.
+Uses the in-memory HTTP contract fixture to exercise enrollment, profile and avatar editing, recovery after lost responses, titlebar sign-in, sign-out, and the saved Social switch in its shared settings panel. On Windows it restores a session from Credential Manager after clearing the in-memory state, verifies endpoint isolation, and checks that sign-out and disabling Social remove the saved credential. It checks both pending avatar directions, a received-request alert, all four presence labels, game-start deduplication, and friend removal. The proof fixture checks the CPU notice and holds verified submissions to inspect progress during new UIN creation and sign-in. It captures the account views and both switch states at 730, 1230, and up to 1600 DIPs within the current display's work area. Run the harness with `-SocialOnly`.
 
 Review images include the friend request states, accepted-friend presence changes, removal confirmation and empty roster, and the notification history flyout.
 

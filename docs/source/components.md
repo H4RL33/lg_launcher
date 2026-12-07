@@ -14,7 +14,7 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 ## `avalonia/LGLauncher.Components/Widgets.cs`
 
-`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width.
+`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width. The card and Home's virtualized row layout share the portrait height calculation and the caption's additional height.
 
 `GameCard.IsArchived` and `LandscapeGameCard.IsArchived` display the archive box using the same badge styling. The desktop host supplies desaturated artwork and selects the applicable portrait badge.
 

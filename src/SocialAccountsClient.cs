@@ -42,6 +42,7 @@ internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? re
     internal TimeSpan? RetryAfter { get; } = retryAfter;
     internal bool IsStorageQuotaExceeded => Status == HttpStatusCode.Conflict &&
         code is "storage_quota_exceeded" or "screenshot_quota_exceeded";
+    internal bool IsSessionLimitReached => Status == HttpStatusCode.Conflict && code == "session_limit_reached";
 }
 
 internal sealed partial class SocialAccountsClient : IDisposable
@@ -56,7 +57,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;
 
-    internal SocialAccountsClient(Uri endpoint, HttpMessageHandler? transport = null)
+    internal SocialAccountsClient(Uri endpoint, HttpMessageHandler? transport = null, bool rememberSessions = false)
     {
         if (ParseEndpoint(endpoint.AbsoluteUri) is not { } address)
             throw new ArgumentException("A valid HTTPS service address is required.", nameof(endpoint));
@@ -67,6 +68,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
             Timeout = TimeSpan.FromSeconds(12)
         };
         _http.DefaultRequestHeaders.Add(FriendCodeFormatHeader, NumericFriendCodeFormat);
+        if (rememberSessions) _http.DefaultRequestHeaders.Add("X-Loosey-Remember-Session", "1");
     }
 
     internal static Uri? ParseEndpoint(string? value)
@@ -187,10 +189,13 @@ internal sealed partial class SocialAccountsClient : IDisposable
     {
         using var response = await Send(HttpMethod.Post, path, expected, token, body: body).ConfigureAwait(false);
         var session = await Read<SocialSession>(response, token).ConfigureAwait(false);
-        if (!ValidToken(session.AccessToken) || session.ExpiresAt == default)
+        if (!IsValidSession(session))
             throw new InvalidDataException("The service returned an invalid session.");
         return session;
     }
+
+    internal static bool IsValidSession(SocialSession session) =>
+        ValidToken(session.AccessToken) && session.ExpiresAt != default;
 
     private static bool ValidToken(string? token) => token is { Length: >= 32 and <= 512 } &&
         token.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.' or '~' or '+' or '/' or '=');

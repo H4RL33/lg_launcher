@@ -386,3 +386,96 @@ Deno.test("account requests, permissions, revisions, and limits work with the da
         await database.close();
     }
 });
+
+Deno.test("remembered credentials survive idle and absolute expiry but sign-out revokes them", async () => {
+    const database = new PGlite();
+    try {
+        await database.exec(
+            "create role anon; create role authenticated; create role service_role bypassrls",
+        );
+        const migrations = [
+            migration,
+            avatarMigration,
+            new URL("../migrations/20261130073501_loosey_social_friends.sql", import.meta.url),
+            new URL("../migrations/20261130075723_loosey_social_request_alerts.sql", import.meta.url),
+            new URL("../migrations/20261130091436_loosey_social_proof_admission.sql", import.meta.url),
+            new URL("../migrations/20261205140925_loosey_remembered_sessions.sql", import.meta.url),
+        ];
+        for (const file of migrations) await database.exec(await Deno.readTextFile(file));
+        await database.exec("set role service_role");
+        const handler = createSocialHandler({
+            projectUrl: "https://fixture.example",
+            serviceKey: "fixture-key",
+            verifierKey: "42".repeat(32),
+            fetch: async (_url, init) => {
+                const { command } = JSON.parse(String(init?.body));
+                const { rows: [row] } = await database.query<{ response: unknown }>(
+                    "select public.loosey_social_v1($1::jsonb) as response",
+                    [JSON.stringify(command)],
+                );
+                return Response.json(row.response);
+            },
+        });
+
+        function call(method: string, route: string, body?: object, token?: string, remember = false) {
+            const headers = new Headers({ "cf-connecting-ip": "192.0.2.5" });
+            if (body) headers.set("content-type", "application/json");
+            if (token) headers.set("authorization", `Bearer ${token}`);
+            if (remember) headers.set("x-loosey-remember-session", "1");
+            return handler(new Request(`https://fixture.example/social/v1/${route}`, {
+                method,
+                headers,
+                body: body && JSON.stringify(body),
+            }));
+        }
+
+        const offer = await expectStatus(await call("POST", "registrations", {}), 201, "Reserve").json();
+        const activated = await expectStatus(
+            await call("POST", "registrations/activate", { uin: offer.uin, enrollmentToken: offer.enrollmentToken }, undefined, true),
+            201,
+            "Remembered activation",
+        ).json();
+        const legacy = await expectStatus(
+            await call("POST", "sessions", { uin: offer.uin }),
+            200,
+            "Legacy sign-in",
+        ).json();
+        check(new Date(activated.expiresAt).getUTCFullYear() === 9999, "Remembered activation uses a v1-compatible expiry");
+        check(await futureStatus(activated.accessToken) === 200, "Remembered activation is still valid after 30 idle days");
+        check(await futureStatus(legacy.accessToken) === 401, "Older clients keep the temporary session policy");
+        expectStatus(await call("DELETE", "session", undefined, legacy.accessToken), 204, "Sign out temporary session");
+
+        const signedIn = await expectStatus(
+            await call("POST", "sessions", { uin: offer.uin }, undefined, true),
+            200,
+            "Remembered sign-in",
+        ).json();
+        check(await futureStatus(signedIn.accessToken) === 200, "Remembered sign-in is still valid after 30 idle days");
+        await database.exec(`
+            insert into social_private.sessions (digest, account_id, expires_at, valid_until)
+            select repeat(md5(device::text), 2), accounts.id, 'infinity', 'infinity'
+            from social_private.accounts accounts cross join generate_series(1, 6) as device
+        `);
+        const full = await expectStatus(
+            await call("POST", "sessions", { uin: offer.uin }, undefined, true),
+            409,
+            "Remembered session capacity",
+        ).json();
+        check(full.code === "session_limit_reached", "A full account asks the user to sign out on another device");
+        expectStatus(await call("DELETE", "session", undefined, activated.accessToken), 204, "Sign out remembered session");
+        check(await futureStatus(activated.accessToken) === 401, "Revoked bearer cannot be restored");
+        check(await futureStatus(signedIn.accessToken) === 200, "Sign-out leaves other devices signed in");
+        expectStatus(await call("POST", "sessions", { uin: offer.uin }, undefined, true), 200, "Sign in to freed slot");
+
+        async function futureStatus(token: string): Promise<number> {
+            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+            const { rows: [row] } = await database.query<{ response: { status: number } }>(
+                "select social_private.handle_session($1::jsonb, now() + interval '30 days') as response",
+                [JSON.stringify({ action: "get", sessionDigest: new Uint8Array(digest).toHex() })],
+            );
+            return row.response.status;
+        }
+    } finally {
+        await database.close();
+    }
+});

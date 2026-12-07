@@ -2,9 +2,9 @@
 
 [Source map](README.md) · [Desktop accounts](desktop/social.md) · [Account design](../superpowers/specs/2026-11-29-v0.2-social-accounts-design.md) · [Proof-of-work benchmark and plan](../superpowers/plans/2026-11-30-social-proof-of-work.md)
 
-The Loosey Accounts project hosts the v0.2 enrollment, profile, friends, and presence routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default and contacts it when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
+The Loosey Accounts project hosts the v0.2 enrollment, profile, friends, and presence routes. The launcher uses `https://ixmedxkwhustkwcbzttc.supabase.co/functions/v1/social/` by default. It contacts the service when restoring a remembered session or when a player chooses to enroll or sign in. Override it with `LG_LAUNCHER_SOCIAL_URL` when pointing a development build at another HTTPS account service. The in-memory account fixture runs independently of Supabase.
 
-The launcher solves a proof-of-work challenge before UIN reservation and sign-in. Account creation then activates the offer and displays the new number after the server confirms the session. An unactivated offer expires automatically.
+The launcher solves a proof-of-work challenge before UIN reservation and sign-in. Account creation then activates the offer and displays the new number after the server confirms the session. An unactivated offer expires automatically. Windows builds with protected storage request remembered sessions by sending `X-Loosey-Remember-Session: 1` on activation and sign-in. Apply the remembered-session migration and deploy the updated Edge Function before distributing a build that relies on indefinite sign-in.
 
 `GET /v1/me/storage` returns `{ usedBytes, limitBytes }` for the account identified by the live bearer. It uses the same session refresh, admission checks, and private response headers as `GET /v1/me`. The 1,000,000,000-byte limit covers shared screenshots, saved avatar pixels, and the UTF-8 bytes of the saved username and bio. Profile and screenshot requests that would increase usage beyond the limit return `409` with `storage_quota_exceeded`.
 
@@ -95,7 +95,17 @@ Apply the migration before deploying the updated Edge Function. The client reque
 
 [Numeric friend-code migration](../../supabase/migrations/20261130183912_loosey_numeric_friend_codes.sql)
 
+## `supabase/migrations/20261205140925_loosey_remembered_sessions.sql`
+
+Issues a bearer with an indefinite lifetime when the client requests a remembered session. PostgreSQL stores infinity for both validity times, and the response uses a year-9999 expiry that existing v1 clients can parse. Older clients and earlier sessions keep their original expiry rules. A remembered session counts toward the existing eight-session limit. If every slot holds a remembered session, issuance returns `409 session_limit_reached` until a session is revoked. Signing out removes only the presented bearer.
+
+The hosted Loosey Accounts migration history records this SQL as `20261205142254_loosey_remembered_sessions`, the version assigned by the Supabase migration connector. Treat that version and the repository file as the same migration when checking deployment history.
+
+[Remembered-session migration](../../supabase/migrations/20261205140925_loosey_remembered_sessions.sql)
+
 ## `supabase/tests/accounts.ts`
+
+The remembered-session fixture also exercises the new migration through the real HTTP handler and checks the bearer after a simulated 30 idle days, after revocation, and at the concurrent-session limit.
 
 Drives the Edge Function against an ephemeral PostgreSQL database using PGlite. It checks public role isolation, enrollment and sign-in, per-account profile ownership, strong revisions, atomic avatar updates, revocation, and the distributed candidate allowance. Run it from the repository root with Deno.
 

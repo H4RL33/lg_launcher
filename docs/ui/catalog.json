@@ -793,7 +793,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Artwork.cs",
-      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Pointer motion is applied by the host.",
+      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. The host can use cached depth maps for opt-in Windows GPU parallax.",
       "symbols": [
         "ArtworkLayer",
         "UpdateCrop",
@@ -1194,7 +1194,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position.",
+      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Preloads one additional row of portraits on each side of the viewport where available. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1386,7 +1386,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.Widget.cs",
-      "summary": "Shows Sign in or the current account next to the window controls while Social is enabled. The account drop-down opens Profile or Friends and separates Sign out.",
+      "summary": "Shows Sign in or the current account next to the window controls while Social is enabled. Windows restores the saved account after reopening the launcher. The account drop-down opens Profile or Friends and separates Sign out.",
       "symbols": ["InitializeSocialWidget", "OpenSocialMenu", "ShowSocialFriends"],
       "related": ["component.social-avatar", "component.frosted-context-menu", "style.button.quiet", "pattern.desktop.social-friends"]
     },

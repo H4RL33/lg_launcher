@@ -161,13 +161,23 @@ internal sealed partial class Launcher
         var scale = 1 + 2.15 * Math.Max(maxShiftX / size.Width, maxShiftY / size.Height);
         var motion = TransformOperations.CreateBuilder(2);
         motion.AppendScale(scale, scale);
-        motion.AppendTranslate(-x * maxShiftX, -y * maxShiftY);
-        ArtworkHost.Transitions ??= _artworkParallaxMotion;
+        var shift = new Vector(-x * maxShiftX, -y * maxShiftY);
+        if (_artwork.HasDepth)
+        {
+            _artwork.ShiftDepth(shift);
+            ArtworkHost.Transitions = null;
+        }
+        else
+        {
+            motion.AppendTranslate(shift.X, shift.Y);
+            ArtworkHost.Transitions ??= _artworkParallaxMotion;
+        }
         ArtworkHost.RenderTransform = motion.Build();
     }
 
     private void ResetArtworkParallax(bool immediate = false)
     {
+        _artwork.ShiftDepth(default);
         if (immediate || !_motion) ArtworkHost.Transitions = null;
         ArtworkHost.RenderTransform = TransformOperations.Identity;
     }
@@ -383,8 +393,10 @@ internal sealed partial class Launcher
         }
     }
 
-    private void SetArtwork(Bitmap? picture, ArtworkFraming? framing, Bitmap? glass = null, Color? accent = null)
+    private void SetArtwork(Bitmap? picture, ArtworkFraming? framing, Bitmap? glass = null, Color? accent = null, string? depthSource = null)
     {
+        CancelArtworkDepth();
+        _artworkDepthSource = depthSource;
         ResetArtworkParallax(immediate: true);
         _framing = framing;
         _artworkAccent = accent;
@@ -560,7 +572,8 @@ internal sealed partial class Launcher
                 glass?.Dispose();
                 return false;
             }
-            SetArtwork(decoded, framing, glass, accent);
+            SetArtwork(decoded, framing, glass, accent, path);
+            _ = LoadArtworkDepth();
             return true;
         }
         catch (Exception error) when (IsArtworkError(error)) { return false; }
@@ -901,6 +914,24 @@ internal sealed partial class Launcher
         public double Radius { get; init; }
         public Bitmap? Picture { get; private set; }
         public Rect Crop { get; private set; } = new(0, 0, 1, 1);
+        private ArtworkDepthFrame? _depth;
+        private Vector _depthShift;
+        public bool HasDepth => _depth != null;
+
+        public void SetDepth(ArtworkDepthFrame? frame)
+        {
+            var old = _depth;
+            _depth = frame;
+            old?.Dispose();
+            ShiftDepth(default);
+        }
+
+        public void ShiftDepth(Vector shift)
+        {
+            if (_depthShift == shift) return;
+            _depthShift = shift;
+            InvalidateVisual();
+        }
 
         public void SetPicture(Bitmap? picture)
         {
@@ -918,6 +949,11 @@ internal sealed partial class Launcher
         public override void Render(DrawingContext context)
         {
             if (Picture == null || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            if (_depth is { } depth && _depthShift != default)
+            {
+                context.Custom(depth.Draw(new Rect(Bounds.Size), Crop, _depthShift));
+                return;
+            }
             var size = Picture.Size;
             var source = new Rect(Crop.X * size.Width, Crop.Y * size.Height, Crop.Width * size.Width, Crop.Height * size.Height);
             var destination = new Rect(Bounds.Size);

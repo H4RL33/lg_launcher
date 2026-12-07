@@ -37,7 +37,9 @@ internal sealed partial class Launcher
 
         var numbers = new Queue<string>(["0027418300495310", "0030123456789102", "0093154802115732"]);
         using var fixture = new SocialAccountsFixture(null, numbers.Dequeue);
-        _socialAccounts = new SocialAccountsClient(new Uri("https://social.fixture/"), fixture);
+        var endpoint = new Uri("https://social.fixture/");
+        _socialAccounts = new SocialAccountsClient(endpoint, fixture);
+        RestoreSocialSession(endpoint);
         UpdateSocialWidget();
         Press(SocialSettingsRow()!);
         UpdateLayout();
@@ -143,6 +145,9 @@ internal sealed partial class Launcher
             "Social Tools did not refetch a profile after a lost save response.");
         Press(ActionNamed("Sign out"));
         await WaitFor(() => VisibleStatus("Signed out."), "Social Tools did not report sign-out.");
+        if (OperatingSystem.IsWindows())
+            Require(new SocialSessionStore(Program.DataDirectory, endpoint).Load() == null,
+                "Signing out kept a saved credential.");
         FieldNamed("Private sign-in number")!.Text = copiedNumber;
         Press(ActionNamed("Sign in"));
         await WaitFor(() => FieldNamed("Username")?.Text == "Fixture Player" && _socialProfile?.FriendCode == code,
@@ -151,6 +156,21 @@ internal sealed partial class Launcher
         dialog.Close();
         await opened;
         var client = _socialAccounts!;
+        if (OperatingSystem.IsWindows())
+        {
+            var signedIn = _socialSession!;
+            var store = new SocialSessionStore(Program.DataDirectory, endpoint);
+            Require(store.Load()?.AccessToken == signedIn.AccessToken &&
+                new SocialSessionStore(Program.DataDirectory, new Uri("https://other.fixture/")).Load() == null,
+                "Sign-in was not saved for the current profile and endpoint only.");
+            SetSocialSession(null, remember: false);
+            RestoreSocialSession(endpoint);
+            Require(_socialSession?.AccessToken == signedIn.AccessToken && _socialWidgetUsername?.Text == "Account",
+                "Reopening the launcher did not restore the Windows session.");
+            await RefreshSocialFriends(CancellationToken.None);
+            await WaitFor(() => _socialWidgetUsername?.Text == "Fixture Player" && _socialAvatar != null,
+                "The restored session did not load the account name and avatar.");
+        }
         var peerOffer = await client.BeginEnrollment(CancellationToken.None);
         var peer = await client.Activate(peerOffer, CancellationToken.None);
         var peerProfile = await client.GetProfile(peer, CancellationToken.None);
@@ -223,6 +243,9 @@ internal sealed partial class Launcher
         Require(!SocialEnabled && !SocialProfileButton.IsVisible && _socialSession == null &&
             _socialFriends == null && _socialNotificationRecipient == null,
             "Disabling Social left the account widget, session, friends, or notifications active.");
+        if (OperatingSystem.IsWindows())
+            Require(new SocialSessionStore(Program.DataDirectory, endpoint).Load() == null,
+                "Disabling Social kept a saved credential.");
         Require((await File.ReadAllTextAsync(profile)).Contains("\"DisableSocialTools\"", StringComparison.Ordinal),
             "Disabling Social did not save the preference.");
         Press(SocialProfileButton);

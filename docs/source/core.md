@@ -79,6 +79,8 @@ Implements the provider-neutral HTTPS account contract for enrollment, activatio
 
 The signed-in account storage read validates a fixed 1,000,000,000-byte limit and a nonnegative measured usage value. The client reads a bounded conflict response to identify storage quota errors on profile and screenshot writes.
 
+Callers with protected session storage request a remembered bearer through the account service header. The client recognizes the account's active-session limit and validates the expiry and bearer format when reading an issued session.
+
 ## `src/SocialAccountsClient.Proof.cs`
 
 Requests an action-bound challenge from `POST /v1/challenges`, validates the wire format and difficulty, and runs the 32-stage SHA-256 solve on one background worker. Completion reports the number of accepted stages to the caller. The worker checks cancellation between batches and stops when the challenge expires. A service that answers the challenge request with `404` uses the legacy request path. A malformed challenge, a throttled request, or a rejected proof returns the error to the caller.

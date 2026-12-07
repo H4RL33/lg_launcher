@@ -224,6 +224,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool DisableArtworkAccent { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ReduceMotion { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableArtworkShift { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool EnableArtworkDepth { get; set; }
         [DataMember] public bool UseGameLogos { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PlayThemeMusic { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisablePlaytimeTracking { get; set; }

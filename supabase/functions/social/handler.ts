@@ -42,6 +42,7 @@ interface Command extends Partial<RequestError> {
     activityId?: string;
     proofNonce?: string;
     proofExpiresAt?: string;
+    rememberSession?: boolean;
 }
 
 interface ParsedBody {
@@ -132,7 +133,8 @@ function rpcRejection(result: RpcResult, publicRejection: string): Response {
         case 401:
             return error(401, publicRejection);
         case 409:
-            return result.error === "invalid_proof" || result.error === "storage_quota_exceeded"
+            return result.error === "invalid_proof" || result.error === "storage_quota_exceeded" ||
+                    result.error === "session_limit_reached"
                 ? error(409, result.error)
                 : error(503, "unavailable");
         case 412:
@@ -581,6 +583,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         }
 
         const accessToken = randomHex(32);
+        if (request.headers.get("x-loosey-remember-session") === "1") command.rememberSession = true;
         [command.verifier, command.sessionDigest] = await Promise.all([
             keyedDigest(root, `loosey-social/v1:uin:${digits}`),
             tokenDigest(accessToken),

@@ -44,6 +44,8 @@ public sealed class LibraryRow : TemplatedControl
 
 public sealed class GameCard : TemplatedControl
 {
+    public const double PlaytimeCaptionHeight = 13;
+
     public static readonly StyledProperty<string> TitleProperty =
         AvaloniaProperty.Register<GameCard, string>(nameof(Title), "");
     public static readonly StyledProperty<string> PlaytimeProperty =
@@ -76,9 +78,11 @@ public sealed class GameCard : TemplatedControl
     public void SizeArtworkForWidth(double width)
     {
         if (!double.IsFinite(width) || width <= 2) return;
-        ArtworkHeight = (width - 2) * 1.5;
+        ArtworkHeight = PortraitHeight(width);
         PseudoClasses.Set(":compact", width < 64);
     }
+
+    public static double PortraitHeight(double width) => Math.Max(0, (width - 2) * 1.5);
 
     public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string Playtime { get => GetValue(PlaytimeProperty); set => SetValue(PlaytimeProperty, value); }
