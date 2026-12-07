@@ -1247,6 +1247,10 @@ internal sealed partial class Launcher
                 scroll.Offset = default;
                 await WaitFor(() => scroll.Viewport.Height > 0 && InsideViewport(HomeNav) &&
                     !InsideViewport(CollectionsSectionHeader), "The expanded Library did not extend beyond the top of the sidebar.");
+                var standardRowHeight = (double)this.FindResource("LG.SidebarRowHeight")!;
+                await WaitFor(() => LibraryGames.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
+                    InsideViewport(row) && Math.Abs(row.Bounds.Height - standardRowHeight) < 1),
+                    "The sidebar did not display a game at the standard row height.");
                 Require(scroll.Extent.Width <= scroll.Viewport.Width + 1 &&
                     LibraryGames.GetRealizedContainers().Count() < games.Length,
                     "The sidebar scrolled horizontally or realized offscreen games.");
@@ -1428,23 +1432,21 @@ internal sealed partial class Launcher
                 await Task.Delay(40);
                 UpdateLayout();
                 await VerifySidebarReveal(LibrarySectionHeader, LibrarySectionClip, LibrarySection, "library");
-                SidebarScroll.Offset = default;
-                await WaitFor(() => LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().Any(row => row.Bounds.Height > 0),
-                    "The Library sidebar did not realize its visible game row.");
-                var gameRowHeight = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().First(row => row.Bounds.Height > 0).Bounds.Height;
-
                 await VerifySidebarReveal(CollectionsSectionHeader, CollectionsSectionClip, CollectionsSection, "collections");
-                await WaitFor(() => LibraryCollections.GetVisualDescendants().OfType<ListBoxItem>().Count() == _library.Collections.Count,
-                    "The Collections sidebar did not realize the fixture collection rows.");
-                var collectionRows = LibraryCollections.GetVisualDescendants().OfType<ListBoxItem>().ToArray();
-                Require(collectionRows.Length == _library.Collections.Count && collectionRows.Count(row => row.IsSelected) == 1 &&
-                    collectionRows.All(row => row.Bounds.Height == gameRowHeight) &&
-                    LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
+                var standardRowHeight = (double)this.FindResource("LG.SidebarRowHeight")!;
+                var selectedRows = 0;
+                Require(LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
                     LibraryCollections.TranslatePoint(default, SidebarLists)!.Value.Y,
-                    "Collections did not follow the Library and match its row height.");
-                Capture(Path.Combine(previews, $"sidebar-collections-{size.Width}.png"));
-                foreach (var row in collectionRows)
+                    "Collections did not follow the Library in the shared sidebar.");
+                for (var index = 0; index < LibraryCollections.ItemCount; index++)
                 {
+                    LibraryCollections.ScrollIntoView(index);
+                    await WaitFor(() => LibraryCollections.ContainerFromIndex(index) is ListBoxItem { Bounds.Height: > 0 },
+                        $"The Collections list did not realize row {index} at width {size.Width}.");
+                    var row = (ListBoxItem)LibraryCollections.ContainerFromIndex(index)!;
+                    Require(Math.Abs(row.Bounds.Height - standardRowHeight) < 1,
+                        $"The collection row {index} did not match the shared sidebar row height.");
+                    if (row.IsSelected) selectedRows++;
                     var item = (SidebarCollection)row.Content!;
                     var icon = row.GetVisualDescendants().OfType<SymbolIcon>().Single();
                     var expected = item.Collection.IsDynamic
@@ -1454,6 +1456,8 @@ internal sealed partial class Launcher
                         Equals(icon.Data, expected), $"The {item.Title} sidebar icon did not match its collection type " +
                         $"(size {icon.Bounds.Size}, matching symbol {Equals(icon.Data, expected)}).");
                 }
+                Require(selectedRows == 1, "The sidebar did not select the open collection.");
+                Capture(Path.Combine(previews, $"sidebar-collections-{size.Width}.png"));
                 var picker = SortPicker();
                 var menu = PreferenceMenu(picker);
                 picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
