@@ -8,6 +8,8 @@ To receive this release, choose **Next preview** in **Settings ? About ? Version
 
 ## Changed
 
+- Download Windows Setup to install or update this preview. If you have a portable copy, close it and run Setup to continue with your existing profile.
+
 - **Archive** opens directly with the game's known folder. Switching **Archive in place** keeps the destination control the same height. Hover over a truncated path to see the full destination.
 - Manage the watched library folder from **Operations**, where you can start a rescan, follow its progress, or cancel it.
 
