@@ -1498,11 +1498,17 @@ internal sealed partial class Launcher
                 await Task.Delay(40);
                 UpdateLayout();
                 await VerifySidebarReveal(LibrarySectionHeader, LibrarySectionClip, LibrarySection, "library");
+                SidebarScroll.Offset = default;
+                await WaitFor(() => LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().Any(row => row.Bounds.Height > 0),
+                    "The Library sidebar did not realize its visible game row.");
+                var gameRowHeight = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().First(row => row.Bounds.Height > 0).Bounds.Height;
+
                 await VerifySidebarReveal(CollectionsSectionHeader, CollectionsSectionClip, CollectionsSection, "collections");
-                var gameRow = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().First();
+                await WaitFor(() => LibraryCollections.GetVisualDescendants().OfType<ListBoxItem>().Count() == _library.Collections.Count,
+                    "The Collections sidebar did not realize the fixture collection rows.");
                 var collectionRows = LibraryCollections.GetVisualDescendants().OfType<ListBoxItem>().ToArray();
                 Require(collectionRows.Length == _library.Collections.Count && collectionRows.Count(row => row.IsSelected) == 1 &&
-                    collectionRows.All(row => row.Bounds.Height == gameRow.Bounds.Height) &&
+                    collectionRows.All(row => row.Bounds.Height == gameRowHeight) &&
                     LibraryGames.TranslatePoint(new Point(0, LibraryGames.Bounds.Height), SidebarLists)!.Value.Y <
                     LibraryCollections.TranslatePoint(default, SidebarLists)!.Value.Y,
                     "Collections did not follow the Library and match its row height.");
