@@ -231,7 +231,10 @@ internal sealed partial class Launcher
         var choose = ActionButton("Choose folder", () => Pick(ChooseFolder));
         var stop = ActionButton("Stop watching", () => Pick(() => ChangeFolder(null)), "quiet");
         stop.IsVisible = _library.Folder != null;
-        body.Children.Add(Actions(choose, stop));
+        var rescan = ActionButton("Rescan", () => Pick(RescanLibraryFolder), "quiet");
+        rescan.IsVisible = _library.Folder != null;
+        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
+        body.Children.Add(Actions(choose, rescan, stop));
         if (_library.IgnoredPaths.Count > 0)
             body.Children.Add(ActionButton("Restore ignored discoveries", () => Pick(() =>
             {

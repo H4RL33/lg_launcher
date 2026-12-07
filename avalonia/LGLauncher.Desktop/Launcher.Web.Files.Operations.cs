@@ -290,6 +290,7 @@ internal sealed partial class Launcher
         if (!WebQuickAccessPathComparer.Equals(actions.OperationFolder, folder)) return;
         _webFileOperationsActive++;
         actions.OperationPending = true;
+        view.NewDirectory.IsEnabled = false;
         actions.OperationChanged?.Invoke();
         try
         {
@@ -314,6 +315,7 @@ internal sealed partial class Launcher
         {
             _webFileOperationsActive--;
             actions.OperationPending = false;
+            view.NewDirectory.IsEnabled = actions.CanModifyFolder;
             actions.OperationChanged?.Invoke();
         }
     }

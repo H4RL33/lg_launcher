@@ -44,10 +44,9 @@ internal sealed partial class Launcher
                     "Restarting with hardware rendering disabled still exposed GPU rendering.");
             }
             StartWatcher();
-            Require(BuildLibraryWatchControls().Content is WrapPanel watchControls &&
-                watchControls.Children.OfType<Button>().Any(button =>
-                    AutomationProperties.GetName(button) == "Manage library folder" &&
-                    Equals(ToolTip.GetTip(button), _library.Folder ?? "Choose a library folder")),
+            Require(ManageLibraryWatch.IsEffectivelyVisible &&
+                AutomationProperties.GetName(ManageLibraryWatch) == "Manage library folder" &&
+                Equals(ToolTip.GetTip(ManageLibraryWatch), _library.Folder ?? "Choose a library folder"),
                 "The existing watched folder setting did not render.");
             if (_library.Games.FirstOrDefault() is { } existing)
             {
@@ -309,7 +308,8 @@ internal sealed partial class Launcher
         Require(Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop &&
             _startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
             AutomationProperties.GetName(OpenReviews) == "1 item for review" &&
-            Grid.GetColumn(OpenReviews) == 0 && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
+            Grid.GetColumn(ManageLibraryWatch) == 0 &&
+            Grid.GetColumn(ManageLibraryWatch) < Grid.GetColumn(OpenReviews) && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
             "Startup did not complete or the status line is out of order.");
         await VerifyLibraryScanOperations(Path.GetDirectoryName(preview)!);
 
@@ -1154,16 +1154,23 @@ internal sealed partial class Launcher
     private async Task VerifyCollectionCards(GameCollection dynamicCollection, string preview)
     {
         var manual = _library.Collections.Single(collection => !collection.IsDynamic);
+        var sampleCollections = Enumerable.Range(1, 6).Select(index => new GameCollection
+        {
+            Name = $"Collection fixture {index}",
+        }).ToArray();
         var extra = new[] { 620, 1623730, 3489700 }.Select(app => new Game
         {
-            Title = $"Preview {app}", SteamId = app, CollectionIds = [manual.Id]
+            Title = $"Preview {app}", SteamId = app, CollectionIds = [manual.Id, .. sampleCollections.Select(collection => collection.Id)]
         }).ToArray();
+        var windowSize = (Width, Height);
+        _library.Collections.AddRange(sampleCollections);
         _library.Games.AddRange(extra);
         try
         {
             Navigate(Page.Collections);
             UpdateLayout();
-            var tiles = PageBody.Children.OfType<UniformGrid>().Single().Children.OfType<Border>()
+            var grid = PageBody.Children.OfType<UniformGrid>().Single();
+            var tiles = grid.Children.OfType<Border>()
                 .Select(host => host.Child).OfType<CollectionCard>().ToArray();
             var manualTile = tiles.Single(tile => tile.Title == manual.Name);
             var dynamicTile = tiles.Single(tile => tile.Title == dynamicCollection.Name);
@@ -1178,12 +1185,62 @@ internal sealed partial class Launcher
                 !manualTile.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "DynamicBadge").IsVisible &&
                 !dynamicTile.GetVisualDescendants().OfType<Button>().Any(),
                 "The collection badges were incorrect or the collection card included a separate button.");
-            Capture(Path.Combine(Path.GetDirectoryName(preview)!, "collection-mosaic.png"));
+            var captures = Path.GetDirectoryName(preview)!;
+            Capture(Path.Combine(captures, "collection-mosaic.png"));
+            foreach (var size in new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) })
+            {
+                (Width, Height) = size;
+                await Task.Delay(85);
+                UpdateLayout();
+                var last = tiles[grid.Columns - 1];
+                Require(grid.Bounds.Width > 0 && Math.Abs(grid.Bounds.Width - PageBody.Bounds.Width) <= 1 &&
+                    tiles.All(card => card.Bounds.Width > 0 && Math.Abs(card.Bounds.Width / card.Bounds.Height - 5d / 4) < .01) &&
+                    last.TranslatePoint(default, grid) is { } position && Math.Abs(position.X + last.Bounds.Width - grid.Bounds.Width) <= 1,
+                    $"Collections did not preserve its card ratio and fill the row at {size.Width} DIP.");
+                Capture(Path.Combine(captures, $"collection-aspect-{size.Width}.png"));
+                var shortBounds = await CaptureTip("IXION", "short", size.Width);
+                var multilineBounds = await CaptureTip("IXION\nLast launched 30/11/2026\nArchived", "multiline", size.Width);
+                var longBounds = await CaptureTip(String.Concat(Enumerable.Repeat("A long tooltip needs enough room to wrap. ", 8)),
+                    "wrapped", size.Width);
+                Require(shortBounds.Width < multilineBounds.Width && multilineBounds.Height > shortBounds.Height &&
+                    longBounds.Width > 350 && longBounds.Width <= 481 && longBounds.Height > multilineBounds.Height,
+                    $"Tooltips did not size to their content at {size.Width} DIP.");
+            }
             dynamicTile.Command!.Execute(null);
             Require(_collection == dynamicCollection, "The full collection card did not open the matching collection.");
+
+            async Task<Size> CaptureTip(string text, string description, int width)
+            {
+                var anchor = tiles[0];
+                var original = ToolTip.GetTip(anchor);
+                ToolTip.SetTip(anchor, text);
+                ToolTip.SetPlacement(anchor, PlacementMode.Bottom);
+                ToolTip.SetIsOpen(anchor, true);
+                try
+                {
+                    var tip = OpenedPopups.Where(popup => popup.PlacementTarget == anchor)
+                        .Select(popup => popup.Child).OfType<ToolTip>().Single();
+                    await WaitFor(() => tip.Opacity == 1 && tip.Bounds.Width > 0, "The collection tooltip did not open.");
+                    var label = tip.GetVisualDescendants().OfType<TextBlock>().Single(content => content.Text == text);
+                    var lastLine = label.TextLayout.TextLines[^1];
+                    Require(label.Bounds.Height + 1 >= label.TextLayout.Height &&
+                        lastLine.FirstTextSourceIndex + lastLine.Length >= text.Length,
+                        $"The {description} tooltip clipped its text at {width} DIP.");
+                    CaptureControl(tip, Path.Combine(captures, $"collection-tooltip-{description}-{width}.png"));
+                    return tip.Bounds.Size;
+                }
+                finally
+                {
+                    ToolTip.SetIsOpen(anchor, false);
+                    ToolTip.SetPlacement(anchor, PlacementMode.Pointer);
+                    ToolTip.SetTip(anchor, original);
+                }
+            }
         }
         finally
         {
+            (Width, Height) = windowSize;
+            _library.Collections.RemoveAll(sampleCollections.Contains);
             _library.Games.RemoveAll(extra.Contains);
         }
     }

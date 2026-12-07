@@ -247,6 +247,7 @@ internal sealed partial class Launcher
                 {
                     loading = null;
                     view.Actions.Loading = false;
+                    view.NewDirectory.IsEnabled = view.Actions.CanModifyFolder;
                     if (open) UpdateSelection();
                 }
             }

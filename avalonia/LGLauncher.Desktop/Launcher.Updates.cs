@@ -51,7 +51,7 @@ internal sealed partial class Launcher
         UpdateAction.IsEnabled = !_updateHandoff;
         UpdateDownloadProgress.IsVisible = busy;
         MainShell.IsEnabled = !_updateHandoff;
-        RefreshFooterFlyout(OpenOperations);
+        ManageLibraryWatch.IsEnabled = !_updateHandoff;
 
         if (_settingsInstallAction != null)
         {

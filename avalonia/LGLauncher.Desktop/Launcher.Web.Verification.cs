@@ -233,6 +233,12 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 var fileRow = VerifyWebTable(_webFiles!, "WebFilesAddressBar", "WebFilesHeaders",
                     ["Name", "Type", "Size", "Modified"], Path.GetFileName(downloaded));
+                var newDirectory = _webFilesView!.NewDirectory;
+                var filesAddressBar = _webFiles!.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                Require(newDirectory.IsEffectivelyVisible && newDirectory.IsEnabled &&
+                    newDirectory.TranslatePoint(default, filesAddressBar) is { X: >= 0 } buttonPosition &&
+                    buttonPosition.X + newDirectory.Bounds.Width <= filesAddressBar.Bounds.Width,
+                    $"New Directory did not fit the Files toolbar at {width} DIPs.");
                 var fileValues = fileRow.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
                 Require(fileValues.Length == 3 && fileValues[0] == "TXT file" && fileValues[1] == "32 B" &&
                     !string.IsNullOrWhiteSpace(fileValues[2]) && fileValues[2] != "—",
@@ -935,10 +941,11 @@ internal sealed partial class Launcher
         var moved = Path.Combine(folder, "renamed.txt");
         await WaitFor(() => File.Exists(moved) && !File.Exists(renamed) && FileOperationSettled(), "Pasting a cut file did not move it.");
 
-        InvokeWebFixtureMenu(await OpenListingMenu(), "New Directory");
+        files.Entries.SelectedItem = files.Entries.Items.OfType<WebFileEntry>().Single(item => item.FullPath == moved);
+        files.NewDirectory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await ApplyFileDialog("Created", "Create");
         await WaitFor(() => Directory.Exists(Path.Combine(folder, "Created")) && FileOperationSettled(),
-            "New Directory did not create a folder.");
+            "The Files toolbar did not create a folder while a file was selected.");
 
         var exeMenu = await OpenFileMenu(FileRow("example.exe"));
         InvokeWebFixtureMenu(exeMenu, "Run");
@@ -1152,6 +1159,7 @@ internal sealed partial class Launcher
         Require(!picker!.GetVisualDescendants().OfType<TextBlock>().Any(label =>
             label.Text == "Choose download folder" && label.IsEffectivelyVisible), "The folder picker still showed its title.");
         var path = picker.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "WebFilesPath");
+        var newDirectory = picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesCreateDirectory");
         var footer = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebDownloadFolderFooter");
         var selectedPath = footer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "WebDownloadFolderPath");
         var cancel = footer.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Cancel"));
@@ -1161,9 +1169,9 @@ internal sealed partial class Launcher
             pathPosition.X < cancelPosition.X && cancelPosition.X < choosePosition.X, "The picker footer did not place the path before its actions.");
         var height = picker.Bounds.Height;
         Require(height > 0 && Math.Abs(height - picker.Height) < 1, "The folder picker did not have a fixed height.");
+        var go = picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo");
         path.Text = destination;
-        picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo")
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
         var listing = picker.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "WebFilesListing");
         var moving = listing.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "WebFilesListingContent");
@@ -1172,6 +1180,8 @@ internal sealed partial class Launcher
             entries.Items.OfType<WebFileEntry>().Any(item => item.FullPath == filePath && !item.IsFolder),
             "The folder picker did not list the folder and the file.");
         Require(selectedPath.Text == destination, "The footer did not show the current folder.");
+        Require(newDirectory.IsEnabled && AutomationProperties.GetName(newDirectory) == "New Directory",
+            "The picker toolbar did not expose New Directory for the current folder.");
         if (preview != null)
         {
             await WaitFor(() => !_viewMotion.ContainsKey(moving), "The picker navigation did not settle.");
@@ -1217,6 +1227,23 @@ internal sealed partial class Launcher
             var copied = Path.Combine(childFolder, "file.txt");
             await WaitFor(() => File.Exists(copied) && entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == copied),
                 "Pasting from the picker menu did not copy and display the file.");
+            newDirectory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var prompt = DialogHost.Children.OfType<ModalDialog>().Single(dialog => dialog != picker);
+            prompt.Body.GetVisualDescendants().OfType<TextBox>().Single().Text = "New fixture folder";
+            prompt.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Create"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var created = Path.Combine(childFolder, "New fixture folder");
+            await WaitFor(() => Directory.Exists(created) && entries.Items.OfType<WebFileEntry>()
+                    .Any(entry => entry.FullPath == created && entry.IsFolder),
+                "The picker toolbar did not create and display the folder.");
+            var message = picker.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Name == "WebFilesMessage");
+            path.Text = Path.Combine(childFolder, "Unavailable fixture folder");
+            go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => message.Text == "The folder or file could not be found.", "The picker did not report an unavailable folder.");
+            Require(!newDirectory.IsEnabled, "The picker could create a directory under an unavailable folder.");
+            path.Text = childFolder;
+            go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => newDirectory.IsEnabled, "New Directory did not return after reopening the folder.");
 
             var view = _webView;
             ReleaseHistoryButton(forward: false);

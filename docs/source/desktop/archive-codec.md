@@ -10,7 +10,7 @@ The archive can contain empty directories and Unicode names. Paths are relative 
 
 Before creating staging files, the version 2 reader verifies the SHA-256 of the ACL map against the saved archive record. The map binds each canonical descriptor to its exact manifest path and file or directory type in manifest order. Restore applies the permissions from parents to children after verifying every entry and the archive trailer. Version 1 archives do not need an ACL digest.
 
-A single archive codec operation runs at a time on a background worker. The existing archive transaction supplies temporary paths for the compressed output and extraction directories, handles persistent recovery and publishes the result. The codec uses bounded buffers to hash, compress and verify file contents and reports progress as it reads the files.
+A single archive transaction runs at a time. Its hashing and verification phases report bytes checked. Compression reports completed frames as they are written. The archive transaction supplies the temporary paths and publishes the verified result.
 
 [Source](../../../avalonia/LGLauncher.Desktop/GameArchive.cs)
 
@@ -18,7 +18,7 @@ A single archive codec operation runs at a time on a background worker. The exis
 
 Compresses the PAX TAR payload with XZ or Zstandard and selects the reader from the file header. New archive jobs pass a gameplay checkpoint and write the Loosey Launcher frame container. The reader also accepts the original plain XZ and Zstandard streams. Fast, Balanced and Maximum select XZ presets 1, 6 and 9 or Zstandard levels 3, 10 and 19. The portable executable includes Lzma.Net 5.8.4.3 for XZ and SharpCompress 0.50.12 for Zstandard. Both are managed .NET codecs. The project embeds the pinned XZ package's 0BSD license and upstream notice. [Lzma.Net package](https://www.nuget.org/packages/Lzma.Net/5.8.4.3) · [Lzma.Net source](https://github.com/zcsizmadia/Lzma.Net) · [0BSD license](https://licenses.nuget.org/0BSD)
 
-The XZ writer uses one worker, 16 MiB blocks and CRC64. The XZ reader validates the index, block boundaries and block sizes, and bounds dictionaries at 64 MiB before decoding. The Zstandard writer enables the frame checksum, and its reader limits the frame window. Verification round-tripped all effort levels and used Windows bsdtar 3.8.9 on build 26100 to list and extract both formats. The independently extracted 18 MiB payloads matched their originals by SHA-256.
+Each XZ frame uses one encoder with 16 MiB blocks and CRC64. The XZ reader validates the index, block boundaries and block sizes, and bounds dictionaries at 64 MiB before decoding. Zstandard enables the frame checksum and limits the frame window. Independent frames can be compressed concurrently. The scheduler uses the budget, codec, effort and available processors to limit workers. The default is 2 GiB.
 
 [Source](../../../avalonia/LGLauncher.Desktop/GameArchiveCompression.cs) · [XZ format](https://tukaani.org/xz/format.html)
 
@@ -26,9 +26,15 @@ The XZ writer uses one worker, 16 MiB blocks and CRC64. The XZ reader validates 
 
 Stores new `.looseyarchive` files as a sequence of independent XZ or Zstandard frames. After the eight-byte `LooseyA1` magic, one byte identifies XZ (1) or Zstandard (2). Each frame starts with three little-endian 32-bit fields containing the expanded length, compressed length, and CRC-32 of the compressed bytes. An all-zero header ends the container. XZ frames expand to at most 16 MiB and Zstandard frames to at most 32 MiB. The reader verifies frame bounds and checksums before decoding and rejects premature endings, inconsistent sizes, and data after the terminator.
 
-The writer seals and flushes a partial frame before blocking on gameplay. The reader closes any live decoder and retains the file position of the verified frame and its decoded cursor. The surrounding TAR stream can then continue from the same byte after gameplay. The existing transaction owns the staged archive and recovered files.
+The writer sends at most one frame to each worker in parallel and writes completed frames in TAR order. It seals a partial frame, flushes pending frames, and releases the workers before waiting for gameplay. The reader closes any live decoder and retains the file position of the verified frame and its decoded cursor. The existing transaction owns the staged archive and recovered files.
 
 [Source](../../../avalonia/LGLauncher.Desktop/CheckpointGameArchiveStream.cs)
+
+## `avalonia/LGLauncher.Desktop/ArchiveCompressionWorker.cs`
+
+Runs a codec in a launcher child process with redirected binary pipes. The worker reads bounded chunks for a single frame and returns the compressed length and bytes. A managed heap limit reserves part of each worker's allowance for runtime overhead. Cancel stops the workers so Windows reclaims their codec memory. The parent verifies frame boundaries, writes checksums and manages the recovery journal. Launcher memory and filesystem cache are separate from the compression budget.
+
+[Source](../../../avalonia/LGLauncher.Desktop/ArchiveCompressionWorker.cs) · [XZ memory usage](https://tukaani.org/xz/man/xz.1.html) · [Zstandard memory estimation](https://facebook.github.io/zstd/doc/api_manual_latest.html#Chapter9)
 
 ## `avalonia/LGLauncher.Desktop/ResumableGameArchiveStream.cs`
 

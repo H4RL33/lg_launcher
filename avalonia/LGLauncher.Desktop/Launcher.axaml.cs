@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
@@ -51,6 +52,7 @@ internal sealed partial class Launcher : Window
     private bool _confirmingClose;
     private bool _saveFailed;
     private bool _rescan;
+    private string? _lastStatusMessage;
     private int _offset;
     private int _sort;
     private int _librarySort;
@@ -122,6 +124,8 @@ internal sealed partial class Launcher : Window
             if (args.Property == IsVisibleProperty) UpdateWebBrowserVisibility();
         };
         Click(RssNav, () => Navigate(Page.Rss));
+        Click(ManageLibraryWatch, ManageLibraryFolder);
+        RefreshLibraryWatch();
         Click(OpenReviews, () => Navigate(Page.Discoveries));
         InitializeFooterFlyout();
         InitializeOperations();
@@ -165,10 +169,6 @@ internal sealed partial class Launcher : Window
         _archiveRecoveryPending = GameArchiveTransaction.HasPending(ArchiveProfile);
         RefreshManagedGameStatus();
         RestoreQbittorrentTransfers();
-        ContentScroll.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == ScrollViewer.ViewportProperty) SizeCardGrid();
-        };
         AddHandler(KeyDownEvent, HandleKeys, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, HandleNavigationPointer, RoutingStrategies.Tunnel);
         Opened += async (_, _) =>
@@ -558,20 +558,7 @@ internal sealed partial class Launcher : Window
     private void ShowCardGrid(UniformGrid grid)
     {
         _cardGrid = grid;
-        SizeCardGrid();
         PageBody.Children.Add(grid);
-    }
-
-    private void SizeCardGrid()
-    {
-        if (_cardGrid is not { Children.Count: > 0 } grid || _page != Page.Collections || _collection != null) return;
-        const int cardWidth = 200;
-        const int minimumGridCardWidth = 162;
-        var viewport = ContentScroll.Viewport.Width > 0 ? ContentScroll.Viewport.Width : Width - 205;
-        var available = Math.Max(minimumGridCardWidth, viewport - 54);
-        var slots = Math.Max(1, (int)((available + grid.ColumnSpacing) / (minimumGridCardWidth + grid.ColumnSpacing)));
-        grid.Columns = Math.Min(grid.Children.Count, slots);
-        grid.Width = Math.Min(available, grid.Columns * cardWidth + (grid.Columns - 1) * grid.ColumnSpacing);
     }
 
     private void RenderDiscoveries()
@@ -672,7 +659,11 @@ internal sealed partial class Launcher : Window
         var day = date.ToString("%d", culture);
         return date.Year == DateTime.Now.Year ? $"{month} {day}" : $"{month} {day}, {date.ToString("yyyy", culture)}";
     }
-    private void Status(string message) => StatusText.Text = message;
+    private void Status(string message)
+    {
+        _lastStatusMessage = message;
+        Trace.WriteLine(message);
+    }
 
     private bool Save()
     {
@@ -767,7 +758,15 @@ internal sealed partial class Launcher : Window
                 Status("Folder watching is unavailable. " + error.Message);
             }
         }
-        RefreshFooterFlyout(OpenOperations);
+        RefreshLibraryWatch();
+    }
+
+    private void RefreshLibraryWatch()
+    {
+        var folder = _library.Folder;
+        FolderWatchStatus.Tone = _watcher != null ? StatusTone.Active : folder == null ? StatusTone.Neutral : StatusTone.Warning;
+        FolderWatchStatus.Label = _watcher != null ? "Folder watch active" : folder == null ? "No folder watched" : "Folder unavailable";
+        ToolTip.SetTip(ManageLibraryWatch, folder ?? "Choose a library folder");
     }
 
     private void RescanLibraryFolder()

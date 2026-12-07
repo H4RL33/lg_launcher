@@ -267,6 +267,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string ArchiveDirectory { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ArchiveInPlace { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ArchiveUseCurrentOwner { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int ArchiveMemoryMiB { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PauseArchivesDuringGameplay { get; set; }
         [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? ArchiveAlgorithm { get; set; }
         [DataMember(EmitDefaultValue = false)] public ArchiveEffort? ArchiveEffort { get; set; }
