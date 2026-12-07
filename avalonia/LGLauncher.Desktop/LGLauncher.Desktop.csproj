@@ -31,7 +31,7 @@
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
-    <PackageReference Include="Lzma.Net" Version="5.8.4.3" GeneratePathProperty="true" />
+    <PackageReference Include="Lzma.Net" Version="5.8.5.1" GeneratePathProperty="true" />
     <EmbeddedResource Include="../../assets/welcome.jpg" LogicalName="LGLauncher.Welcome.jpg" />
     <EmbeddedResource Include="../../assets/launcher.ico" LogicalName="LGLauncher.Icon.ico" />
     <EmbeddedResource Include="../../LICENSE" LogicalName="LGLauncher.LICENSE.txt" />
