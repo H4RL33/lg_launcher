@@ -10,6 +10,7 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private const string ArchiveOwnerLabel = "Use my Windows account as owner on restore";
     private bool _archiveOperation;
     private string? _activeArchiveGameId;
     private volatile GameArchiveRecord? _activeArchivePaths;
@@ -39,6 +40,10 @@ internal sealed partial class Launcher
             ArchiveAlgorithmLabel, selected => SavePreference(prefs.ArchiveAlgorithm, selected, value => prefs.ArchiveAlgorithm = value, null));
         var effort = BuildChoicePicker("Default effort", Enum.GetValues<ArchiveEffort>(), DefaultArchiveEffort,
             value => value.ToString(), selected => SavePreference(prefs.ArchiveEffort, selected, value => prefs.ArchiveEffort = value, null));
+        var owner = PreferenceToggle(ArchiveOwnerLabel,
+            "Set the default for new archives. You can change it for each game.",
+            prefs.ArchiveUseCurrentOwner, value => prefs.ArchiveUseCurrentOwner = value);
+        owner.IsVisible = OperatingSystem.IsWindows();
         var archivedGames = new ContentControl { Content = BuildArchivedGames() };
         archivedGames.AttachedToVisualTree += (_, _) => ArchiveActivityChanged += RefreshArchivedGames;
         archivedGames.DetachedFromVisualTree += (_, _) => ArchiveActivityChanged -= RefreshArchivedGames;
@@ -52,6 +57,7 @@ internal sealed partial class Launcher
                 PreferenceRow("Default archive folder", directory, "Used when archiving in place is off."),
                 PreferenceRow("Default algorithm", algorithm, "LZMA2 prioritizes smaller archives. Zstandard restores faster."),
                 PreferenceRow("Default effort", effort, "Higher effort uses more processing time and memory."),
+                owner,
                 PreferenceToggle("Pause archives during gameplay", "Resume archiving and restoring after the last game closes.",
                     prefs.PauseArchivesDuringGameplay, value => prefs.PauseArchivesDuringGameplay = value, ApplyGameplayArchivePreference),
                 archivedGames
@@ -233,7 +239,11 @@ internal sealed partial class Launcher
         var chooseFolder = ActionButton("Choose folder", null);
         ToolTip.SetShowOnDisabled(chooseFolder, true);
         var removeMods = new CheckBox { Content = "Remove launcher-managed mods before archiving" };
-        var retainRulesWithNewOwner = new CheckBox { Content = "Use my Windows account as owner on restore" };
+        var retainRulesWithNewOwner = new CheckBox
+        {
+            Content = ArchiveOwnerLabel,
+            IsChecked = OperatingSystem.IsWindows() && prefs.ArchiveUseCurrentOwner
+        };
         var error = Label("");
         error.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         error.IsVisible = false;
