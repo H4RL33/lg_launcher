@@ -1513,6 +1513,8 @@ internal sealed partial class Launcher
     {
         var manual = _library.Collections.Single(collection => !collection.IsDynamic);
         var windowSize = (Width, Height);
+        var windowPosition = this.Position;
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
         var motion = Classes.Contains("lg-motion");
         var motionEnabled = _motion;
         var sortMode = _sort;
@@ -1525,6 +1527,7 @@ internal sealed partial class Launcher
         _library.Games.Add(lastArchive);
         try
         {
+            if (screen != null) this.Position = new PixelPoint(screen.WorkingArea.X + 16, screen.WorkingArea.Y + 16);
             _sort = 0;
             _motion = false;
             HomeNav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1564,7 +1567,7 @@ internal sealed partial class Launcher
             Navigate(Page.Collections, manual);
             foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
-                (Width, Height) = size;
+                (Width, Height) = FitVerificationWindow(size.Item1, size.Item2);
                 await Task.Delay(40);
                 UpdateLayout();
                 var tile = _cardGrid!.Children.OfType<Border>().Single(host => host.Tag == played).Child as GameCard;
@@ -1597,7 +1600,7 @@ internal sealed partial class Launcher
             {
                 _motion = true;
                 Classes.Add("lg-motion");
-                (Width, Height) = (size.Width, size.Height);
+                (Width, Height) = FitVerificationWindow((int)size.Width, (int)size.Height);
                 await Task.Delay(40);
                 UpdateLayout();
                 await VerifySidebarReveal(LibrarySectionHeader, LibrarySectionClip, LibrarySection, "library");
@@ -1617,7 +1620,7 @@ internal sealed partial class Launcher
                 for (var index = 0; index < ArchivedGames.ItemCount; index++)
                 {
                     await WaitFor(() => ArchivedGames.ContainerFromIndex(index) is ListBoxItem { Bounds.Height: > 0 },
-                        $"The Archived list did not realize row {index} at width {size.Width}.");
+                        $"The Archived list did not realize row {index} at {ClientSize} DIPs.");
                     var row = (ListBoxItem)ArchivedGames.ContainerFromIndex(index)!;
                     Require(Math.Abs(row.Bounds.Height - standardRowHeight) < 1,
                         $"The Archived row {index} measured {row.Bounds.Height} DIPs. Expected {standardRowHeight}.");
@@ -1665,6 +1668,7 @@ internal sealed partial class Launcher
             _motion = motionEnabled;
             Classes.Set("lg-motion", motion);
             (Width, Height) = windowSize;
+            this.Position = windowPosition;
             Navigate(Page.Collections, dynamicCollection);
         }
 
