@@ -24,7 +24,7 @@ internal sealed class ArchiveCompressionWorker : IDisposable
             StandardInputEncoding = new System.Text.UTF8Encoding(false)
         };
         if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            start.ArgumentList.Add(typeof(ArchiveCompressionWorker).Assembly.Location);
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, $"{typeof(ArchiveCompressionWorker).Assembly.GetName().Name}.dll"));
         start.ArgumentList.Add("--archive-compression-worker");
         start.ArgumentList.Add(algorithm.ToString());
         start.ArgumentList.Add(effort.ToString());

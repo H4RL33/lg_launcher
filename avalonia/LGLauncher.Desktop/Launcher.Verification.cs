@@ -1187,16 +1187,31 @@ internal sealed partial class Launcher
                 "The collection badges were incorrect or the collection card included a separate button.");
             var captures = Path.GetDirectoryName(preview)!;
             Capture(Path.Combine(captures, "collection-mosaic.png"));
-            foreach (var size in new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) })
+            var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+                .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
+            foreach (var size in sizes)
             {
                 (Width, Height) = size;
-                await Task.Delay(85);
-                UpdateLayout();
-                var last = tiles[grid.Columns - 1];
-                Require(grid.Bounds.Width > 0 && Math.Abs(grid.Bounds.Width - PageBody.Bounds.Width) <= 1 &&
-                    tiles.All(card => card.Bounds.Width > 0 && Math.Abs(card.Bounds.Width / card.Bounds.Height - 5d / 4) < .01) &&
-                    last.TranslatePoint(default, grid) is { } position && Math.Abs(position.X + last.Bounds.Width - grid.Bounds.Width) <= 1,
-                    $"Collections did not preserve its card ratio and fill the row at {size.Width} DIP.");
+                await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3,
+                    $"The Collections fixture window did not reach {size.Width} DIP.");
+                var layout = "";
+                try
+                {
+                    await WaitFor(() =>
+                    {
+                        var last = tiles[Math.Min(grid.Columns, tiles.Length) - 1];
+                        var rightEdge = last.TranslatePoint(default, grid)?.X + last.Bounds.Width;
+                        layout = $"client {ClientSize}, page {PageBody.Bounds.Width}, grid {grid.Bounds}, columns {grid.Columns}, " +
+                            $"first card {tiles[0].Bounds.Size}, full row edge {rightEdge}";
+                        return grid.Bounds.Width > 0 && Math.Abs(grid.Bounds.Width - PageBody.Bounds.Width) <= 1 &&
+                            tiles.All(card => card.Bounds.Width > 0 && Math.Abs(card.Bounds.Width / card.Bounds.Height - 5d / 4) < .01) &&
+                            rightEdge is { } edge && Math.Abs(edge - grid.Bounds.Width) <= 1;
+                    }, $"Collections did not preserve its card ratio and fill the row at {size.Width} DIP.");
+                }
+                catch (InvalidOperationException error)
+                {
+                    throw new InvalidOperationException($"{error.Message} Layout was {layout}.", error);
+                }
                 Capture(Path.Combine(captures, $"collection-aspect-{size.Width}.png"));
                 var shortBounds = await CaptureTip("IXION", "short", size.Width);
                 var multilineBounds = await CaptureTip("IXION\nLast launched 30/11/2026\nArchived", "multiline", size.Width);
