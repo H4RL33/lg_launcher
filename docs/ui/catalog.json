@@ -921,7 +921,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Provides the desktop modal entrypoint, confirmation and notice helpers, footer actions, labelled input rows, and styled text fields. The game editor can register a transfer and later configure its installed executable.",
+      "summary": "Provides the desktop modal entrypoint, confirmation and notice helpers, footer actions, labelled input rows, and styled text fields. The game editor can register a transfer and later configure its installed executable. Library maintenance reuses the scrollable modal and destructive footer action to review missing executable references.",
       "symbols": [
         "ShowModal",
         "Confirm",
@@ -1011,7 +1011,6 @@
         "NotificationCount",
         "OpenOperations",
         "ActiveOperationCount",
-        "StatusFlyoutPopup",
         "SupportButton"
       ],
       "related": [
@@ -1037,7 +1036,7 @@
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.FooterFlyout.cs",
       "summary": "Anchors the active fly-out above the status bar with light dismissal and focus restoration.",
-      "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout"],
+      "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout", "SlideFooterFlyout"],
       "related": ["component.footer-flyout", "pattern.desktop.footer"]
     },
     {
@@ -1122,7 +1121,7 @@
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Mods.cs",
       "summary": "Groups shared packages and managed installations with symbolic actions. Manage and the game wrench open the same installed-first list with green ticks. The cached version chooser displays usage counts. Guided OptiScaler and REFramework setup prefers an eligible cached package. The RenoDX Settings row offers catalog refresh and information. The game dialog downloads or imports the add-on for setup or update. Installed mods share update previews, uninstall, verification, and affected-file actions.",
-      "symbols": ["AvailableModProviders", "BuildMods", "RenderOptiScalerUpdateCheck", "CheckModUpdates", "RefreshRenoDxCatalog", "ModIcon", "ModPackageInfo", "ManagedModSettingsRow", "ModSettingsRow", "DownloadModPackage", "DeleteModPackage", "ModDeleteButton", "ModCacheDeleteButton", "RefreshGameModList", "RenderGameModWarnings", "RefreshModInspection", "ShowGameMods", "ShowGameManagedMod", "ShowGameOptiScaler", "ShowGameReShade", "ShowGameAddon", "ShowModSetup", "ShowModSetupPreview", "ShowModDownloads", "ShowModPlan", "ModFileRow", "ShowManagedMod", "UpgradeReShade", "ShowModVerification", "ShowAffectedModFiles", "DxgiSpoofingRow", "ConfirmModUninstall"],
+      "symbols": ["AvailableModProviders", "BuildMods", "RenderOptiScalerUpdateCheck", "CheckModUpdates", "RefreshRenoDxCatalog", "ModIcon", "ModPackageInfo", "ManagedModSettingsRow", "DownloadModPackage", "DeleteModPackage", "ModDeleteButton", "ModCacheDeleteButton", "RefreshGameModList", "RenderGameModWarnings", "RefreshModInspection", "ShowGameMods", "ShowGameManagedMod", "ShowGameOptiScaler", "ShowGameReShade", "ShowGameAddon", "ShowModSetup", "ShowModSetupPreview", "ShowModDownloads", "ShowModPlan", "ModFileRow", "ShowManagedMod", "UpgradeReShade", "ShowModVerification", "ShowAffectedModFiles", "DxgiSpoofingRow", "ConfirmModUninstall"],
       "related": ["pattern.desktop.game-details", "pattern.desktop.common-builders", "pattern.desktop.dialogs", "pattern.desktop.preference-controls", "helper.launcher-menus", "helper.lucide-icon-catalog", "style.button.settings-row", "style.button.destructive", "style.warning-panel", "style.choice-picker", "style.game-icon", "style.section", "style.tooltip", "style.progress-bar", "icon.wrench", "icon.info", "icon.check", "icon.refresh", "icon.download", "icon.delete", "icon.replace", "icon.edit", "token.modified"]
     },
     {
@@ -1166,7 +1165,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Creates the game action menu shared by details and game cards. Shows Archive or Unarchive when appropriate for the title and its storage settings.",
+      "summary": "Creates the game action menu shared by details and game cards. Offers Archive for eligible installations and Restore for archived games.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
@@ -1294,7 +1293,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays the profile volume with a four-segment usage bar and labelled values, the fetched artwork optimization switch and measured savings.",
+      "summary": "Displays Installed games, Game archives, Game assets, Other launcher data, Other, and Free space for the profile volume, plus the fetched artwork optimization switch and measured savings.",
       "symbols": ["BuildStorage", "AddVolumeUsage", "StorageVolumeBar", "UpdateArtworkOptimization"],
       "related": ["pattern.desktop.preference-controls", "style.section", "style.toggle-switch", "token.neutral", "token.line"]
     },
@@ -1303,9 +1302,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Sets the archive directory, algorithm and effort. Uses the shared path picker and confirmation dialog, reports progress in Operations, and offers a managed-mod choice when applicable.",
-      "symbols": ["BuildArchiveSettings", "ManageGameArchive", "RunGameArchive"],
-      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "component.modal-dialog", "style.progress-bar", "icon.archive"]
+      "summary": "Sets archive defaults and gameplay pausing, lists archived games with sizes and Restore, and offers per-game algorithm, effort, destination and managed-mod options through existing preferences and dialogs.",
+      "symbols": ["BuildArchiveSettings", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "RunGameArchive", "ApplyGameplayArchivePreference"],
+      "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive"]
     },
     {
       "id": "pattern.desktop.library-settings",
@@ -1444,8 +1443,10 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Builds toggles and shared pickers that align to the button's left edge when they fit and its right edge near the launcher boundary. Override reasons disable affected rows, supply help text, and preserve the saved preference.",
+      "summary": "Builds shared action rows with right-aligned controls and separators. Pickers align to the button's left edge when they fit and its right edge near the launcher boundary. Override reasons disable affected rows, supply help text, and preserve the saved preference.",
       "symbols": [
+        "SettingsActionRow",
+        "AddSettingsActionRow",
         "PreferenceRow",
         "PreferenceToggle",
         "BindPreferenceAvailability",
@@ -1562,7 +1563,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Scrolls Home, Collections, Web, RSS, both sidebar sections, and Settings in one vertical viewport. Library and Collections expand to full height and use animated clips, shared heading styles, sort controls, and plus-leading Add new actions.",
+      "summary": "Scrolls Home, Collections, Web, RSS, both sidebar sections, and Settings in one vertical viewport. Library and Collections expand to full height and use animated clips, shared heading styles, sort controls, and plus-leading Add new actions. The game list prepares an extra row on each side of the viewport where available and supports wrapped transfer status.",
       "symbols": [
         "LibrarySurface",
         "SidebarScroll",
@@ -1576,6 +1577,7 @@
         "LibrarySectionClip",
         "CollectionsSectionClip",
         "LibraryGames",
+        "SidebarGamePanel",
         "LibraryEmpty",
         "LibraryCollections",
         "CollectionsEmpty",

@@ -123,23 +123,32 @@ internal sealed partial class Launcher
             }
         };
 
-        bool attached = false, busy = false, requested = false;
+        bool attached = false, requested = false;
+        CancellationTokenSource? measurement = null;
         void RequestMeasurement()
         {
             requested = true;
-            if (!busy && attached) _ = Refresh();
+            if (measurement == null && attached)
+                _ = Refresh();
         }
 
         async Task Refresh()
         {
-            busy = true;
+            using var lifetime = new CancellationTokenSource();
+            measurement = lifetime;
+            var token = lifetime.Token;
             try
             {
                 while (attached && requested)
                 {
                     requested = false;
-                    var result = await Task.Run(() => (Volume: ProfileStorage.Measure(profile), Savings: _artworkOptimizer.Savings()));
-                    if (!attached) return;
+                    var gamePaths = _library.Games.Select(game => new ProfileStorage.GamePaths(game.Path, game.Archive?.File,
+                        game.Archive == null && game.SetupTransferId == null)).ToArray();
+                    var watchedFolder = _library.Folder;
+                    var result = await Task.Run(() => (Volume: ProfileStorage.Measure(profile, watchedFolder, gamePaths, token),
+                        Savings: _artworkOptimizer.Savings()), token);
+                    if (!attached || token.IsCancellationRequested)
+                        return;
                     usage.Children.Clear();
                     AddVolumeUsage(usage, result.Volume);
                     var reduction = result.Savings;
@@ -147,6 +156,7 @@ internal sealed partial class Launcher
                     ToolTip.SetTip(savings, $"{reduction.Reclaimed:N0} bytes saved across processed artwork currently in the cache.");
                 }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error) when (ArtworkOptimizer.IsFileError(error))
             {
                 if (!attached) return;
@@ -154,7 +164,12 @@ internal sealed partial class Launcher
                 usage.Children.Add(Label("Disk usage is unavailable.", muted: true));
                 savings.Text = "Artwork savings are unavailable.";
             }
-            finally { busy = false; }
+            finally
+            {
+                measurement = null;
+                if (attached && requested)
+                    _ = Refresh();
+            }
         }
 
         page.AttachedToVisualTree += (_, _) =>
@@ -167,6 +182,7 @@ internal sealed partial class Launcher
         {
             attached = false;
             StorageChanged -= RequestMeasurement;
+            measurement?.Cancel();
         };
         return page;
     }
@@ -176,13 +192,17 @@ internal sealed partial class Launcher
         var bar = new Grid { Name = "StorageVolumeBar", Height = 14, ClipToBounds = true };
         var categories = new[]
         {
-            ("Launcher data", volume.Launcher, "LG.Accent"),
-            ("Stored game assets", volume.Assets, "LG.Success"),
+            ("Installed games", volume.Installed, "LG.Accent"),
+            ("Game archives", volume.Archives, "LG.Warning"),
+            ("Game assets", volume.Assets, "LG.Success"),
+            ("Other launcher data", volume.Launcher, "LG.Muted"),
             ("Other", volume.Other, "LG.Neutral"),
             ("Free space", volume.Free, "LG.Line")
         };
-        var total = volume.Launcher + volume.Assets + volume.Other + volume.Free;
+        var total = volume.Installed + volume.Archives + volume.Assets + volume.Launcher + volume.Other + volume.Free;
         usage.Children.Add(Label($"{FormatWebTransferSize(total - volume.Free)} of {FormatWebTransferSize(total)} used"));
+        if (volume.IsPartial)
+            usage.Children.Add(Label("Scan limit reached. Some data may appear under Other.", muted: true));
         usage.Children.Add(new Border { CornerRadius = new CornerRadius(7), ClipToBounds = true, Child = bar });
         var labels = new List<string>();
         foreach (var (name, bytes, brush) in categories)

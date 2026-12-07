@@ -27,7 +27,12 @@ internal sealed class GameArchiveTransaction
     internal string GameStage => Sibling(InstallRoot, "stage");
     internal string GameBackup => Sibling(InstallRoot, "retired");
     internal string ArchiveStage => Sibling(ArchiveFile, "partial") +
-        (ArchiveFile.EndsWith(".tar.xz", StringComparison.OrdinalIgnoreCase) ? ".tar.xz" : ".tar.zst");
+        (Path.GetExtension(ArchiveFile).ToLowerInvariant() switch
+        {
+            ".looseyarchive" => ".looseyarchive",
+            ".xz" => ".tar.xz",
+            _ => ".tar.zst"
+        });
     internal string? ModsLive { get; }
     internal string? ModsStage => ModsLive == null ? null : Sibling(ModsLive, "mods-stage");
     internal string? ModsBackup => ModsLive == null ? null : Sibling(ModsLive, "mods-retired");
@@ -88,7 +93,7 @@ internal sealed class GameArchiveTransaction
         File.Move(temporary, _journalFile, overwrite);
     }
 
-    internal void Publish(GameArchiveIdentity? verified = null)
+    internal void Publish(GameArchiveIdentity? verified = null, long? originalSize = null)
     {
         GameArchiveFiles.CheckAncestors(InstallRoot);
         GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(ArchiveFile)!);
@@ -104,7 +109,8 @@ internal sealed class GameArchiveTransaction
         var identity = GameArchiveIdentity.Read(_journal.Restoring ? ArchiveFile : ArchiveStage);
         if (verified != null && identity != verified)
             throw new IOException("The archive was replaced during the operation.");
-        _journal = _journal with { Prepared = identity };
+        var archive = originalSize is { } size ? _journal.Archive with { OriginalSize = size } : _journal.Archive;
+        _journal = _journal with { Prepared = identity, Archive = archive };
         Write(overwrite: true);
 
         if (_journal.Restoring)

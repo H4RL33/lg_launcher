@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -24,6 +25,8 @@ internal sealed partial class Launcher
     private void InitializeSidebarSections()
     {
         UpdateHeaders();
+        AnchorSidebarHeading(LibrarySectionHeader);
+        AnchorSidebarHeading(CollectionsSectionHeader);
         PreferencesChanged += UpdateHeaders;
 
         void UpdateHeaders()
@@ -33,6 +36,23 @@ internal sealed partial class Launcher
             CollectionsSectionHeader.Content = SidebarSectionHeader("Collections", CollectionsSectionClip, CollectionsSection, CollectionSortChoices(), _collectionsSort,
                 CollectionSortLabels, SidebarCollectionSortLabels, index => SetCollectionsSort(index, fromSidebar: true));
         }
+    }
+
+    private static void AnchorSidebarHeading(ContentControl heading)
+    {
+        // An expanded list can move rows in the next section a long way down.
+        // Let the shared viewport anchor on the stable heading when it is visible.
+        IScrollAnchorProvider? anchorProvider = null;
+        heading.Loaded += (_, _) =>
+        {
+            anchorProvider = heading.FindAncestorOfType<IScrollAnchorProvider>();
+            anchorProvider?.RegisterAnchorCandidate(heading);
+        };
+        heading.Unloaded += (_, _) =>
+        {
+            anchorProvider?.UnregisterAnchorCandidate(heading);
+            anchorProvider = null;
+        };
     }
 
     private Grid SidebarSectionHeader(string title, Border clip, Grid section, IEnumerable<int> choices, int current,

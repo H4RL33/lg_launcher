@@ -8,7 +8,8 @@ $appId = "LGLauncher.SetupUpgrade.$id"
 $root = (New-Item -ItemType Directory -Path (Join-Path $work "setup-update-smoke/$id") -Force).FullName
 $programDirectory = (New-Item -ItemType Directory -Path (Join-Path $root 'Custom Install')).FullName
 $tempDirectory = (New-Item -ItemType Directory -Path (Join-Path $root 'temp')).FullName
-$target = Join-Path $programDirectory 'LG-Launcher.exe'
+$target = Join-Path $programDirectory 'Loosey Launcher.exe'
+$legacyTarget = Join-Path $programDirectory 'LG-Launcher.exe'
 $uninstaller = Join-Path $programDirectory 'unins000.exe'
 $uninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\${appId}_is1"
 $shortcutFolder = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) "Loosey Launcher Setup Upgrade $id"
@@ -36,15 +37,15 @@ function New-SetupFixture([string]$Version) {
     & $Compiler "/DLauncherBinary=$binary" "/DReleaseVersion=$Version" "/DInstallerAppId=$appId" `
         "/DInstallerGroup=Loosey Launcher Setup Upgrade $id" "/DInstallerAppMutex=Local\$appId" "/O$output" $installer | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Could not compile the $Version setup fixture." }
-    return [PSCustomObject]@{ Launcher = $binary; Setup = (Join-Path $output "LG-Launcher-Setup-$Version.exe") }
+    return [PSCustomObject]@{ Launcher = $binary; Setup = (Join-Path $output "Loosey-Launcher-Setup-$Version.exe") }
 }
 
-function Invoke-UpdateFixture([string]$Directory, [int]$ExpectedExit) {
-    $launcher = Join-Path $Directory 'LG-Launcher.exe'
+function Invoke-UpdateFixture([string]$Launcher, [int]$ExpectedExit) {
+    $directory = Split-Path -Parent $Launcher
     $package = Join-Path $Directory 'fixture.exe'
     $report = Join-Path $Directory 'setup.txt'
     Copy-Item -LiteralPath $next.Setup -Destination $package
-    $process = Start-Process -FilePath $launcher -ArgumentList @('--verify-update-install', ('"' + $package + '"'),
+    $process = Start-Process -FilePath $Launcher -ArgumentList @('--verify-update-install', ('"' + $package + '"'),
         ('"' + $report + '"')) -WindowStyle Hidden -PassThru
     if (!$process.WaitForExit(25000)) { $process.Kill(); throw 'The Setup worker handoff timed out.' }
     if ($process.ExitCode -ne $ExpectedExit) {
@@ -76,24 +77,31 @@ try {
         -WindowStyle Hidden -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "The initial Setup fixture exited with code $($install.ExitCode). $installLog" }
 
-    $oldLink = (New-Object -ComObject WScript.Shell).CreateShortcut($legacyShortcut)
-    $oldLink.TargetPath = $target
+    # Exercise the installed file layout used by the previous Setup.
+    Move-Item -LiteralPath $target -Destination $legacyTarget
+    $shell = New-Object -ComObject WScript.Shell
+    $oldLink = $shell.CreateShortcut($legacyShortcut)
+    $oldLink.TargetPath = $legacyTarget
     $oldLink.Save()
 
     $marker = 'LG-Launcher.install.ini'
     $copy = (New-Item -ItemType Directory -Path (Join-Path $root 'Copied Install')).FullName
-    Copy-Item -LiteralPath $target, (Join-Path $programDirectory $marker) -Destination $copy
-    $before = (Get-FileHash -LiteralPath $target).Hash
-    $failure = Invoke-UpdateFixture $copy 1
-    if (!$failure.Contains('registered Windows Setup folder') -or (Get-FileHash -LiteralPath $target).Hash -ne $before) {
+    Copy-Item -LiteralPath $legacyTarget, (Join-Path $programDirectory $marker) -Destination $copy
+    $before = (Get-FileHash -LiteralPath $legacyTarget).Hash
+    $failure = Invoke-UpdateFixture (Join-Path $copy 'LG-Launcher.exe') 1
+    if (!$failure.Contains('registered Windows Setup folder') -or (Get-FileHash -LiteralPath $legacyTarget).Hash -ne $before) {
         throw 'Updating a copied installation did not preserve the registered launcher.'
     }
 
-    $result = Invoke-UpdateFixture $programDirectory 0
+    $result = Invoke-UpdateFixture $legacyTarget 0
     if (Test-Path -LiteralPath $legacyShortcut) { throw 'Setup left the previous Start menu shortcut in place.' }
-    if (!(Test-Path -LiteralPath $shortcut)) { throw 'Setup did not create the Loosey Launcher Start menu shortcut.' }
-    if ($result -ne 'Loosey Launcher updated to 0.0.2.' -or
-        (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $next.Launcher).Hash -or
+    if (!(Test-Path -LiteralPath $shortcut) -or $shell.CreateShortcut($shortcut).TargetPath -ne $target) {
+        throw 'Setup did not point the Loosey Launcher Start menu shortcut at the new executable.'
+    }
+    $nextHash = (Get-FileHash -LiteralPath $next.Launcher).Hash
+    if ($result -ne "Loosey Launcher updated to 0.0.2.`nLoosey Launcher.exe" -or
+        (Get-FileHash -LiteralPath $target).Hash -ne $nextHash -or
+        (Get-FileHash -LiteralPath $legacyTarget).Hash -ne $nextHash -or
         (Get-ChildItem -LiteralPath $tempDirectory -Directory -Filter 'lg-launcher-setup-update-*')) {
         throw "Setup did not update and restart the registered installation. $result"
     }
@@ -103,6 +111,7 @@ try {
         try {
             if (!$registration -or $registration.GetValue('DisplayVersion') -ne '0.0.2' -or
                 $registration.GetValue('DisplayName') -ne 'Loosey Launcher' -or
+                $registration.GetValue('DisplayIcon') -ne $target -or
                 $registration.GetValue('InstallLocation').TrimEnd('\') -ne $programDirectory) {
                 throw 'Setup did not preserve the registered directory and update its version.'
             }
@@ -124,7 +133,7 @@ try {
     }
 }
 if ((Test-Path -LiteralPath "HKCU:\$uninstallKey") -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $legacyShortcut) -or
-    (Test-Path -LiteralPath $target)) {
+    (Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $legacyTarget)) {
     throw 'The Setup fixture left its registration, shortcut, or executable installed.'
 }
 Write-Output "Windows Setup custom-directory upgrade, restart, and copied-install rejection passed. $root"

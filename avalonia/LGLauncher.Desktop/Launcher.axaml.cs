@@ -197,6 +197,8 @@ internal sealed partial class Launcher : Window
             RecoverPendingModsOnStartup();
             StartModCatalogRefresh();
             if ((updateMessage ?? Program.CompleteUpdateRestart()) is { } message) Status(message);
+            _missingExecutableCheckPending = true;
+            TryReviewMissingExecutables();
             TryAutomaticUpdate();
             AnimateView(MainShell, fadeOnly: true);
             QueueSteamMetadata();
@@ -209,8 +211,13 @@ internal sealed partial class Launcher : Window
             if (!_verification) ApplyMotionPreference();
             if (_ready && _watcher == null && Directory.Exists(_library.Folder)) { StartWatcher(); Scan(); }
             if (_ready && !_modFileOperation) _ = RefreshSelectedModStatus();
+            TryReviewMissingExecutables();
             TryShowContributionReminder();
             UpdateThemeMusic();
+        };
+        PropertyChanged += (_, args) =>
+        {
+            if (args.Property == WindowStateProperty) TryReviewMissingExecutables();
         };
         Deactivated += (_, _) => StopThemeMusic();
         Closing += HandleClosing;
@@ -250,7 +257,7 @@ internal sealed partial class Launcher : Window
 
     private void HandleKeys(object? sender, KeyEventArgs args)
     {
-        if (args.Key == Key.Escape && StatusFlyoutPopup.IsOpen) { CloseFooterFlyout(); args.Handled = true; return; }
+        if (args.Key == Key.Escape && _footerPopup.IsOpen && !_footerFlyoutClosing) { CloseFooterFlyout(); args.Handled = true; return; }
         if (_updateHandoff) { args.Handled = true; return; }
         if (DialogHost.HasModal || _stoppingWebTransfers) return;
         if (args.Key is Key.BrowserBack or Key.BrowserForward)
@@ -638,7 +645,7 @@ internal sealed partial class Launcher : Window
         if (game.Archive != null)
         {
             PlayGame.IsEnabled = ArchiveAvailable(game);
-            PlayActionLabel.Text = "Unarchive";
+            PlayActionLabel.Text = "Restore";
             AutomationProperties.SetName(PlayGame, PlayActionLabel.Text);
             return;
         }
@@ -851,6 +858,7 @@ internal sealed partial class Launcher : Window
             UpdateCaptureTracking();
             SocialGameStarted(game);
             ApplyGameplayTransferPreference();
+            ApplyGameplayArchivePreference();
             UpdateArtworkOptimization();
             game.LastPlayedUtc = DateTime.UtcNow;
             if (Save()) Status("Launched " + game.Title + ".");
@@ -874,6 +882,7 @@ internal sealed partial class Launcher : Window
         UpdateCaptureTracking();
         SocialGameEnded(id);
         ApplyGameplayTransferPreference();
+        ApplyGameplayArchivePreference();
         seconds = _sessions.Acknowledge(id);
         var returnedFromPlay = _playing.Count == 0;
         if (returnedFromPlay) RecordGameReturn();

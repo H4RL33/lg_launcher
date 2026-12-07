@@ -37,11 +37,13 @@ You can also mark a transfer as a game download, in which case it'll be added to
 
 ### Archiving
 
-Got games you want to keep downloaded but aren't currently playing? You can configure an archive directory to losslessly compress any game in your library and store the compressed archive anywhere else on your computer, say, a mechanical bulk-storage drive!
+Archive games you want to keep without leaving them installed. Store the lossless archive beside the game folder or in a separate folder, such as on a bulk-storage drive. Set your defaults in **Settings → Storage**, then choose the location, algorithm and effort for each game when you select **Archive**.
 
-Currently, Loosey Launcher supports LZMA2 or Zstandard compression, with three effort levels to choose from. Higher effort levels will result in smaller archives, but will take more compute time both to compress and decompress later.
+Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory.
 
-Once a game has been archived, you can simply unarchive them later when you want to play them again!
+Use **Restore** from the game or the **Archived games** list in Storage to return it to its original folder. The Storage list shows the original game size and the size of the archive on disk.
+
+Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
 
 ### Extensive Customisation
 
@@ -74,6 +76,8 @@ Currently, the launcher can manage installations of:
 
 Loosey Launcher remembers what files may have been altered, and keeps original copies, so you can always safely uninstall mods if you no longer wish to use them.
 
+Removing a game from the library also removes its managed-installation entry and keeps the game and mod files on disk. At startup, Loosey Launcher offers to remove entries whose executables are missing. Archived games and games awaiting setup stay in the library.
+
 Mods are downloaded once via the launcher's mods settings menu, and deployed as many times as you need. Manage updates directly in the launcher too!
 
 ### Collections, Manual and Dynamic
@@ -84,7 +88,7 @@ Create manual collections to manually add or remove games, or create dynamic col
 
 ## Install on Windows
 
-Run `LG-Launcher-Setup-X.Y.Z.exe` from the official releases. Setup installs for the current Windows account without administrator approval. New installs default to `%LOCALAPPDATA%\Programs\Loosey Launcher`. Setup adds **Loosey Launcher** to that account's Start menu. The x64 .NET 10 Runtime is required. Setup preserves the profile under `%LOCALAPPDATA%\LG Launcher` during installation and uninstall. An upgrade keeps the existing install directory. The release files keep their previous names so installed copies can find the update.
+Run `Loosey-Launcher-Setup-X.Y.Z.exe` from the official releases, or download `Loosey-Launcher.exe` for portable use. Setup installs `Loosey Launcher.exe` for the current Windows account without administrator approval. New installs default to `%LOCALAPPDATA%\Programs\Loosey Launcher`. Setup adds **Loosey Launcher** to that account's Start menu. The x64 .NET 10 Runtime is required. Setup preserves the profile under `%LOCALAPPDATA%\LG Launcher` during installation and uninstall. An upgrade keeps the existing install directory.
 
 If you used the machine-wide Setup under Program Files, switch once by closing Loosey Launcher, uninstalling the machine-wide copy through **Windows Settings → Apps**, and running the new per-user Setup. The machine-wide uninstaller may ask for administrator approval and removes the shared shortcut for all accounts. Open the new Start menu shortcut to continue with your existing library. If you used **Start with System**, turn it off and back on in **App Behaviour** to register the new executable path.
 

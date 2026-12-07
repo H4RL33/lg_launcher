@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:lg="using:LGLauncher.Components"
+        xmlns:local="using:LGLauncher"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
         x:Class="LGLauncher.Launcher" Title="Loosey Launcher" Width="1230" Height="805" MinWidth="730" MinHeight="510"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource LG.Canvas}" Foreground="{DynamicResource LG.Text}">
@@ -100,6 +101,17 @@
                                 <Grid x:Name="LibrarySection" RowDefinitions="*,Auto" VerticalAlignment="Top">
                                     <ListBox x:Name="LibraryGames" Classes="lg sidebar-list" AutomationProperties.Name="Library games"
                                              ContainerPrepared="PrepareTransferGameRow">
+                                        <ListBox.Template>
+                                            <ControlTemplate>
+                                                <ItemsPresenter Name="PART_ItemsPresenter">
+                                                    <ItemsPresenter.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <local:SidebarGamePanel RowHeight="{StaticResource LG.SidebarRowHeight}"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsPresenter.ItemsPanel>
+                                                </ItemsPresenter>
+                                            </ControlTemplate>
+                                        </ListBox.Template>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:CompileBindings="False">
                                                 <StackPanel>
@@ -304,10 +316,6 @@
             </Grid>
         </Border>
     </Grid>
-    <Popup x:Name="StatusFlyoutPopup" Placement="TopEdgeAlignedRight" HorizontalOffset="-10" VerticalOffset="-7"
-           IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True" InheritsTransform="True">
-        <lg:FooterFlyout x:Name="StatusFlyout"/>
-    </Popup>
     <lg:ModalHost x:Name="DialogHost"/>
     </Grid>
     </LayoutTransformControl>
