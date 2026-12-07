@@ -1,22 +1,16 @@
-# Loosey Launcher v0.2.0-next.5
+# Loosey Launcher v0.2.0-next.6
 
-To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
+To receive this release, choose **Next preview** in **Settings ? About ? Version & Updates**.
 
 ## Added
 
-- Choose the compression algorithm, effort, and destination each time you archive a game. **Settings → Storage** sets the defaults, including whether to archive beside the game folder.
-- Restore archived games from **Settings → Storage → Game archives**, where each entry shows its original size and compressed file size.
-- Enable **Pause archives during gameplay** to pause Archive and Restore at disk checkpoints and resume when the last launcher-tracked game closes. Operations shows the paused state and keeps Cancel available. Older archives remain readable. Restore archives created by this preview with this version or later.
-- At startup, review missing game executables and choose whether to remove their library and managed-installation entries. The review skips archived games and games awaiting setup.
+- Set **Use my Windows account as owner on restore** in **Settings ? Storage ? Game archives** to preselect it for new archives. You can override the choice for each game.
 
 ## Changed
 
-- **Restore** replaces **Unarchive** in game actions.
-- Profile volume usage separates Installed games, Game archives, Game assets, and Other launcher data.
-- Notifications and Operations slide into and out of view when motion is enabled.
-- Windows Setup and the portable download use Loosey Launcher names. Compatibility downloads keep updates working for existing installations.
+- **Archive** opens directly with the game's known folder. Switching **Archive in place** keeps the destination control the same height. Hover over a truncated path to see the full destination.
+- Manage the watched library folder from **Operations**, where you can start a rescan, follow its progress, or cancel it.
 
 ## Fixed
 
-- The Library sidebar prepares an extra row above and below the viewport where available, reducing pop-in while scrolling.
-- Removing a game from the library also removes its matching managed-installation entry while preserving the files on disk.
+- Games with supported explicit Windows access rules can be archived and restored with those rules intact. For a game folder with a different owner, choose to make your Windows account the owner on restore. Restore archives created with this permission information using this version or later.
