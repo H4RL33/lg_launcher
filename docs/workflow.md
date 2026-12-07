@@ -26,6 +26,8 @@
 2. With release authorization, push an annotated `vX.Y.Z-next.N` tag pointing to the selected first-parent `next` commit. The tag workflow verifies that exact commit. The lint and core run on the branch push can finish in parallel. Start `N` at 1 for a new base version and choose a higher revision for subsequent previews of that version. The range is 1–65534. For example, the first preview for `0.1.18` uses `v0.1.18-next.1`.
 3. Check the publication workflow. It packages and smoke-tests the portable executable and Setup on one runner while another runs lint, core fixtures, and the preview-to-stable Setup upgrade. Both must pass for the same commit before GitHub publishes the prerelease. **Confirm the public release body matches the tagged `RELEASE-NOTES.md`** so users see the reviewed notes in About. [Next preview packaging](source/build-and-tests.md#next-preview-windows-releases)
 
+Rerun the tag workflow after a transient runner failure. When verification requires a source fix, promote the fix with notes for a new preview revision.
+
 ## Publish from main
 
 1. Bring `next` up to date with `main`, set the approved three-part version, and commit `RELEASE-NOTES.md` for the stable tag. Open `next` → `main` with the title `chore(release): vX.Y.Z`. Include the tested `next` commit and review the notes in the pull request.
