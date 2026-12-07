@@ -469,7 +469,7 @@
       "kind": "icon",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Icons.axaml",
-      "summary": "Opens the archive and restore operations list from the status bar.",
+      "summary": "Opens library folder controls and the operations list from the status bar.",
       "resourceKey": "LG.Icon.Operations",
       "targetType": "SymbolIcon"
     },
@@ -996,11 +996,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Surfaces folder watch, app status, library count, the Notification and Operations fly-out triggers, and the Ko-fi action.",
+      "summary": "Surfaces Items for review, app status, library count, the Notification and Operations fly-out triggers, and the Ko-fi action.",
       "symbols": [
         "StatusSurface",
-        "ManageFolder",
-        "FolderStatus",
         "OpenReviews",
         "ReviewCount",
         "StatusText",
@@ -1014,7 +1012,6 @@
         "SupportButton"
       ],
       "related": [
-        "component.status-indicator",
         "style.desktop.artwork-glass",
         "pattern.desktop.updates",
         "pattern.desktop.notifications",
@@ -1044,9 +1041,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
-      "summary": "Displays active archive and restore jobs, recent results, progress, estimated time remaining, and cancellation.",
-      "symbols": ["BeginFooterOperation", "BuildOperations", "FinishFooterOperation"],
-      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "style.progress-bar", "icon.operations"]
+      "summary": "Groups the watched-folder status, folder management and Rescan controls separately from active work and recent results. Library scans and archive jobs show progress and cancellation, with ETA where available.",
+      "symbols": ["BeginFooterOperation", "BuildOperations", "BuildLibraryWatchControls", "TrackLibraryScan", "FinishFooterOperation"],
+      "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "component.status-indicator", "style.progress-bar", "style.section", "icon.operations"]
     },
     {
       "id": "pattern.desktop.game-card",
@@ -1302,7 +1299,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Sets archive defaults and gameplay pausing, lists archived games with sizes and Restore, and offers per-game algorithm, effort, destination and managed-mod options through existing preferences and dialogs.",
+      "summary": "Opens archive options for the recorded installation. Shows the destination path in the same chooser for in-place and custom archives. Storage sets defaults and gameplay pausing and lists archived games with sizes and Restore.",
       "symbols": ["BuildArchiveSettings", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "RunGameArchive", "ApplyGameplayArchivePreference"],
       "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "icon.archive"]
     },
