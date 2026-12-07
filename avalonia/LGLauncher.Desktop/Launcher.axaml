@@ -183,10 +183,19 @@
                                     <WrapPanel ItemSpacing="23" LineSpacing="5" Margin="0,3,0,6">
                                         <StackPanel x:Name="PlaytimeDetail" Spacing="4"><TextBlock Text="PLAYTIME" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="Playtime" FontWeight="SemiBold"/></StackPanel>
                                         <StackPanel Spacing="4"><TextBlock Text="LAST LAUNCHED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="LastPlayed" FontWeight="SemiBold"/></StackPanel>
-                                        <StackPanel x:Name="SteamAppId" Spacing="4" IsVisible="False" IsHitTestVisible="False">
-                                            <TextBlock Text="STEAM APP ID" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
-                                            <TextBlock x:Name="SteamLabel" FontWeight="SemiBold"/>
-                                        </StackPanel>
+                                        <Button x:Name="SteamAppId" Classes="lg quiet" IsVisible="False"
+                                                Padding="0" MinHeight="0" Margin="-1"
+                                                HorizontalContentAlignment="Left" VerticalContentAlignment="Top"
+                                                ToolTip.Tip="Open in SteamDB" Click="OpenSteamDbPage">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="STEAM APP ID" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="SteamLabel" Foreground="{DynamicResource LG.Text}" FontWeight="SemiBold"/>
+                                                    <lg:SymbolIcon Data="{DynamicResource LG.Icon.ExternalLink}" Width="12" Height="12"
+                                                                   VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Button>
                                         <StackPanel Spacing="4">
                                             <TextBlock Text="MODDED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
                                             <TextBlock x:Name="ModdedStatus" FontWeight="SemiBold"/>

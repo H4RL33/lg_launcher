@@ -610,7 +610,8 @@ internal sealed partial class Launcher : Window
         var hasSteamMatch = game.SteamId > 0;
         SteamAppId.IsVisible = hasSteamMatch;
         SteamLabel.Text = hasSteamMatch ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null;
-        AutomationProperties.SetName(SteamLabel, hasSteamMatch ? $"Steam App ID {SteamLabel.Text}" : null);
+        SteamAppId.CommandParameter = hasSteamMatch ? $"https://steamdb.info/app/{SteamLabel.Text}/" : null;
+        AutomationProperties.SetName(SteamAppId, hasSteamMatch ? $"Open Steam App ID {SteamLabel.Text} in SteamDB" : null);
         Playtime.Text = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600} hr {game.PlaySeconds % 3600 / 60} min" : $"{game.PlaySeconds / 60} min";
         PlaytimeDetail.IsVisible = TrackPlaytime;
         LastPlayed.Text = FormatLastLaunched(game.LastPlayedUtc);
@@ -623,6 +624,12 @@ internal sealed partial class Launcher : Window
         RenderGameModAction(game);
         if (game.Archive != null) GameModsButton.IsVisible = false;
         if (!_editingArtwork) LoadDetailsArtwork(game);
+    }
+
+    private void OpenSteamDbPage(object? sender, RoutedEventArgs args)
+    {
+        if (SteamAppId.CommandParameter is string address)
+            _ = OpenProjectPage(address, "SteamDB");
     }
 
     private void UpdateGamePlayAction(Game game, bool playing)

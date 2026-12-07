@@ -145,7 +145,7 @@ Parses the pinned Lucide geometries and checks rule-derived and fallback icons. 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Verification.GameMetadata.cs`
 
-Uses a generated logo and a test game to verify cache reuse, title fallback, metadata refresh controls, complete genres, and tag layout and visibility. It checks the Steam App ID placement and captures matched and unmatched game details at narrow, typical, and wider sizes.
+Uses a generated logo and a test game to verify cache reuse, title fallback, metadata refresh controls, complete genres, and tag layout and visibility. It checks the Steam App ID button's placement, accessible name, and SteamDB destination, then captures matched and unmatched game details at narrow, typical, and wider sizes.
 
 Generated artwork checks verify height-limited thumbnails, the resolution of a 2:3 portrait, and rejection of a source over the dimension limit. The Steam cache validator accepts the generated image and rejects truncated and oversized inputs. An isolated shared-header fixture cancels the Game Details wait while a card is waiting and verifies that the card receives the image.
 
