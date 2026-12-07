@@ -11,8 +11,13 @@ internal sealed partial class Launcher
 {
     private readonly List<Action<int>> _localPickerHistory = [];
 
-    private Task<string?> PickWebDownloadFolder() =>
-        PickLocalPath("Choose download folder", WebDownloadDirectory, fileType: null, downloadFolder: true);
+    private Task<string?> PickWebDownloadFolder(bool torrent = false)
+    {
+        var profile = torrent ? LoadQbittorrentProfile() : null;
+        var mapped = profile is { Enabled: true } ? profile.DefaultServer?.WindowsRoot : null;
+        var start = String.IsNullOrEmpty(mapped) ? WebDownloadDirectory : mapped;
+        return PickLocalPath("Choose download folder", start, fileType: null, downloadFolder: true);
+    }
 
     private Task<string?> PickLocalPath(string accessibleName, string? directory, FilePickerFileType? fileType = null) =>
         PickLocalPath(accessibleName, directory, fileType, downloadFolder: false);

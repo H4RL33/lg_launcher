@@ -1,12 +1,18 @@
-# Loosey Launcher v0.2.0-next.3
+# Loosey Launcher v0.2.0-next.4
 
-This preview adds depth to interactive game artwork, remembers Social sign-ins, and makes the Home library smoother to scroll. To receive previews, choose **Next preview** in **Settings → About → Version & Updates**.
+To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Enable **Depth Parallax** in **Settings → Appearance → Motion** to give Game Details artwork a sense of depth as you move the pointer. The first opt-in downloads a 50 MB model. The launcher creates depth maps locally on your Windows GPU and caches them for later visits.
-- Social now remembers your sign-in across launcher restarts and updates on the same Windows account and launcher profile. Sign in once after updating to activate it. Use **Sign out** or turn off **Enable Social** to clear the saved sign-in.
+- Archive games from their action menu after choosing an archive folder in **Settings → Storage**. Choose LZMA2 or Zstandard and Fast, Balanced, or Maximum effort. Archived titles stay in the library with desaturated artwork and an archive badge. **Unarchive** restores the original install folder.
+- Choose whether to keep or remove launcher-managed mods when archiving. Kept mods, their settings, and their rollback files are restored with the game.
+- Open **Operations** beside the notification bell to see archive or restore progress, estimated time remaining, and Cancel.
+- Save an authenticated qBittorrent WebUI connection in **Settings → Transfer Manager**. Turn on **Use qBittorrent** to submit new torrents through it. You can set an optional category and map the server's download root to a Windows folder.
+
+## Changed
+
+- The notification bell opens a history fly-out above the status bar and keeps the current page in place.
 
 ## Fixed
 
-- Home prepares one extra row of portraits above and below the viewport. Artwork loading keeps the scroll height stable and the grid updates its visible rows only when scrolling crosses a row boundary.
+- The selected interface font now applies to detached pickers and other launcher popups. Dynamic collection suggestions use the shared picker padding and animate when motion is enabled.

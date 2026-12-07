@@ -215,6 +215,7 @@ internal sealed partial class Launcher
     private string? RestartForRendering()
     {
         if (_playing.Count > 0) return "Close running games before restarting Loosey Launcher.";
+        if (_archiveOperation) return "Cancel or finish the archive operation before restarting.";
         if (_modFileOperation) return "Wait for the mod file operation to finish before restarting.";
         if (_updateInstall != null || _updateHandoff) return "Wait for the launcher update to finish before restarting.";
         if (_editingArtwork) return "Finish editing artwork before restarting.";

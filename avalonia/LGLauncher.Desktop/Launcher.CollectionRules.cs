@@ -225,7 +225,7 @@ internal sealed partial class Launcher
     {
         var results = new ListBox
         {
-            Classes = { "lg", "lg-search-results" }, MaxHeight = 192,
+            Classes = { "lg", "lg-search-results", "lg-rule-suggestions" }, MaxHeight = 192,
             ItemTemplate = new FuncDataTemplate<string>((value, _) =>
             {
                 var label = new TextBlock { Text = value, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -250,7 +250,7 @@ internal sealed partial class Launcher
         var popup = new Popup
         {
             Name = "RuleSuggestions", PlacementTarget = this, Child = popupContent,
-            Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 6,
+            Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 4,
             PlacementConstraintAdjustment = PopupPositionerConstraintAdjustment.FlipY |
                 PopupPositionerConstraintAdjustment.SlideX | PopupPositionerConstraintAdjustment.SlideY,
             ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = true
@@ -280,7 +280,11 @@ internal sealed partial class Launcher
             if (popup.IsOpen) PositionSuggestions();
         };
         field.DetachedFromVisualTree += (_, _) => popup.IsOpen = false;
-        popup.Closed += (_, _) => dropdown.Height = 0;
+        popup.Closed += (_, _) =>
+        {
+            dropdown.Classes.Remove("lg-motion");
+            dropdown.Height = 0;
+        };
         field.AddHandler(KeyDownEvent, HandleKeys, RoutingStrategies.Tunnel);
         results.AddHandler(KeyDownEvent, HandleKeys, RoutingStrategies.Tunnel);
         results.Tapped += (_, args) =>
@@ -305,9 +309,9 @@ internal sealed partial class Launcher
             empty.IsVisible = matches.Length == 0;
             empty.Text = source.Length == 0 ? $"No {label} in your library" : $"No {label} match";
             AutomationProperties.SetName(results, $"{label} suggestions");
-            dropdown.Classes.Set("lg-motion", _motion);
             PositionSuggestions();
             popup.IsOpen = true;
+            dropdown.Classes.Set("lg-motion", _motion);
             ResizeSearchResults(dropdown, frame, results, matches.Length);
         }
 

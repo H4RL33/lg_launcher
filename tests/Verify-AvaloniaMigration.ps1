@@ -5,6 +5,9 @@ param(
     [switch]$ModsOnly,
     [switch]$WebOnly,
     [switch]$TransfersOnly,
+    [switch]$ArchivesOnly,
+    [switch]$QbittorrentOnly,
+    [switch]$NotificationsOnly,
     [switch]$SocialOnly,
     [string]$CaptureOriginal
 )
@@ -85,6 +88,24 @@ if ($TransfersOnly) {
     Test-Library $fixture '--verify-transfers' (Join-Path $run 'transfers.png')
     Test-Library $fixture '--verify-transfer-reopen' (Join-Path $run 'transfer-reopen.png')
     Write-Output "Transfer and relaunch verification passed. $run"
+    return
+}
+
+if ($ArchivesOnly) {
+    Test-Library $fixture '--verify-archives' (Join-Path $run 'archives.png')
+    Write-Output "Game archive verification passed. $run"
+    return
+}
+
+if ($QbittorrentOnly) {
+    Test-Library $fixture '--verify-qbittorrent' (Join-Path $run 'qbittorrent.png')
+    Write-Output "qBittorrent verification passed. $run"
+    return
+}
+
+if ($NotificationsOnly) {
+    Test-Library $fixture '--verify-notifications' (Join-Path $run 'notifications.png')
+    Write-Output "Notification verification passed. $run"
     return
 }
 

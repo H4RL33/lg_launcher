@@ -14,5 +14,11 @@
     <Application.Styles>
         <FluentTheme/>
         <StyleInclude Source="avares://LGLauncher.Components/Theme/Components.axaml"/>
+        <Style Selector=":is(TemplatedControl)">
+            <Setter Property="FontFamily" Value="{DynamicResource LG.InterfaceFont}"/>
+        </Style>
+        <Style Selector=":is(TextBlock)">
+            <Setter Property="FontFamily" Value="{DynamicResource LG.InterfaceFont}"/>
+        </Style>
     </Application.Styles>
 </Application>

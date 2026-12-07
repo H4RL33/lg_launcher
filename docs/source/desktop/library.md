@@ -15,6 +15,8 @@ Opening an RSS article through navigation or history updates its unread notifica
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Home.cs`
 
+Recently played landscape cards and library portrait cards use grayscale artwork and the archived badge for archived games. The same cards still open their Game Details. [Game archives](archives.md)
+
 Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
 
 The Home library starts loading portraits for one additional row above and below the visible rows, where available. It also prepares the first row as the Library approaches the bottom of the Home viewport.
@@ -64,6 +66,8 @@ The modal searches the bundled names, aliases, and keywords. Its virtualized row
 [Collection icon source](../../../avalonia/LGLauncher.Desktop/Launcher.CollectionIcons.cs) · [Shared components](../components.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.CollectionRules.cs`
+
+Rule value suggestions use the selected interface font and the same insets as the animated choice menus. They keep focus in the text field while users type or move through suggestions with the keyboard. Opening and updating the suggestion panel animates when motion is enabled.
 
 Builds the create and edit dialog for manual or dynamic collections and displays readable rule descriptions. Dynamic rules select a genre, Steam tag, developer, publisher, or Modded status, a comparison operator, and a value, with match-all or match-any behaviour. Modded values are Yes and No. The editor converts legacy genre filters into rule rows and restores the original model if the save fails.
 

@@ -20,7 +20,7 @@ internal sealed partial class Launcher : Window
     private enum Page
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
-        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, SocialSettings, Mods, About, Game, Notifications
+        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, SocialSettings, Mods, About, Game
     }
 
     private readonly LibraryStore _store;
@@ -123,6 +123,8 @@ internal sealed partial class Launcher : Window
         };
         Click(RssNav, () => Navigate(Page.Rss));
         Click(OpenReviews, () => Navigate(Page.Discoveries));
+        InitializeFooterFlyout();
+        InitializeOperations();
         InitializeNotifications();
         Click(SettingsNav, () => Navigate(Page.Settings));
         Click(GameModsButton, () => { if (_game is { } game) _ = ShowGameMods(game); });
@@ -138,7 +140,8 @@ internal sealed partial class Launcher : Window
         });
         Click(PlayGame, () =>
         {
-            if (_game?.SetupTransferId != null) EditGame(_game, false);
+            if (_game?.Archive != null) _ = ManageGameArchive(_game);
+            else if (_game?.SetupTransferId != null) EditGame(_game, false);
             else Launch(_game);
         });
         Click(EditGameButton, () => { if (_game != null) EditGame(_game, false); });
@@ -160,7 +163,9 @@ internal sealed partial class Launcher : Window
         };
         InitializeSearch();
         InitializeSidebarSections();
+        _archiveRecoveryPending = GameArchiveTransaction.HasPending(ArchiveProfile);
         RefreshManagedGameStatus();
+        RestoreQbittorrentTransfers();
         ContentScroll.PropertyChanged += (_, args) =>
         {
             if (args.Property == ScrollViewer.ViewportProperty) SizeCardGrid();
@@ -179,6 +184,8 @@ internal sealed partial class Launcher : Window
             }
             if (_closed) return;
             _ready = true;
+            await RecoverGameArchive();
+            if (_closed) return;
             if (_library.Preferences.StartMinimised) WindowState = WindowState.Minimized;
             // A minimised launch skips the splash and can wait for a slow library scan.
             var updateMessage = StartsMinimised && Program.IsUpdateRestart ? Program.CompleteUpdateRestart() : null;
@@ -243,6 +250,7 @@ internal sealed partial class Launcher : Window
 
     private void HandleKeys(object? sender, KeyEventArgs args)
     {
+        if (args.Key == Key.Escape && StatusFlyoutPopup.IsOpen) { CloseFooterFlyout(); args.Handled = true; return; }
         if (_updateHandoff) { args.Handled = true; return; }
         if (DialogHost.HasModal || _stoppingWebTransfers) return;
         if (args.Key is Key.BrowserBack or Key.BrowserForward)
@@ -331,7 +339,7 @@ internal sealed partial class Launcher : Window
             if (returningToMods) RefreshModsSettings();
             return;
         }
-        PageTitle.Classes.Set("full-width", settingsPage || _page is Page.RssArticle or Page.Notifications);
+        PageTitle.Classes.Set("full-width", settingsPage || _page == Page.RssArticle);
         _cardGrid = null;
         SmoothScroll.Cancel(ContentScroll);
         PageBody.Children.Clear();
@@ -342,7 +350,6 @@ internal sealed partial class Launcher : Window
             case Page.Discoveries: RenderDiscoveries(); break;
             case Page.Rss: RenderRss(); break;
             case Page.RssArticle: RenderRssArticle(); break;
-            case Page.Notifications: RenderNotifications(); break;
             case Page.Settings:
                 PageTitle.Text = "Settings";
                 PageBody.Children.Add(SettingsRow("Appearance", "LG.Icon.Palette", Page.Appearance));
@@ -520,13 +527,15 @@ internal sealed partial class Launcher : Window
         var card = new GameCard
         {
             Title = game.Title,
-            IsModded = game.IsModded && !_library.Preferences.HideTileModIndicator,
+            IsModded = game.Archive == null && game.IsModded && !_library.Preferences.HideTileModIndicator,
+            IsArchived = game.Archive != null,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
             ShowPlaytime = ShowsTilePlaytime(game),
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
             ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
         };
         ToolTip.SetTip(card, GameCardTooltip(game));
+        if (game.Archive != null) AutomationProperties.SetHelpText(card, "Archived");
         LoadCardArtwork(card, game);
         return card;
     }
@@ -536,7 +545,8 @@ internal sealed partial class Launcher : Window
     private string GameCardTooltip(Game game)
     {
         var lastLaunched = game.LastPlayedUtc.HasValue ? "Last launched " + FormatDate(game.LastPlayedUtc) : "Never launched";
-        return game.Title + Environment.NewLine + lastLaunched + (game.IsModded ? Environment.NewLine + "Modded" : "");
+        var state = game.Archive != null ? "Archived" : game.IsModded ? "Modded" : null;
+        return game.Title + Environment.NewLine + lastLaunched + (state == null ? "" : Environment.NewLine + state);
     }
 
     private void ShowCardGrid(UniformGrid grid)
@@ -615,21 +625,33 @@ internal sealed partial class Launcher : Window
         RenderGenres(game);
         RenderStoreTags(game);
         var playing = _playing.Contains(game.Id);
+        EditGameButton.IsEnabled = game.Archive == null && !ArchiveOwnsGame(game);
         UpdateGamePlayAction(game, playing);
         RenderGameModAction(game);
+        if (game.Archive != null) GameModsButton.IsVisible = false;
         if (!_editingArtwork) LoadDetailsArtwork(game);
     }
 
     private void UpdateGamePlayAction(Game game, bool playing)
     {
+        PlayActionIcon.Data = this.FindResource(game.Archive == null ? "LG.Icon.Play" : "LG.Icon.Archive") as Geometry;
+        if (game.Archive != null)
+        {
+            PlayGame.IsEnabled = ArchiveAvailable(game);
+            PlayActionLabel.Text = "Unarchive";
+            AutomationProperties.SetName(PlayGame, PlayActionLabel.Text);
+            return;
+        }
         if (game.SetupTransferId != null)
         {
             PlayGame.IsEnabled = CanSetUpTransferGame(game);
             PlayActionLabel.Text = PlayGame.IsEnabled ? "Set up executable" : LinkedTransferStatus(game);
+            AutomationProperties.SetName(PlayGame, PlayActionLabel.Text);
             return;
         }
-        PlayGame.IsEnabled = !playing && CanPlayWithMods(game);
+        PlayGame.IsEnabled = !playing && !ArchiveOwnsGame(game) && CanPlayWithMods(game);
         PlayActionLabel.Text = playing ? "Running" : "Play";
+        AutomationProperties.SetName(PlayGame, PlayActionLabel.Text);
     }
 
     private static string FormatDate(DateTime? utc) => utc?.ToLocalTime().ToString("d", CultureInfo.CurrentCulture) ?? "Never";
@@ -660,6 +682,13 @@ internal sealed partial class Launcher : Window
     private async void HandleClosing(object? sender, WindowClosingEventArgs args)
     {
         if (_verification) return;
+        if (_archiveOperation && (_allowClose || _explicitQuit || !DialogHost.HasModal))
+        {
+            args.Cancel = true;
+            Status("Cancel or finish the archive operation before quitting.");
+            OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
+            return;
+        }
         if (_allowClose)
         {
             DeferCloseForWebTransfers(args);
@@ -671,6 +700,11 @@ internal sealed partial class Launcher : Window
         {
             args.Cancel = true;
             DialogHost.DismissTop();
+            return;
+        }
+        if (_archiveOperation)
+        {
+            args.Cancel = true;
             return;
         }
         if (!_explicitQuit && args.CloseReason == WindowCloseReason.WindowClosing && _library.Preferences.CloseToTray && HideToTray())
@@ -801,7 +835,7 @@ internal sealed partial class Launcher : Window
     private void Launch(Game? game)
     {
         if (_updateHandoff) return;
-        if (game == null || game.SetupTransferId != null || _playing.Contains(game.Id)) return;
+        if (game == null || ArchiveOwnsGame(game) || game.Archive != null || game.SetupTransferId != null || _playing.Contains(game.Id)) return;
         if (!string.IsNullOrEmpty(game.Path) && IsWebDownloadIncomplete(game.Path))
         {
             Status("Wait for the game executable to finish downloading.");

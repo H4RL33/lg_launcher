@@ -20,6 +20,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string SetupTransferId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferFolder { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferOutcome { get; set; }
+        [DataMember(EmitDefaultValue = false)] public GameArchiveRecord Archive { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;
         [DataMember] public long PlaySeconds;
@@ -88,6 +89,18 @@ namespace LGLauncher
     }
 
     internal enum GameScale { Unspecified, Indie, AA, AAA }
+
+    internal enum ArchiveAlgorithm { Lzma2, ZStandard }
+
+    internal enum ArchiveEffort { Fast, Balanced, Maximum }
+
+    [DataContract]
+    internal sealed record GameArchiveRecord
+    {
+        [DataMember] public string File { get; init; }
+        [DataMember] public string InstallRoot { get; init; }
+        [DataMember(EmitDefaultValue = false)] public Guid? ModInstallationId { get; init; }
+    }
 
     [DataContract]
     internal sealed class ArtworkPosition
@@ -247,6 +260,9 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public double? WebTorrentStopRatio { get; set; }
         [DataMember(EmitDefaultValue = false)] public int WebTorrentDownloadKiB { get; set; }
         [DataMember(EmitDefaultValue = false)] public int WebTorrentUploadKiB { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string ArchiveDirectory { get; set; }
+        [DataMember(EmitDefaultValue = false)] public ArchiveAlgorithm? ArchiveAlgorithm { get; set; }
+        [DataMember(EmitDefaultValue = false)] public ArchiveEffort? ArchiveEffort { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PauseTransfersDuringGameplay { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideWebSingleTab { get; set; }
         [DataMember(EmitDefaultValue = false)] public string WebDownloadsDirectory { get; set; }
