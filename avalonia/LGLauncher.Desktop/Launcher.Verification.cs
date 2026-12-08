@@ -836,33 +836,56 @@ internal sealed partial class Launcher
         var originalSize = (Width, Height);
         var originalColumns = _library.Preferences.TileColumns;
         var originalSort = _librarySort;
+        var reportDirectory = Path.GetDirectoryName(preview)!;
+        var queue = WebTransferQueue;
+        var downloadPath = queue.ReserveBrowserPath("home-library-scroll-fixture.zip", reportDirectory);
+        var transferState = WebDownloadState.Active;
+        queue.TrackBrowserDownload(downloadPath, () => new(42, 100, transferState),
+            () => transferState = WebDownloadState.Cancelled);
+        var transfer = queue.Items.Single(item => item.Stage == Path.GetDirectoryName(downloadPath));
+        queue.PollBrowserDownloads();
         var games = Enumerable.Range(1, 19 - _library.Games.Count).Select(index => new Game
         {
             Title = $"A scroll fixture {index:00}", SteamId = sample.SteamId, CustomPortraitId = sample.CustomPortraitId,
             Archive = index is 1 or 3 or 7 ? new GameArchiveRecord() : null,
-            SetupTransferId = index == 2 ? "scroll-fixture" : null
+            SetupTransferId = index == 2 ? transfer.Id : null
         }).ToArray();
         _library.Games.AddRange(games);
         try
         {
             (Width, Height) = FitVerificationWindow(730, 510);
-            _library.Preferences.TileColumns = 3;
+            _library.Preferences.TileColumns = 2;
             _librarySort = 0;
             Render();
             var header = PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader");
             var library = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
-            GetEntry(games[1]).SetTransferStatus("Downloading 42%", 42);
-            header.BringIntoView();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
+            var viewport = ContentScroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+            var headerPosition = header.TranslatePoint(default, viewport) ??
+                throw new InvalidOperationException("The mixed library heading had no scroll position.");
+            ContentScroll.Offset = new Vector(0, ContentScroll.Offset.Y + headerPosition.Y);
             UpdateLayout();
             var top = ContentScroll.Offset.Y;
-            await WaitFor(() => Card(games[0])?.Artwork != null &&
-                Card(games[1]) is { MonochromeArtwork: not null, DownloadProgress: 42 },
-                "The mixed library did not show archived artwork and the in-progress download.");
+            try
+            {
+                await WaitFor(() => Card(games[0])?.Artwork != null &&
+                    Card(games[1]) is { MonochromeArtwork: not null, DownloadProgress: 42 },
+                    "The mixed library did not show archived artwork and the in-progress download.");
+            }
+            catch (InvalidOperationException error)
+            {
+                var archiveCard = Card(games[0]);
+                var downloadCard = Card(games[1]);
+                throw new InvalidOperationException($"{error.Message} Offset {top:0}, extent {ContentScroll.Extent.Height:0}. " +
+                    $"Archived card {archiveCard != null}, artwork {archiveCard?.Artwork != null}. Download card {downloadCard != null}, " +
+                    $"monochrome {downloadCard?.MonochromeArtwork != null}, progress {downloadCard?.DownloadProgress?.ToString() ?? "missing"}, " +
+                    $"transfer {GetEntry(games[1]).TransferStatus}.", error);
+            }
             var archived = Card(games[0])!;
             var downloading = Card(games[1])!;
             var archivedPicture = archived.Artwork;
             var monochrome = downloading.MonochromeArtwork;
-            Capture(Path.Combine(Path.GetDirectoryName(preview)!, "home-library-mixed-scroll.png"));
+            Capture(Path.Combine(reportDirectory, "home-library-mixed-scroll.png"));
 
             foreach (var fraction in new[] { .4, .7, 1d })
             {
@@ -891,6 +914,7 @@ internal sealed partial class Launcher
             _library.Preferences.TileColumns = originalColumns;
             _librarySort = originalSort;
             Render();
+            await queue.RemoveAsync(transfer, deleteFiles: true);
         }
     }
 
