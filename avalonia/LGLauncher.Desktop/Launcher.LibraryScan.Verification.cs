@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -20,7 +21,7 @@ internal sealed partial class Launcher
         try
         {
             await ScanLibrary();
-            Require(!IsFooterFlyoutOpen(OpenOperations) && _libraryScanOperation is { PausedForGameplay: true, Finished: false },
+            Require(!IsFooterFlyoutOpen(OpenOperations) && _libraryScanOperation is { IsPaused: true, Finished: false },
                 "A library scan requested during play did not wait quietly.");
             var operation = _libraryScanOperation!;
             OpenOperations.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -91,6 +92,20 @@ internal sealed partial class Launcher
         await VerifyFooterSlide(root);
         var canceled = false;
         var operation = BeginFooterOperation("Archiving game", "Progress fixture", "Compressing files…", () => canceled = true);
+        var pause = AttachArchivePause(operation, pauseForGameplay: false);
+        var actions = _footerOperationRows[operation];
+        Require(actions.Pause.IsVisible && actions.Pause.Classes.Contains("quiet") &&
+            actions.Cancel.Classes.Contains("quiet") && actions.Pause.Content is SymbolIcon && actions.Cancel.Content is SymbolIcon,
+            "The archive did not show quiet symbolic Pause and Cancel actions.");
+        actions.Pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var checkpoint = pause.CheckpointAsync(CancellationToken.None);
+        await WaitFor(() => operation.IsPaused, "The Pause action did not hold the archive at its checkpoint.");
+        Require(!checkpoint.IsCompleted && actions.Stage.Text == "Paused" &&
+            AutomationProperties.GetName(actions.Pause)?.StartsWith("Resume", StringComparison.Ordinal) == true,
+            "Manual pause did not show a Resume action.");
+        actions.Pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await checkpoint;
+        Require(!operation.IsPaused && operation.Elapsed.IsRunning, "The Resume action did not release the checkpoint.");
         operation.Progress = 42;
         UpdateOperationRow(operation);
         Require(FormatOperationEstimate(42, TimeSpan.FromSeconds(30)).Contains("42 s left", StringComparison.Ordinal),
@@ -125,6 +140,11 @@ internal sealed partial class Launcher
             (Width, Height) = size;
             await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3 && StatusFlyout.Bounds.Width > 0,
                 "Operations did not fit the window.");
+            var surface = _footerOperationRows[operation].Surface;
+            var rowLeft = surface.TranslatePoint(default, StatusFlyout)!.Value.X;
+            var rowRight = surface.TranslatePoint(new Point(surface.Bounds.Width, 0), StatusFlyout)!.Value.X;
+            Require(Math.Abs(rowLeft - (StatusFlyout.Bounds.Width - rowRight)) < 2,
+                "Operations row did not have equal side insets.");
             Capture(Path.Combine(root, $"operations-{size.Width}.png"));
         }
         _footerOperationRows[operation].Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
