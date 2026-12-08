@@ -78,6 +78,8 @@ Builds the Manage metadata dialog. It uses the internal file picker for local ba
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
 
+The three image fields also offer on-demand SteamGridDB browsing. Choosing a result stages its address and attribution in the dialog. Saving downloads the complete image into the same launcher-managed artwork store as a local import and validates it before committing the metadata. Cancelling the dialog discards the pending choices.
+
 **Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
 
 The game title sits at the right of the dialog heading and shows the full name on hover. Image recommendations are centred vertically beside their field labels when there is room on the same line.
@@ -86,6 +88,14 @@ The game title sits at the right of the dialog heading and shows the full name o
 - **Used by** — The game context menu and the Edit game footer. Desktop smoke exercises the nested modal and import transaction.
 
 [Game media source](../../../avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs`
+
+Provides the Storage → Artwork key setup and the nested SteamGridDB picker. The launcher protects a user-supplied key with Windows DPAPI before saving it to the profile. The picker opens directly by Steam App ID when available and offers title search to confirm a SteamGridDB game otherwise.
+
+The responsive grid shows up to four columns, typically three in narrower launcher windows, with fewer only where space requires it. It starts with the highest-scoring artwork selected. The standard animated picker can sort by score or image area. Each page holds up to twelve thumbnails, with at most four image loads at a time. Changing pages or closing the picker cancels and releases the previous thumbnail work.
+
+[Picker and key setup source](../../../avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs) · [SteamGridDB client](../core.md#srcsteamgriddbclientcs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ThemeMusic.cs`
 

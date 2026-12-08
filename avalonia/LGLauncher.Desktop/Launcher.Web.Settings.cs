@@ -265,7 +265,7 @@ internal sealed partial class Launcher
         {
             if (!String.IsNullOrEmpty(password.Text)) return password.Text;
             return saved != null && saved.Address == QbittorrentConnection.ParseAddress(address.Text)?.AbsoluteUri &&
-                saved.Username == username.Text?.Trim() ? QbittorrentPassword.Unprotect(saved.PasswordBlob) : null;
+                saved.Username == username.Text?.Trim() ? WindowsProtectedSecret.Unprotect(saved.PasswordBlob) : null;
         }
 
         void SaveConnection()

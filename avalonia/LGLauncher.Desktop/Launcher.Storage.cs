@@ -209,7 +209,8 @@ internal sealed partial class Launcher
                     {
                         PreferenceToggle("Optimize fetched artwork", "Reduce the size of existing and newly downloaded Steam artwork. Custom imports keep their original files.",
                             prefs.OptimizeFetchedArtwork, value => prefs.OptimizeFetchedArtwork = value, UpdateArtworkOptimization),
-                        SettingsActionRow(savings, delete)
+                        SettingsActionRow(savings, delete),
+                        BuildSteamGridDbSetting()
                     }
                 })
             }

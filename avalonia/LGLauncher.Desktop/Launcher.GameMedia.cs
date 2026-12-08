@@ -29,10 +29,11 @@ internal sealed partial class Launcher
         dialog.Closed += (_, _) => lifetime.Cancel();
         var initial = GameMedia.From(game);
         var imagesDefault = game.SteamId > 0 ? "Automatic Steam artwork" : "No custom artwork";
-        var backdrop = FieldFor("Backdrop artwork", imagesDefault, initial.Backdrop, Images, "1920 × 1080 px recommended (16:9)");
-        var portrait = FieldFor("Portrait artwork", imagesDefault, initial.Portrait, Images, "600 × 900 px recommended (2:3)");
+        var onlineChoices = new Dictionary<MediaFileField, SteamGridDbArtwork>();
+        var backdrop = FieldFor("Backdrop artwork", imagesDefault, initial.Backdrop, Images, "1920 × 1080 px recommended (16:9)", SteamGridDbKind.Backdrop);
+        var portrait = FieldFor("Portrait artwork", imagesDefault, initial.Portrait, Images, "600 × 900 px recommended (2:3)", SteamGridDbKind.Portrait);
         var logo = FieldFor("Game logo", game.SteamId > 0 ? "Automatic Steam logo" : "Use the game title", initial.Logo, Images,
-            "Wide transparent PNG recommended (e.g. 720 × 192 px)");
+            "Wide transparent PNG recommended (e.g. 720 × 192 px)", SteamGridDbKind.Logo);
         const string positionLabel = "Recently played logo position";
         var logoPosition = new NumericUpDown
         {
@@ -91,8 +92,13 @@ internal sealed partial class Launcher
         });
         await ShowModal(dialog);
 
-        MediaFileField FieldFor(string label, string defaultLabel, MediaAsset existing, FilePickerFileType format, string? advice = null) =>
-            new(label, defaultLabel, existing.Id != null, existing.FileName, advice, async () =>
+        MediaFileField FieldFor(string label, string defaultLabel, MediaAsset existing, FilePickerFileType format,
+            string? advice = null, SteamGridDbKind? kind = null)
+        {
+            return new(label, defaultLabel, existing.Id != null, existing.FileName, advice, BrowseLocal,
+                kind.HasValue ? BrowseOnline : null);
+
+            async Task<string?> BrowseLocal()
             {
                 try
                 {
@@ -104,9 +110,22 @@ internal sealed partial class Launcher
                     if (!token.IsCancellationRequested) await Notice("Could not open file picker", error.Message);
                     return null;
                 }
-            });
+            }
 
-        static MediaChoice Choice(MediaFileField field) => new(field.SelectedPath, field.ResetRequested);
+            async Task BrowseOnline(MediaFileField field)
+            {
+                if (kind is not { } artworkKind) return;
+                if (await BrowseSteamGridDb(game, artworkKind, token) is not { } artwork || token.IsCancellationRequested) return;
+                onlineChoices[field] = artwork;
+                field.SelectFile(artwork.Image.AbsoluteUri, SteamGridDbFileName(artwork));
+            }
+        }
+
+        MediaChoice Choice(MediaFileField field)
+        {
+            var online = onlineChoices.GetValueOrDefault(field);
+            return new(field.SelectedPath, field.ResetRequested, online?.Image.AbsoluteUri == field.SelectedPath ? online : null);
+        }
     }
 
     private async Task<bool> SaveGameMedia(Game game, MediaChoices choices, int? logoPosition, CancellationToken token)
@@ -120,11 +139,11 @@ internal sealed partial class Launcher
         var committed = false;
         try
         {
-            var updated = await Task.Run(() => new GameMedia(
-                Import(choices.Backdrop, original.Backdrop, "Backdrop artwork", 2560),
-                Import(choices.Portrait, original.Portrait, "Portrait artwork", PortraitBitmapWidth, PortraitBitmapHeight),
-                Import(choices.Logo, original.Logo, "Game logo", 800),
-                Import(choices.Music, original.Music, "Theme music", null)), token);
+            var updated = await Task.Run(async () => new GameMedia(
+                await Import(choices.Backdrop, original.Backdrop, "Backdrop artwork", 2560),
+                await Import(choices.Portrait, original.Portrait, "Portrait artwork", PortraitBitmapWidth, PortraitBitmapHeight),
+                await Import(choices.Logo, original.Logo, "Game logo", 800),
+                await Import(choices.Music, original.Music, "Theme music", null)), token);
             if (token.IsCancellationRequested || _closed || !_library.Games.Contains(game)) return false;
             updated.Apply(game);
             game.RecentLogoPosition = logoPosition;
@@ -154,7 +173,7 @@ internal sealed partial class Launcher
             }
         }
 
-        MediaAsset Import(MediaChoice choice, MediaAsset current, string label, int? maximumWidth, int? maximumHeight = null)
+        async Task<MediaAsset> Import(MediaChoice choice, MediaAsset current, string label, int? maximumWidth, int? maximumHeight = null)
         {
             token.ThrowIfCancellationRequested();
             if (choice.Reset) return default;
@@ -168,8 +187,19 @@ internal sealed partial class Launcher
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 stagedFiles.Add(destination);
+                if (choice.Online is { } artwork && maximumWidth is { } width)
+                {
+                    await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+                        await _steamGridDb.CopyImageAsync(artwork.Image, output, 32 * 1024 * 1024, token);
+                    using var picture = ReadBitmap(destination, width, maximumHeight);
+                    return new MediaAsset(id, SteamGridDbFileName(artwork));
+                }
                 ImportGameMediaFile(choice.Source, destination, maximumWidth, token, maximumHeight);
                 return new MediaAsset(id, Path.GetFileName(choice.Source));
+            }
+            catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+            {
+                throw new InvalidDataException($"{label} could not be imported. SteamGridDB did not respond in time.", error);
             }
             catch (Exception error) when (IsArtworkError(error))
             {
@@ -232,7 +262,7 @@ internal sealed partial class Launcher
         internal bool HasChanges => Backdrop.Changed || Portrait.Changed || Logo.Changed || Music.Changed;
     }
 
-    private readonly record struct MediaChoice(string? Source, bool Reset)
+    private readonly record struct MediaChoice(string? Source, bool Reset, SteamGridDbArtwork? Online = null)
     {
         internal bool Changed => Source != null || Reset;
     }

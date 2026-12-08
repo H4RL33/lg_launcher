@@ -159,6 +159,8 @@ The import fixture uses generated images and WAV, MP3, Ogg Vorbis, and Opus file
 
 The theme playback fixture uses a silent WAV to check the selection delay, intermediate fade volumes in both directions, and cancellation when the user skips a game or playback stops before the delay elapses.
 
+The SteamGridDB fixture opens the picker from Manage metadata using generated artwork and an injected transport. It checks highest-score selection, three- and four-column reflow, pagination, and the managed import when metadata is saved. It captures the artwork grid at 730, 1230, and 1600 window units wide.
+
 - **Depends on** `Launcher.GameLogos.cs`, genre and tag helpers, the game detail controls and menu builder, profile fixtures, SkiaSharp image creation, and verifier helpers.
 - **Used by** the main migration verifier to protect metadata rendering and the refresh affordance.
 

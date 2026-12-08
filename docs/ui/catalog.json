@@ -164,7 +164,7 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/MediaFileField.cs",
-      "summary": "Displays optional file-size guidance centred alongside the field label, the saved filename or automatic fallback, and styled Browse and Clear actions. Exposes pending selections to the enclosing form.",
+      "summary": "Displays optional guidance alongside the field label, the saved filename or automatic fallback, and styled Browse and Clear actions. Fields with an online source show both browse actions in a wrap row and expose pending selections to the enclosing form.",
       "symbols": ["MediaFileField", "FileLabel", "SelectedPath", "ResetRequested"],
       "related": ["component.modal-dialog", "theme.button"]
     },
@@ -918,9 +918,18 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs",
-      "summary": "Shows the game title beside the modal heading, imports backdrop, portrait, logo, and theme music overrides, and sets the Recently played logo position. Opens through the game context menu or the Edit game footer.",
+      "summary": "Shows the game title beside the modal heading, imports backdrop, portrait, logo, and theme music overrides, and sets the Recently played logo position. Image fields offer local file and on-demand SteamGridDB choices.",
       "symbols": ["ShowGameMetadata", "SaveGameMedia"],
-      "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input"]
+      "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input", "pattern.desktop.steamgriddb"]
+    },
+    {
+      "id": "pattern.desktop.steamgriddb",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs",
+      "summary": "Configures a protected key and opens an on-demand artwork chooser with large aspect-aware thumbnails, up to four columns, score and resolution sorting, title matching, and keyboard navigation.",
+      "symbols": ["BuildSteamGridDbSetting", "ShowSteamGridDbPicker", "SteamGridDbGrid"],
+      "related": ["component.modal-dialog", "style.choice-picker", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
     },
     {
       "id": "pattern.desktop.dialogs",
@@ -1300,7 +1309,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Artwork has the fetched artwork optimization switch, measured savings, and a bordered symbolic delete action with a destructive confirmation.",
+      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Artwork has optimization controls, measured savings, a bordered delete action, and SteamGridDB setup.",
       "symbols": ["BuildStorage", "AddVolumeUsage", "BuildArchiveVolumeUsage", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
       "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
     },

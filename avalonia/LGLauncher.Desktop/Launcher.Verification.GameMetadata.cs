@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Net;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
@@ -392,6 +394,7 @@ internal sealed partial class Launcher
                 "Clearing custom media did not restore the automatic settings.");
             await WaitFor(() => MosaicImages() is { Length: 2 } mosaics && mosaics.All(image => image.Source == null),
                 "Clearing the imported portrait did not refresh its collection mosaics.");
+            await VerifySteamGridDbPicker(game, imagePath, captures);
         }
         finally
         {
@@ -426,6 +429,133 @@ internal sealed partial class Launcher
             audio.Write("data"u8);
             audio.Write(samples * 2);
             audio.Write(new byte[samples * 2]);
+        }
+    }
+
+    private async Task VerifySteamGridDbPicker(Game game, string imagePath, string captures)
+    {
+        using var handler = new SteamGridDbPickerFixture(File.ReadAllBytes(imagePath));
+        using var http = new HttpClient(handler);
+        var originalClient = _steamGridDb;
+        var originalKey = _library.Preferences.SteamGridDbKeyBlob;
+        var originalAppId = game.SteamId;
+        var originalSize = new Size(Width, Height);
+        _steamGridDb = new SteamGridDbClient(http);
+        _library.Preferences.SteamGridDbKeyBlob = null;
+        game.SteamId = 620;
+        try
+        {
+            var metadata = ShowGameMetadata(game);
+            UpdateLayout();
+            Click(DialogHost.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetName(button) == "Browse SteamGridDB for portrait artwork"));
+            await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Any(dialog =>
+                AutomationProperties.GetName(dialog) == "Configure SteamGridDB"), "Browsing without a key did not open SteamGridDB setup.");
+            var setup = DialogHost.Children.OfType<ModalDialog>().Single(dialog =>
+                AutomationProperties.GetName(dialog) == "Configure SteamGridDB");
+            UpdateLayout();
+            var key = setup.GetVisualDescendants().OfType<TextBox>().Single();
+            Require(key.PasswordChar != '\0', "The SteamGridDB API key input is not masked.");
+            key.Text = "artwork-fixture-key";
+            Click(setup.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Save key")));
+            await WaitFor(() => DialogHost.GetVisualDescendants().OfType<UniformGrid>()
+                .Any(grid => grid.Name == "SteamGridDbGrid" && grid.Children.Count == 12 &&
+                    grid.GetVisualDescendants().OfType<Image>().Count(image => image.Source != null) == 12),
+                "The SteamGridDB picker did not show the first page of thumbnails.");
+            var picker = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single(dialog => dialog.Name == "SteamGridDbPicker");
+            var results = picker.GetVisualDescendants().OfType<UniformGrid>().Single();
+            var scroll = picker.GetVisualDescendants().OfType<ScrollViewer>().Single(control => control.Name == "SteamGridDbScroll");
+            var savedKey = _store.Load().Preferences.SteamGridDbKeyBlob;
+            Require(savedKey != "artwork-fixture-key" && WindowsProtectedSecret.Unprotect(savedKey) == "artwork-fixture-key",
+                "SteamGridDB setup did not persist the protected key.");
+            Require(Equals(((Button)results.Children[0]).Tag, 1) && ((Button)results.Children[0]).Classes.Contains("selected"),
+                "The highest-scoring artwork was not preselected.");
+            foreach (var (width, height, columns) in new[] { (730, 510, 3), (1230, 805, 4), (1600, 900, 4) })
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => results.Columns == columns && results.Children[0].Bounds.Width >= 150 &&
+                    results.Children[0].Bounds.Bottom <= scroll.Viewport.Height,
+                    "The artwork grid did not reflow to large previews at the expected viewport.");
+                await Task.Delay(70);
+                Capture(Path.Combine(captures, $"steamgriddb-picker-{width}.png"));
+            }
+            var sort = picker.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Sort artwork");
+            var choices = sort.ContextMenu ?? throw new InvalidOperationException("Missing artwork sort choices.");
+            Click(sort);
+            choices.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Largest")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitFor(() => Equals(((Button)results.Children[0]).Tag, 14), "The artwork picker did not sort by resolution.");
+            Click(sort);
+            choices.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Top rated")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitFor(() => Equals(((Button)results.Children[0]).Tag, 1), "The artwork picker did not return to score order.");
+            Click(picker.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Next")));
+            await WaitFor(() => results.Children.Count == 2, "The artwork picker did not advance to the next page.");
+            Click((Button)results.Children[0]);
+            Click(picker.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use artwork")));
+            await WaitFor(() => DialogHost.GetVisualDescendants().OfType<MediaFileField>().Any(field =>
+                field.FileLabel == "Portrait artwork" && field.SelectedPath?.EndsWith("/13.png", StringComparison.Ordinal) == true),
+                "The chosen artwork did not return to Manage metadata.");
+            Require(handler.OriginalRequests == 0 && game.CustomPortraitId == null,
+                "Browsing SteamGridDB downloaded or saved the original image too early.");
+            Click(DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Save changes")));
+            await metadata.WaitAsync(TimeSpan.FromSeconds(10));
+            Require(handler.OriginalRequests == 1 && File.Exists(_store.CustomArtworkPath(game.CustomPortraitId)) &&
+                _store.Load().Games.Single(entry => entry.Id == game.Id).CustomPortraitFileName == "SteamGridDB #13",
+                "Saving from SteamGridDB did not import the chosen artwork into the profile.");
+        }
+        finally
+        {
+            DialogHost.CloseAll();
+            (Width, Height) = (originalSize.Width, originalSize.Height);
+            _steamGridDb = originalClient;
+            _library.Preferences.SteamGridDbKeyBlob = originalKey;
+            game.SteamId = originalAppId;
+        }
+
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private sealed class SteamGridDbPickerFixture(byte[] image) : HttpMessageHandler
+    {
+        internal int OriginalRequests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var address = request.RequestUri ?? throw new InvalidOperationException("Missing artwork fixture address.");
+            HttpContent response;
+            if (address.Host == "cdn.steamgriddb.com")
+            {
+                if (address.AbsolutePath.StartsWith("/grid/", StringComparison.Ordinal))
+                {
+                    OriginalRequests++;
+                    response = new ByteArrayContent(image);
+                }
+                else
+                {
+                    var id = Int32.Parse(Path.GetFileNameWithoutExtension(address.AbsolutePath), CultureInfo.InvariantCulture);
+                    using var cover = new SKBitmap(120, 180);
+                    using var canvas = new SKCanvas(cover);
+                    var hue = id * 57 % 360;
+                    canvas.Clear(SKColor.FromHsl(hue, 42, 28));
+                    using var paint = new SKPaint { Color = SKColor.FromHsl((hue + 30) % 360, 55, 68), IsAntialias = true };
+                    canvas.DrawCircle(60, 72, 24 + id % 10, paint);
+                    paint.Color = SKColors.White;
+                    canvas.DrawRect(25, 132, 70, 5, paint);
+                    canvas.DrawRect(38, 144, 44, 3, paint);
+                    using var png = cover.Encode(SKEncodedImageFormat.Png, 100);
+                    response = new ByteArrayContent(png.ToArray());
+                }
+            }
+            else
+            {
+                var results = Enumerable.Range(1, 14).Select(id => new
+                {
+                    id, score = 15 - id, width = 600 + id, height = 900,
+                    url = $"https://cdn.steamgriddb.com/grid/{id}.png",
+                    thumb = $"https://cdn.steamgriddb.com/thumb/{id}.png"
+                });
+                response = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { success = true, data = results }));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = response });
         }
     }
 

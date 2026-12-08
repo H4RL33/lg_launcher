@@ -216,6 +216,7 @@ namespace LGLauncher
         internal const int MaximumRecentlyPlayedMonths = 12;
 
         [DataMember(EmitDefaultValue = false)] public bool OptimizeFetchedArtwork { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SteamGridDbKeyBlob { get; set; }
         [DataMember] public string InterfaceFont { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }

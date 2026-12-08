@@ -48,6 +48,8 @@ The status-bar fly-out is a headered content control with an optional Close comm
 - **Depends on** — Shared button and muted text styles. The caller supplies the file picker, saved filename, and fallback label.
 - **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, and music.
 
+An artwork field can include a second source action and a display label for its pending selection. The actions wrap together in narrow dialogs. Callers that supply a local picker alone retain the inline filename and buttons.
+
 ## `avalonia/LGLauncher.Components/SymbolIcon.cs`
 
 [Source](../../avalonia/LGLauncher.Components/SymbolIcon.cs)

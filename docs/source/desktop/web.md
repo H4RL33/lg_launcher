@@ -52,6 +52,12 @@ Saves qBittorrent connections and launcher-owned jobs to the profile's `web/qbit
 
 [qBittorrent transfer profile](../../../avalonia/LGLauncher.Desktop/QbittorrentTransfers.cs) · [Transfer settings](settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
 
+## `avalonia/LGLauncher.Desktop/WindowsProtectedSecret.cs`
+
+Uses Windows DPAPI to protect and recover credentials scoped to the current Windows user. qBittorrent credentials and the SteamGridDB API key use the same encoded blob format and store their protected values in their respective profiles.
+
+[Windows protected storage source](../../../avalonia/LGLauncher.Desktop/WindowsProtectedSecret.cs)
+
 ## `avalonia/LGLauncher.Desktop/WebTransfers.Qbittorrent.cs`
 
 Routes magnet links and validated .torrent descriptors to the selected qBittorrent WebUI. A submission reuses its configured category or creates it if missing. The explicit save path is a unique launcher-owned folder under the selected destination. Automatic category moves and alternate incomplete download paths are disabled for the new job. The job record keeps its transfer ID, info hashes, original connection, ownership tag, folder identity, and gameplay hold. The launcher checks the server for an existing hash before submitting. A poll refreshes progress, peers and speeds for recorded torrent hashes, including after changing engines or restarting the launcher.

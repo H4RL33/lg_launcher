@@ -76,6 +76,8 @@ The bordered trash action beside the artwork savings opens the shared destructiv
 
 The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
 
+The SteamGridDB row opens the API key setup for on-demand browsing from Manage metadata. It shows whether a key is saved and supports replacing or removing it. [SteamGridDB artwork](steam.md#avalonialglauncherdesktoplaunchersteamgriddbcs)
+
 [Storage settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.cs) · [Artwork optimization](steam.md#avalonialglauncherdesktopartworkoptimizercs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Settings.cs`

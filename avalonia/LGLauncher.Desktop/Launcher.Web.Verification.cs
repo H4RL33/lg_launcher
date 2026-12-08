@@ -606,7 +606,7 @@ internal sealed partial class Launcher
     {
         var profile = new QbittorrentProfile(WebDataDirectory);
         var server = profile.DefaultServer ?? throw new InvalidOperationException("The WebUI settings did not survive a reload.");
-        Require(profile.Enabled && QbittorrentPassword.Unprotect(server.PasswordBlob) == "fixture password" &&
+        Require(profile.Enabled && WindowsProtectedSecret.Unprotect(server.PasswordBlob) == "fixture password" &&
             server.ToServerPath(Path.Combine(target, "child")) == "/downloads/child" &&
             server.ToLocalPath("/downloads/child/game.exe") == Path.Combine(target, "child", "game.exe") &&
             server.ToLocalPath("/Downloads/child/game.exe") == null &&
