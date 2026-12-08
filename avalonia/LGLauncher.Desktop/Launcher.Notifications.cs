@@ -312,7 +312,7 @@ internal sealed partial class Launcher
                 break;
             case LauncherNotificationKind.FriendScreenshotShared:
                 if (uint.TryParse(item.Target, out var appId))
-                    _ = ShowCommunityHub(appId, _library.Games.FirstOrDefault(game => game.SteamId == appId));
+                    OpenHub(new CommunityHubLocation(SteamAppId: appId, LocalGame: _library.Games.FirstOrDefault(game => game.SteamId == appId)));
                 break;
             case LauncherNotificationKind.Rss:
                 var article = FindRssNotificationArticle(item);

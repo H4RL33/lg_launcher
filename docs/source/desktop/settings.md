@@ -43,6 +43,8 @@ Library → General enables playtime tracking on new and existing profiles by de
 
 Library → Game Tiles controls the mod indicator and playtime caption independently. Both default to visible. Disabling playtime tracking hides the caption and temporarily disables its visibility switch. Columns sets a maximum of one through ten. Minimum width selects a tile-width threshold from 32 to 256 px. Fresh and existing profiles default to six columns and 120 px. The layout subtracts a column at each successive threshold and restores columns as the view widens. At extremely narrow widths one tile can use the available space.
 
+Library → Game Tiles also controls blur on unfinished download artwork. It defaults to on at 50% of the original effect, with 25%, 50%, 75%, and 100% choices. Turning it off disables the strength picker and keeps its value for the next time the effect is enabled. Downloading tiles continue to reveal colour and show progress.
+
 Library → Collection Tiles uses the same columns and minimum-width pickers for the Collections overview. It has separate saved values and defaults to a ten-column limit and 162 px minimum width on fresh and existing profiles. Collection width presets start at 120 px so a caption and dynamic badge can fit. The overview reduces columns when needed, keeps each card at 5:4, and can use the available space for a single column.
 
 Library → Game Details → Date format uses a compact, right-aligned picker. It defaults to Numeric and applies to Last Launched. Friendly uses the local date and an abbreviated month with the day, adding the year for earlier calendar years.
@@ -75,6 +77,8 @@ The standard preference switch saves the opt-in through the profile store. The w
 The bordered trash action beside the artwork savings opens the shared destructive confirmation when there are optimized downloads. Deletion pauses the optimizer, removes entries that still match their size-reducing receipts, and invalidates the affected card, backdrop, logo, and icon caches. Views can fetch artwork again as needed. The saved optimization preference continues to apply to newly downloaded images.
 
 The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
+
+The SteamGridDB row opens the API key setup for on-demand browsing from Manage metadata. It shows whether a key is saved and supports replacing or removing it. [SteamGridDB artwork](steam.md#avalonialglauncherdesktoplaunchersteamgriddbcs)
 
 [Storage settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.cs) · [Artwork optimization](steam.md#avalonialglauncherdesktopartworkoptimizercs)
 

@@ -103,6 +103,8 @@ internal sealed partial class Launcher
         section.ClearValue(HeightProperty);
         section.IsVisible = !_collapsedSidebarSections.Contains(clip);
         clip.MaxHeight = section.IsVisible ? double.PositiveInfinity : 0;
+        // A settled list uses the shared scroll viewport even while its section is offscreen.
+        clip.ClipToBounds = false;
     }
 
     private void RevealSidebarSection(Border clip, Grid section, bool expanding)
@@ -127,6 +129,7 @@ internal sealed partial class Launcher
             SidebarLists.UpdateLayout();
         }
         var target = expanding ? clip.Bounds.Height : 0;
+        clip.ClipToBounds = true;
         section.Height = Math.Max(from, expanding ? target : section.Bounds.Height);
         clip.MaxHeight = from;
         AnimateMotion(clip, async token =>
