@@ -714,6 +714,7 @@ internal sealed partial class Launcher
         var profile = ArchiveProfile;
         var original = game.Archive;
         var originalPath = game.Path;
+        var restoreMemoryMiB = DefaultArchiveMemoryMiB;
         var executable = Path.GetRelativePath(archive.InstallRoot, originalPath);
         if (Path.IsPathRooted(executable) || executable == "." || !GameArchiveFiles.Contains(archive.InstallRoot, game.Path))
             throw new IOException("The game executable is outside the selected folder.");
@@ -740,7 +741,7 @@ internal sealed partial class Launcher
                     Directory.CreateDirectory(Path.GetDirectoryName(archive.InstallRoot)!);
                     if (transaction.ModsStage is { } modsStage) Directory.CreateDirectory(Path.GetDirectoryName(modsStage)!);
                     await GameArchive.ExtractAsync(archive.File, transaction.GameStage, transaction.ModsStage, progress, token,
-                        archive.Algorithm, checkpoint, archive.AccessControlDigest);
+                        archive.Algorithm, checkpoint, archive.AccessControlDigest, restoreMemoryMiB);
                     if (!File.Exists(Path.Combine(transaction.GameStage, executable)))
                         throw new InvalidDataException("The archived game executable is missing.");
                     if (archive.ModInstallationId is { } id)
