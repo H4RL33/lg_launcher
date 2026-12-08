@@ -16,6 +16,8 @@ Profiles with unreadable JSON or null game, collection, or RSS subscription reco
 
 The optional `UsePreviewUpdates` preference records the Next preview opt-in. Fresh and existing profiles default to Stable when the field is absent. The optional `TileColumns` and `TileMinimumWidth` preferences store the game tile column limit and width threshold. Desktop defaults to six columns and 120 px when those fields are absent.
 
+The optional `CollectionTileColumns` and `CollectionTileMinimumWidth` preferences store the same two values for the Collections overview independently. Desktop defaults to ten columns and 162 px when those fields are absent.
+
 The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the browser’s confirmation opt-in. Optional Web preferences provide defaults for older profiles, including enabled uBO Lite, pop-up blocking, a visible single tab, IPv4 DHT, a stop ratio of 1.0, hidden files, and filename extensions. The RSS internal-browser and internal-download-manager preferences both default to off. [Web settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
 
 Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
@@ -40,9 +42,9 @@ The optional `DisableSocialTools` preference records when the player turns off S
 
 ## `src/ProfileStorage.cs`
 
-Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library.
+Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library, grouped by each file's volume.
 
-The scan skips links and other volumes, and counts overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. Logical lengths are bounded by the volume's used capacity. Unattributed used capacity and total free space supply the last two segments. Scans can be cancelled and examine up to 250,000 entries per refresh.
+The installed and profile folder scans skip links and other volumes, and count overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. A secondary volume with a recorded archive reports the archive bytes, other used capacity, and free space using its own capacity. Logical lengths are bounded by the used capacity on each volume. An unavailable archive drive leaves the other measurements available. Scans can be cancelled and examine up to 250,000 entries per refresh.
 
 [Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -54,7 +56,7 @@ The scan skips links and other volumes, and counts overlapping installed folders
 - **Depends on** — `HttpClient`, `System.Text.Json`, filesystem APIs, Steam Store, Community, and asset endpoints, and the Desktop artwork decode validator.
 - **Used by** — Desktop’s search/matching, game editor, artwork, logos, tags, genres, and refresh partials. `tests/CoreTests.cs` checks local parser fixtures, matching, asset selection, and transactional artwork refresh with injected responses.
 
-Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match.
+Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match. Full Steam details include the title from the matched App ID.
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 

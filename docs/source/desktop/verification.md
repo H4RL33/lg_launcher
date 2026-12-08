@@ -6,7 +6,9 @@ The launcher executable includes isolated verification entry points so checks ca
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs`
 
-The desktop migration fixture opens Storage on an older profile, verifies the six labelled volume segments and their accessible description, and captures the page at 730, 1230, and 1600 DIPs. It enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, and shrinks a fetched shelf backdrop to the renderer's dimensions. On Windows it also checks that the active worker retries a published logo after a transient file lock clears.
+The desktop migration fixture opens Storage on an older profile, verifies the six labelled profile volume segments and their accessible description, and captures the profile and Artwork sections at 730, 1230, and 1600 DIPs. It displays a sample external archive volume and checks its three labelled segments and drive name. Core fixtures measure files on two simulated external archive volumes and verify duplicate and missing archives are excluded. The desktop fixture enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, and shrinks a fetched shelf backdrop to the renderer's dimensions. On Windows it also checks that the active worker retries a published logo after a transient file lock clears.
+
+The fixture checks the delete action's disabled and enabled states, cancels a confirmation, then deletes the optimized Steam images. It verifies imports, unprocessed files, newer Steam downloads, and the saved opt-in survive, and that the optimizer accepts a subsequent download.
 
 [Storage fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -86,6 +88,8 @@ The About fixture switches from Stable to Next preview and back. It checks that 
 The Library settings fixture checks that Theme music starts off and saves both switch states. It checks both Game Tiles switches, exercises Numeric and Friendly Last Launched dates, and verifies that the Recently played window offers 1–12 months and saves to the profile. It compares the playtime switch tracks with the trash button and captures the Library settings and open Date format and Recently played menus at requested widths of 730, 1230, and 1600 pixels.
 
 The game tile layout fixture captures both layout settings at those widths, checks setting and restoring both values, and exercises the width boundary for each column. It checks that collection members and Home use the selected settings.
+
+The collection tile layout fixture captures **Collection Tiles**, its open columns menu, and the configured Collections overview at the same requested widths. It checks that both layouts save independently, verifies the configured column limit and width threshold while preserving the 5:4 card ratio, and restores the defaults.
 
 The Appearance fixture checks the Tokyo Night, blue accent, 4 px radius, and full shadow defaults. It switches among all five colourways, checks palette changes independently of the accent, and captures the alternatives. It checks saved custom and per-component radii and captures Widget Customisation at three widths. The Library fixture also checks that disabling playtime persists and hides the details statistic and playtime sort.
 

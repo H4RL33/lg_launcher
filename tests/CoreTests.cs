@@ -233,6 +233,9 @@ internal static class CoreTests
             var matches = new[] { new SteamMatch(41, "Star Voyage 2", null), new SteamMatch(19, "STAR: VOYAGE", null) };
             Check(SteamCatalog.ExactMatch("Star Voyage", matches).Id == 19, "Only normalized exact titles auto-match");
             Check(SteamCatalog.ExactMatch("Aurora", matches) == null, "Similar titles are left unmatched");
+            const string steamDetails = """{"19":{"success":true,"data":{"name":" Star Voyage "}}}""";
+            Check(SteamCatalog.ParseGameDetails(19, steamDetails)?.Title == "Star Voyage" &&
+                SteamCatalog.ParseGameDetails(31, steamDetails) == null, "Pending game titles come from the matched Steam App ID");
             Check(SteamCatalog.ExactMatch("Star Voyage", new[] { matches[1], new SteamMatch(31, "Star Voyage", null) }) == null, "Ambiguous exact titles require manual confirmation");
             var json = "{\"items\":[{\"id\":620,\"name\":\"Portal 2\",\"type\":\"app\",\"tiny_image\":\"https://shared.fastly.steamstatic.com/portal.jpg\"},{\"id\":1,\"name\":\"Bundle\",\"type\":\"bundle\"}]}";
             Check(SteamCatalog.ParseSearch(json).Single().Id == 620, "Store search reads app IDs and skips bundles");
@@ -324,6 +327,32 @@ internal static class CoreTests
             Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 100 &&
                 usage.Other == 475 && usage.Free == 300,
                 "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
+            Check(usage.ArchiveVolumes.Count == 0, "Same-volume archives do not create another breakdown");
+
+            var archiveVolume = Directory.CreateDirectory(Path.Combine(root, "secondary-volume")).FullName;
+            var otherArchiveVolume = Directory.CreateDirectory(Path.Combine(root, "tertiary-volume")).FullName;
+            var externalArchive = Path.Combine(archiveVolume, "external.tar.zst");
+            var otherExternalArchive = Path.Combine(otherArchiveVolume, "other-external.tar.zst");
+            File.WriteAllBytes(externalArchive, new byte[120]);
+            File.WriteAllBytes(otherExternalArchive, new byte[175]);
+            File.WriteAllBytes(Path.Combine(archiveVolume, "untracked.tar.zst"), new byte[80]);
+            ProfileStorage.GamePaths[] allVolumes =
+            [
+                ..storageGames,
+                new(null, externalArchive, false), new(null, externalArchive, false),
+                new(null, otherExternalArchive, false), new(null, Path.Combine(archiveVolume, "missing.tar.zst"), false)
+            ];
+            var simulatedVolume = Path.GetPathRoot(profileRoot)!;
+            var multiVolume = ProfileStorage.Measure(profileRoot, storageWatch, allVolumes, 1000, 300,
+                resolveVolume: path => path.StartsWith(archiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? archiveVolume :
+                    path.StartsWith(otherArchiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? otherArchiveVolume : simulatedVolume,
+                measureVolume: volume => volume == archiveVolume ? (1500, 500) : (1700, 1000));
+            Check(multiVolume.Archives == 100 && multiVolume.Other == 475 &&
+                multiVolume.ArchiveVolumes.SequenceEqual(new ProfileStorage.ArchiveVolume[]
+                {
+                    new(archiveVolume, 120, 880, 500), new(otherArchiveVolume, 175, 525, 1000)
+                }),
+                "Each external volume counts its tracked archive once and uses that volume's own capacity");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
@@ -337,6 +366,9 @@ internal static class CoreTests
             Check(oldLibrary.Preferences.TileColumns == null && library.Preferences.TileColumns == null &&
                 oldLibrary.Preferences.TileMinimumWidth == null && library.Preferences.TileMinimumWidth == null,
                 "Old and new profiles use the default game tile geometry");
+            Check(oldLibrary.Preferences.CollectionTileColumns == null && library.Preferences.CollectionTileColumns == null &&
+                oldLibrary.Preferences.CollectionTileMinimumWidth == null && library.Preferences.CollectionTileMinimumWidth == null,
+                "Old and new profiles use the default collection tile geometry");
             Check(!oldLibrary.Preferences.DisableArtworkAccent && !library.Preferences.DisableArtworkAccent,
                 "Existing and new profiles enable artwork accents by default");
             Check(!oldLibrary.Preferences.DisableTranslucency && !oldLibrary.Preferences.DisableContextMenuTranslucency &&
@@ -381,6 +413,8 @@ internal static class CoreTests
             library.Preferences.HideTileModIndicator = true;
             library.Preferences.TileColumns = 4;
             library.Preferences.TileMinimumWidth = 160;
+            library.Preferences.CollectionTileColumns = 3;
+            library.Preferences.CollectionTileMinimumWidth = 224;
             library.Preferences.FriendlyLaunchDates = true;
             library.Preferences.ShowStoreTags = false;
             library.Preferences.DisableArtworkAccent = true;
@@ -406,6 +440,8 @@ internal static class CoreTests
             Check(saved.Preferences.HideTilePlaytime && saved.Preferences.HideTileModIndicator && saved.Preferences.FriendlyLaunchDates,
                 "Tile visibility and launch date preferences survive reload");
             Check(saved.Preferences.TileColumns == 4 && saved.Preferences.TileMinimumWidth == 160, "The game tile geometry survives reload");
+            Check(saved.Preferences.CollectionTileColumns == 3 && saved.Preferences.CollectionTileMinimumWidth == 224,
+                "Collection tile geometry survives reload independently of game tiles");
             Check(savedGame.TagNames.SequenceEqual(new[] { "Co-op" }) && savedGame.SteamTagsFor().Contains("Space Sim"),
                 "Manual tags override the displayed tag list while Steam tags remain available");
             var developerRule = new CollectionRule

@@ -430,8 +430,9 @@ internal sealed partial class Launcher
         minimumWidth.BringIntoView();
         UpdateLayout();
         await ChoosePreference(minimumWidth, "32 px");
-        Require(_store.Load().Preferences is { TileColumns: 10, TileMinimumWidth: 32 },
-            "Changing the game tile layout did not save both preferences.");
+        var saved = _store.Load().Preferences;
+        Require(saved is { TileColumns: 10, TileMinimumWidth: 32, CollectionTileColumns: null, CollectionTileMinimumWidth: null },
+            "Changing the game tile layout did not save both preferences independently of collection tiles.");
         var collection = _library.Collections.First(candidate => candidate.Includes(game));
         (Width, Height) = (730, 510);
         Navigate(Page.Collections, collection);
@@ -477,6 +478,89 @@ internal sealed partial class Launcher
 
         Button Picker(string name) => PageBody.GetVisualDescendants().OfType<Button>()
             .Single(button => AutomationProperties.GetName(button) == name);
+    }
+
+    private async Task VerifyCollectionTileLayout(string preview)
+    {
+        var previousSize = (Width, Height);
+        var captures = Path.GetDirectoryName(preview)!;
+        var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
+            .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct().ToArray();
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        var columns = Picker("Collection tile columns");
+        var minimumWidth = Picker("Collection tile minimum width");
+        Require(AutomationProperties.GetHelpText(columns) == "Current value 10" &&
+            AutomationProperties.GetHelpText(minimumWidth) == "Current value 162 px",
+            "An existing profile did not show the default collection tile settings.");
+        foreach (var size in sizes)
+        {
+            await Resize(size);
+            minimumWidth.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"library-collection-tile-layout-{size.Width}.png"));
+            var menu = PreferenceMenu(columns);
+            columns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => menu.IsOpen && menu.RevealProgress == 1, "The collection columns picker did not open.");
+            CaptureControl(menu, Path.Combine(captures, $"library-collection-tile-columns-menu-{size.Width}.png"));
+            menu.Close();
+            await WaitFor(() => !menu.IsOpen, "The collection columns picker did not close.");
+        }
+
+        await ChoosePreference(minimumWidth, "120 px");
+        Navigate(Page.Collections);
+        await Resize(sizes[0]);
+        var dense = PageBody.Children.OfType<CollectionBrowseGrid>().Single();
+        Require(dense.Children.OfType<Border>().Select(host => host.Child).OfType<CollectionCard>()
+            .All(card => card.Bounds.Width >= 119 && card.GetVisualDescendants().OfType<StackPanel>()
+                .Any(caption => caption.Name == "CollectionCaption" && caption.Bounds.Bottom < card.Bounds.Height)),
+            "The smallest Collection Tiles preset did not leave room for captions.");
+        Capture(Path.Combine(captures, "collection-minimum-width.png"));
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        columns = Picker("Collection tile columns");
+        minimumWidth = Picker("Collection tile minimum width");
+        await ChoosePreference(columns, "3");
+        await ChoosePreference(minimumWidth, "224 px");
+        var saved = _store.Load().Preferences;
+        Require(saved is { CollectionTileColumns: 3, CollectionTileMinimumWidth: 224, TileColumns: null, TileMinimumWidth: null },
+            "Changing the collection tile layout did not save both preferences independently of game tiles.");
+        Navigate(Page.Collections);
+        UpdateLayout();
+        var grid = PageBody.Children.OfType<CollectionBrowseGrid>().Single();
+        var cards = grid.Children.OfType<Border>().Select(host => host.Child).OfType<CollectionCard>().ToArray();
+        foreach (var size in sizes)
+        {
+            await Resize(size);
+            await WaitFor(() =>
+            {
+                var expectedColumns = Enumerable.Range(1, 3).Last(count => count == 1 ||
+                    224 * count + grid.ColumnSpacing * (count - 1) <= grid.Bounds.Width);
+                return grid.Columns == expectedColumns && cards.All(card => card.Bounds.Height > 0 &&
+                    Math.Abs(card.Bounds.Width / card.Bounds.Height - 5d / 4) < .01);
+            }, $"The configured collection tiles did not fit at {size.Width} DIP while keeping their aspect ratio.");
+            Capture(Path.Combine(captures, $"collection-configured-layout-{size.Width}.png"));
+        }
+
+        (Width, Height) = previousSize;
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        await ChoosePreference(Picker("Collection tile columns"), "10");
+        await ChoosePreference(Picker("Collection tile minimum width"), "162 px");
+        Require(_store.Load().Preferences is { CollectionTileColumns: null, CollectionTileMinimumWidth: null },
+            "Restoring the default collection tile settings did not persist.");
+        Navigate(Page.Home);
+
+        Button Picker(string name) => PageBody.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == name);
+
+        async Task Resize((int Width, int Height) size)
+        {
+            (Width, Height) = size;
+            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3,
+                $"The collection layout fixture window did not reach {size.Width} DIP.");
+            UpdateLayout();
+        }
     }
 
     private async Task VerifyColourwaysAndWidgets(string preview)

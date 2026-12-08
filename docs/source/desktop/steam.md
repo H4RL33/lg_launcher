@@ -12,9 +12,11 @@ Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 3
 
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
-Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
+Archived game backdrops and logos render in grayscale. Accent sampling uses the original backdrop colours so the game retains its artwork-based accent. Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
+
+Download tiles pair the cached portrait or header with a grayscale copy and sample the pictured art for the progress bar accent. Sidebar icons use the same colour reveal and archived icons stay grayscale. The icon cache supplies matched games before an executable is available. When it needs to fetch an icon, the launcher finds the asset on Steam Community by App ID and downloads it from Valve's CDN, which also serves the images displayed by SteamDB. [SteamDB FAQ](https://steamdb.info/faq/)
 
 The artwork sample supplies an optional accent alongside framing and glass. On Game Details the main window applies it to the accent and selection resources when the preference is enabled. A game-to-game switch holds the previous palette until the next artwork supplies an accent or its load finishes without one. The configured default accent applies everywhere else and returns immediately when leaving Game Details. The built-in blue, custom and artwork accents tint input focus and enabled switches. Without a custom or artwork accent, selection uses the active colourway's selection colour. The switch knob and track adapt to each palette and use paired contrast colours in each interactive state.
 
@@ -50,6 +52,8 @@ Uses a Skia shader to sample the display artwork and depth map with the same cro
 Processes numeric Steam cache entries with the desktop decoder's pixel limits. Opaque headers, backdrops, portraits and icons use JPEG quality 84 within 920 × 430, 1920 × 1080, 600 × 900 and 256 × 256 respectively. Fetched Recently played shelf backdrops use the shelf renderer's 640 × 360 limit. Logos keep their dimensions and alpha in lossless PNG. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.
 
 The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. A fresh scan resumes interrupted work and skips finished files. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
+
+Storage's delete action removes matching entries that saved bytes and their receipts under the shared Steam artwork publication lock. A file replaced by a fresh download, an image processed without savings, and a custom import are preserved. Entries that fail to delete can be retried.
 
 [Optimizer source](../../../avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -123,7 +127,7 @@ Coordinates automatic Steam genre backfill, parses commas in genre entry fields,
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamTags.cs`
 
-Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
+Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The profile records whether the pending title is still a filename suggestion so backfill can finish after restart and preserve custom names. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
 
 - **Depends on** `SteamCatalog.GetStoreTags`, the profile tag fields and rule evaluation, the genre queue, launcher save/cancellation state, and the `StoreTags` layout host.
 - **Used by** the main window after startup or a game session, Edit game after saving, manual Steam refresh, game detail rendering, and the metadata smoke tests.

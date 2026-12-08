@@ -11,6 +11,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
 using Microsoft.Web.WebView2.Core;
@@ -1267,7 +1268,8 @@ internal sealed partial class Launcher
         await File.WriteAllTextAsync(partial, "Partial transfer fixture");
         var state = WebDownloadState.Active;
         var knownSize = true;
-        queue.TrackBrowserDownload(path, () => new WebDownloadProgress(256, knownSize ? 1024 : null, state, DownloadRate: 128),
+        var received = 256;
+        queue.TrackBrowserDownload(path, () => new WebDownloadProgress(received, knownSize ? 1024 : null, state, DownloadRate: 128),
             () => state = WebDownloadState.Cancelled, () => state = WebDownloadState.Stopped, () => state = WebDownloadState.Active);
         var pending = queue.Items.Single(transfer => transfer.Snapshot.Name == name);
         queue.PollBrowserDownloads();
@@ -1330,6 +1332,12 @@ internal sealed partial class Launcher
             "A pending transfer exposed Play or failed to show sidebar progress.");
         Launch(pendingGame);
         Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
+        pendingGame.SteamId = 2147483644;
+        WriteTransferArtwork("portraits", 120, 180);
+        WriteTransferArtwork("icons", 32, 32);
+        InvalidateEntry(pendingGame);
+        Navigate(Page.Home);
+        var homeLibrary = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
         var initialSize = ClientSize;
         var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
             .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
@@ -1339,12 +1347,59 @@ internal sealed partial class Launcher
             Height = height;
             await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The linked game fixture could not resize.");
             UpdateLayout();
+            homeLibrary.BringIntoView();
+            await WaitFor(() => homeLibrary.GetVisualDescendants().OfType<GameCard>()
+                .Any(card => card.Title == pendingGame.Title && card.Artwork != null),
+                "The downloading game's cached portrait did not load on Home.");
+            var gameCard = homeLibrary.GetVisualDescendants().OfType<GameCard>().Single(card => card.Title == pendingGame.Title);
+            var tileProgress = gameCard.GetVisualDescendants().OfType<ProgressBar>().SingleOrDefault(bar => bar.Name == "DownloadProgressBar");
+            Require(tileProgress != null, "The linked game's tile did not expose a progress bar to automation.");
+            await WaitFor(() => tileProgress is { IsEffectivelyVisible: true, Value: 25 } ||
+                tileProgress is { IsEffectivelyVisible: false }, "The linked game's tile progress did not settle at 25%.");
+            Require(tileProgress is { IsEffectivelyVisible: true, Value: 25 } &&
+                tileProgress.Foreground is ISolidColorBrush { Color.R: > 150, Color.B: < 135 },
+                $"The linked game's progress bar used value {tileProgress?.Value}, brush {tileProgress?.Foreground}, " +
+                $"visibility {tileProgress?.IsEffectivelyVisible}, card progress {gameCard.DownloadProgress} and card brush {gameCard.DownloadProgressBrush}.");
+            VerifyTransferArtwork(gameCard, $"transfer-portrait-{width}.png");
             var item = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.Content is LibraryEntry entry && entry.Game == pendingGame);
             var statusText = item.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == "Downloading 25%");
             Require(statusText.TranslatePoint(new Point(0, statusText.Bounds.Height), item) is { } bottom &&
                 bottom.Y <= item.Bounds.Height, "The sidebar clipped a linked game's download progress.");
+            var icon = item.GetVisualDescendants().OfType<Image>().Single();
+            await WaitFor(() => icon.Source != null, "The linked game could not load its Steam icon without an executable.");
+            VerifyTransferArtwork(icon, $"transfer-icon-{width}.png");
             Capture(Path.Combine(captures, $"transfer-game-{width}.png"));
         }
+        var liveCard = homeLibrary.GetVisualDescendants().OfType<GameCard>().Single(card => card.Title == pendingGame.Title);
+        var liveProgress = liveCard.GetVisualDescendants().OfType<ProgressBar>().Single(bar => bar.Name == "DownloadProgressBar");
+        received = 768;
+        await WaitFor(() => liveProgress.Value == 75 && GetEntry(pendingGame).TransferStatus == "Downloading 75%",
+            "The existing portrait and sidebar row did not update together when the linked download progressed.");
+        VerifyTransferArtwork(liveCard, "transfer-portrait-75-percent.png", 5, 7);
+        knownSize = false;
+        await WaitFor(() => liveProgress is { IsEffectivelyVisible: true, Value: 0 },
+            "The portrait did not keep an empty progress bar while the transfer size was unknown.");
+        knownSize = true;
+        received = 256;
+
+        var archived = new Game { Title = "Archived artwork fixture", SteamId = pendingGame.SteamId, Archive = new GameArchiveRecord() };
+        var archivedEntry = GetEntry(archived);
+        try
+        {
+            await WaitFor(() => archivedEntry.SidebarIcon is Bitmap, "The archived game's cached icon did not load.");
+            var archivedIcon = (Bitmap)archivedEntry.SidebarIcon!;
+            var archiveCapture = Path.Combine(captures, "transfer-archived-icon.png");
+            archivedIcon.Save(archiveCapture, PngBitmapEncoderOptions.Default);
+            using var bitmap = SKBitmap.Decode(archiveCapture);
+            var gray = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+            Require(gray.Red == gray.Green && gray.Green == gray.Blue, "The archived game's icon did not stay grayscale.");
+        }
+        finally
+        {
+            archivedEntry.DisposeIcon();
+            InvalidateEntry(archived);
+        }
+
         Width = initialSize.Width;
         Height = initialSize.Height;
         await WaitFor(() => Math.Abs(ClientSize.Width - initialSize.Width) < 2, "The linked game fixture could not restore the window.");
@@ -1423,6 +1478,29 @@ internal sealed partial class Launcher
         Require(!queue.Items.Contains(finishing) &&
             await File.ReadAllTextAsync(Path.Combine(WebDownloadDirectory, closingName)) == "Finished while removing",
             "A download that finished during Remove was not kept in Downloads.");
+
+        void WriteTransferArtwork(string assetFolder, int width, int height)
+        {
+            var folder = Path.Combine(_store.ArtworkDirectory, assetFolder);
+            Directory.CreateDirectory(folder);
+            using var artwork = new SKBitmap(width, height);
+            artwork.Erase(new SKColor(225, 58, 36));
+            using var jpeg = artwork.Encode(SKEncodedImageFormat.Jpeg, 100);
+            var name = pendingGame.SteamId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".jpg";
+            using var file = File.Create(Path.Combine(folder, name));
+            jpeg.SaveTo(file);
+        }
+
+        void VerifyTransferArtwork(Control control, string fileName, int colourEighth = 1, int grayEighth = 3)
+        {
+            var capture = Path.Combine(captures, fileName);
+            CaptureControl(control, capture);
+            using var image = SKBitmap.Decode(capture);
+            var colour = image.GetPixel(image.Width * colourEighth / 8, image.Height / 2);
+            var gray = image.GetPixel(image.Width * grayEighth / 8, image.Height / 2);
+            Require(colour.Red > colour.Green + 70 && gray.Red == gray.Green && gray.Green == gray.Blue,
+                "The linked game did not reveal colour across the downloaded portion of its artwork.");
+        }
     }
 
     internal async Task VerifyTransfersOnly(string preview)

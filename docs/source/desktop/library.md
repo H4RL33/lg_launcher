@@ -17,7 +17,7 @@ Opening an RSS article through navigation or history updates its unread notifica
 
 Recently played landscape cards and library portrait cards use grayscale artwork and the archived badge for archived games. The same cards still open their Game Details. [Game archives](archives.md)
 
-Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
+Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Its saved Ready to play toggle hides archived games and download-linked games still awaiting setup in the Home Library grid. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
 
 The Home library starts loading portraits for one additional row above and below the visible rows, where available. It also prepares the first row as the Library approaches the bottom of the Home viewport.
 
@@ -41,11 +41,11 @@ Virtualizes Home's portrait rows inside the shared page scroller. It calculates 
 
 Builds collection cards and artwork mosaics and implements the searchable picker for manual membership. The picker edits a working selection and changes game memberships only after confirmation. Dynamic cards derive their members from collection rules and expose the rule summary in their tooltips.
 
-The Collections overview chooses its columns from the available page width and fits each complete row across the page. Cards keep a 5:4 aspect ratio and retain their column width in the final row. Fractional cell widths keep the rightmost edge aligned while resizing.
+The Collections overview fits as many columns as the available page width and the saved **Collection Tiles** minimum width allow, up to the saved column limit. Cards keep a 5:4 aspect ratio and retain their column width in the final row. Fractional cell widths keep the rightmost edge aligned while resizing. Home's collection shelf and the manual membership picker use their own layouts. Collection member pages use **Game Tiles** settings.
 
 Home and the collection browser draw up to four mosaic tiles from the collection’s current games. Games with custom portraits take priority. Each tile uses the same custom portrait, Steam portrait, and Steam header fallback as its game card. Saving or clearing a portrait refreshes visible mosaics and applies to later visits.
 
-- **Depends on** `GameCollection.Includes` and `Game.CollectionIds`, the collection rule editor, shared card and context menu controls, the modal helpers, and artwork loading for the mosaics.
+- **Depends on** `GameCollection.Includes` and `Game.CollectionIds`, the collection layout preferences and shared tile-fitting calculation, the collection rule editor, shared card and context menu controls, the modal helpers, and artwork loading for the mosaics.
 - **Used by** the collection browser, `Launcher.Home.cs`, the game context menu, and smoke verification for membership, filtering, and artwork mosaics.
 
 [Collection view source](../../../avalonia/LGLauncher.Desktop/Launcher.Collections.cs) · [Preferences and dialogs](settings.md) · [Steam and artwork](steam.md)
