@@ -78,7 +78,7 @@ Choose **Add game** from a download's context menu or select its name in the **G
 
 Watched-folder discovery skips live staging directories. The ordinary Add, Edit, and Launch commands check staging ownership too. The setup editor enables its executable field when the transfer ends and opens Browse in the published folder. If saving a terminal transfer outcome fails, the library restores its previous fields and retries the update while the launcher is open. Releasing a transfer discards its gameplay callbacks before queued resume commands run.
 
-The linked library entry publishes progress from the same transfer snapshot that drives its status. Active and paused downloads reveal colour from the left of the portrait and sidebar icon. The unrevealed portrait stays blurred and grayscale, and the progress bar sits evenly inset along the bottom of the portrait frame. When the transfer size is unknown, the portrait stays blurred and grayscale and the bar stays empty. The regular artwork returns when the transfer ends or publishes an output path.
+The linked library entry publishes progress from the same transfer snapshot that drives its status. Active and paused downloads reveal colour from the left of the portrait and sidebar icon. The unrevealed portrait stays grayscale and uses the blur setting from Library. The progress bar sits evenly inset along the bottom of the portrait frame. When the transfer size is unknown, the portrait is all grayscale and the bar stays empty. The regular artwork returns when the transfer ends or publishes an output path.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Files.cs`
 
