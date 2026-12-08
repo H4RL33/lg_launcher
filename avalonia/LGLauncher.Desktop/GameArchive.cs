@@ -117,7 +117,8 @@ internal static class GameArchive
 
                 progress?.Report(74);
                 var identity = GameArchiveIdentity.Read(outputPath);
-                var verified = await ReadAsync(outputPath, null, progress, 74, token, checkpoint: checkpoint);
+                var verified = await ReadAsync(outputPath, null, progress, 74, token, checkpoint: checkpoint,
+                    decodeMemoryMiB: memoryMiB);
                 if (GameArchiveIdentity.Read(outputPath) != identity || verified.Algorithm != algorithm ||
                     verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
                     throw new InvalidDataException("The compressed archive does not match the installation that was read.");
@@ -163,7 +164,8 @@ internal static class GameArchive
 
     public static Task ExtractAsync(string archivePath, string destination, string? modDataDestination,
         IProgress<int>? progress, CancellationToken token, ArchiveAlgorithm? expectedAlgorithm = null,
-        Func<CancellationToken, Task>? checkpoint = null, string? expectedAccessControlDigest = null) => RunAsync(async () =>
+        Func<CancellationToken, Task>? checkpoint = null, string? expectedAccessControlDigest = null,
+        int decodeMemoryMiB = GameArchiveCompression.DefaultMemoryMiB) => RunAsync(async () =>
         {
             var sourcePath = Path.GetFullPath(archivePath);
             var roots = Roots(destination, modDataDestination);
@@ -173,7 +175,8 @@ internal static class GameArchive
                 RequireNewPath(root);
             }
 
-            await ReadAsync(sourcePath, roots, progress, 0, token, expectedAlgorithm, checkpoint, expectedAccessControlDigest);
+            await ReadAsync(sourcePath, roots, progress, 0, token, expectedAlgorithm, checkpoint, expectedAccessControlDigest,
+                decodeMemoryMiB);
         }, token);
 
     public static Task ValidateSourceAsync(string source, CancellationToken token, Func<CancellationToken, Task>? checkpoint = null,
@@ -299,12 +302,13 @@ internal static class GameArchive
 
     private static async Task<Manifest> ReadAsync(string archivePath, Dictionary<string, string>? roots,
         IProgress<int>? progress, int progressStart, CancellationToken token, ArchiveAlgorithm? expectedAlgorithm = null,
-        Func<CancellationToken, Task>? checkpoint = null, string? expectedAccessControlDigest = null)
+        Func<CancellationToken, Task>? checkpoint = null, string? expectedAccessControlDigest = null,
+        int decodeMemoryMiB = GameArchiveCompression.DefaultMemoryMiB)
     {
         if (checkpoint != null) await checkpoint(token);
         EnsureRealPath(archivePath);
         await using var input = OpenFile(archivePath, FileMode.Open, FileAccess.Read);
-        await using var decoded = GameArchiveCompression.OpenReader(input, out var algorithm, token, checkpoint);
+        await using var decoded = GameArchiveCompression.OpenReader(input, out var algorithm, token, checkpoint, decodeMemoryMiB);
         if (expectedAlgorithm is { } expected && algorithm != expected)
             throw new InvalidDataException("The archive compression format does not match its library record.");
         using var boundedTar = new GameArchiveTarStream(decoded);

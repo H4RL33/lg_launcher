@@ -68,6 +68,16 @@ internal static class GameArchiveCompression
     internal static int NormalizeBudget(int memoryMiB) =>
         memoryMiB == SystemMemoryBudget || memoryMiB >= MinimumCustomMiB ? memoryMiB : DefaultMemoryMiB;
 
+    internal static int DecodeWorkerCount(int memoryMiB) =>
+        DecodeWorkerCount(memoryMiB, memoryMiB == SystemMemoryBudget ? AvailableMemoryMiB() : null, Environment.ProcessorCount);
+
+    internal static int DecodeWorkerCount(int memoryMiB, long? availableMiB, int processors)
+    {
+        const int decoderAllowanceMiB = 192;
+        var budget = memoryMiB == SystemMemoryBudget ? availableMiB.GetValueOrDefault() - SystemReserveMiB : NormalizeBudget(memoryMiB);
+        return (int)Math.Clamp(budget / decoderAllowanceMiB, 1, Math.Max(1, processors - 1));
+    }
+
     internal static bool LeavesLessThanReserve(int memoryMiB, long? availableMiB) =>
         availableMiB is { } available && available - memoryMiB < SystemReserveMiB;
 
@@ -141,7 +151,7 @@ internal static class GameArchiveCompression
     }
 
     public static Stream OpenReader(Stream input, out ArchiveAlgorithm algorithm, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint = null)
+        Func<CancellationToken, Task>? checkpoint = null, int? decodeMemoryMiB = null)
     {
         Span<byte> header = stackalloc byte[8];
         input.Position = 0;
@@ -151,7 +161,7 @@ internal static class GameArchiveCompression
         if (header.SequenceEqual(CheckpointGameArchiveStream.Magic))
         {
             input.Position = header.Length;
-            return CheckpointGameArchiveStream.OpenReader(input, out algorithm, checkpoint, token);
+            return CheckpointGameArchiveStream.OpenReader(input, out algorithm, checkpoint, token, decodeMemoryMiB);
         }
 
         if (header[..6].SequenceEqual(XzMagic))
