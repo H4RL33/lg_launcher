@@ -45,7 +45,7 @@ internal sealed partial class Launcher
         UpdateLayout();
         Require(_page == Page.SocialSettings && ActiveModDialog == null && SocialToggle().IsChecked == true,
             "The Social settings row did not open its preference page.");
-        Require(PageBody.Children.OfType<HeaderedContentControl>().Any(panel =>
+        Require(PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Any(panel =>
                 Equals(panel.Header, "Account") && panel.Classes.Contains("lg-section") &&
                 panel.GetVisualDescendants().Contains(SocialToggle())),
             "The Social switch was outside the shared settings panel.");
@@ -204,11 +204,15 @@ internal sealed partial class Launcher
         CloseFooterFlyout();
         Navigate(Page.SocialSettings);
         SelectMenu(OpenMenu(), "View profile");
+        await WaitFor(() => _page == Page.CommunityProfile && ActiveModDialog == null &&
+            PageBody.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
+            "The titlebar menu did not open a full profile page.");
+        Capture(Path.Combine(captures, "social-profile-from-menu.png"));
+        Press(PageBody.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Edit profile")));
         await WaitFor(() => ActiveModDialog is { } shown &&
             shown.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
-            "The titlebar menu did not open an editable profile.");
+            "The profile page did not open editing.");
         dialog = ActiveModDialog!;
-        Capture(Path.Combine(captures, "social-profile-from-menu.png"));
         Press(AvatarAction("Remove avatar"));
         Press(ActionNamed("Save profile"));
         await WaitFor(() => VisibleStatus("Profile saved.") && _socialAvatar == null,
@@ -236,8 +240,10 @@ internal sealed partial class Launcher
         await WaitFor(() => FieldNamed("Private sign-in number") != null, "The expired account did not reopen sign-in.");
         FieldNamed("Private sign-in number")!.Text = copiedNumber;
         Press(ActionNamed("Sign in"));
-        await WaitFor(() => _socialSession != null, "Could not restore an active session to test the Social switch.");
-        dialog.Close();
+        await WaitFor(() => _socialSession != null && _page == Page.CommunityProfile && !DialogHost.HasModal,
+            "Could not restore an active session and return to the full profile.");
+        Navigate(Page.SocialSettings);
+        UpdateLayout();
         var toggle = SocialToggle();
         toggle.IsChecked = false;
         Require(!SocialEnabled && !SocialProfileButton.IsVisible && _socialSession == null &&

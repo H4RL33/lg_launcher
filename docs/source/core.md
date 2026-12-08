@@ -64,6 +64,8 @@ Steam images are staged beside the target cache entry and decoded before publica
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
 
+`GetReviewSummary` requests aggregate totals for public Steam-purchase reviews across languages. The Community Hub displays the score description, positive percentage, and total when they are available. The parser validates the aggregate counts independently of the number of returned reviews. [Steamworks review API](https://partner.steamgames.com/doc/webapi/IUserReviewsService)
+
 ## `src/QbittorrentConnection.cs`
 
 Checks a user-entered qBittorrent WebUI address with an ephemeral HTTP client and cookie jar. It accepts HTTPS addresses and HTTP loopback, preserves a reverse proxy path, and rejects URLs with embedded credentials, queries, or fragments. It checks that the version endpoint requires authentication before posting form-encoded credentials. It follows no redirects and verifies the resulting session with the application version and Web API version endpoints. The server controls the cookie name. Requests and response bodies are bounded. The client attempts logout after a session is issued, including on cancellation, and then discards the cookie jar. Saved connections use the same address and cookie handling to query explicit torrent hashes, create missing categories, upload descriptors or submit magnets, and control launcher-owned torrents. Submissions use explicit save paths and accept both the older text response and the result object introduced in qBittorrent 5.2.
@@ -98,6 +100,12 @@ Sends, accepts, and removes friend requests and relations with the account's cur
 ## `src/SocialAccountsClient.Community.cs`
 
 Lists, publishes and manages screenshot posts for a Steam App ID using the existing bearer session. Bounds JSON and image responses, validates identifiers and response media types, and preserves private image access through the account endpoint. Reads friend screenshot notifications separately from presence. [Community client](../../src/SocialAccountsClient.Community.cs) · [Hosted routes](social-service.md#supabasefunctionssocialscreenshotsts)
+
+## `src/SocialAccountsClient.Hubs.cs`
+
+Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots.
+
+[Community pages client](../../src/SocialAccountsClient.Hubs.cs)
 
 ## `src/SocialAccountsClient.GameActivity.cs`
 

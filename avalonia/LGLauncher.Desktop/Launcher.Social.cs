@@ -28,10 +28,17 @@ internal sealed partial class Launcher
     private bool SocialToolsAvailable => _socialAccounts != null || ConfiguredSocialService() != null;
     private bool SocialEnabled => !_library.Preferences.DisableSocialTools;
 
-    private Control BuildSocialSettings() => Section("Account",
-        PreferenceToggle("Enable Social",
-            "Use your profile, Friends, and social notifications. Turning this off signs you out and hides the account button.",
-            SocialEnabled, enabled => _library.Preferences.DisableSocialTools = !enabled, ApplySocialPreference));
+    private Control BuildSocialSettings() => new StackPanel
+    {
+        Spacing = 14,
+        Children =
+        {
+            Section("Account", PreferenceToggle("Enable Social",
+                "Use your profile, Friends, and social notifications. Turning this off signs you out and hides the account button.",
+                SocialEnabled, enabled => _library.Preferences.DisableSocialTools = !enabled, ApplySocialPreference)),
+            BuildCommunityProfileSettings()
+        }
+    };
 
     private void ApplySocialPreference()
     {
@@ -87,7 +94,8 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null, Func<Task<string?>>? pickAvatar = null)
+    private async Task ShowSocialTools(Func<DataTransfer, Task>? writeClipboard = null, Func<Task<string?>>? pickAvatar = null,
+        bool openProfileOnSignIn = false)
     {
         if (!SocialEnabled) return;
         if (_socialAccounts == null && ConfiguredSocialService() is { } endpoint)
@@ -256,6 +264,12 @@ internal sealed partial class Launcher
         async Task SignedIn(SocialSession session)
         {
             if (!ReferenceEquals(_socialSession, session)) SetSocialSession(session);
+            if (openProfileOnSignIn)
+            {
+                dialog.Close();
+                OpenCommunityProfile();
+                return;
+            }
             ProfileActions();
             await LoadProfile();
         }

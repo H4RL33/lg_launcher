@@ -45,6 +45,22 @@ Displays the player's nine-digit shareable code and an input that accepts numeri
 
 [Friends dialog](../../../avalonia/LGLauncher.Desktop/Launcher.Social.Friends.cs)
 
+Accepted friends can open the other player's full profile from their row. The server resolves the peer from the accepted relationship.
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs`
+
+Renders account and peer profiles in the normal launcher page area. Own profiles link to the username, bio, and avatar editor, Friends, and Social settings. The profile shows its optional banner, recently played games, community activity, and links to friends' profiles. Older service versions still supply the local account's original profile through the earlier endpoint.
+
+Under Social settings, the profile sharing panel saves the audience for recently played games, activity, and friends. Each supports Only me, Friends only, and Signed-in players. A user can upload or remove a banner in the same save. The banner uses the shared community image encoder. Review playtime sharing is configured separately in each review.
+
+[Profile page and sharing settings](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Activity.cs`
+
+Publishes recent play for resolved games only when the signed-in profile authorizes an audience. Tracks opted-in review playtime separately, with an account-scoped local consent record that survives restart. Sends the tracked cumulative total after a session and at bounded intervals during active play. The publisher uses the existing Social refresh and ends when the account session is cancelled.
+
+[Community activity publishing](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Activity.cs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Social.Presence.cs`
 
 Synchronises the signed-in session with the Friends service every 30 seconds and after changes to the active game or activity preference. A separate session lifetime keeps this request independent of the launcher's paused game-time background work. Requests run in order and honour the service's retry delay. A bounded 20-second launch queue lets short games publish a start before the launcher sends its current status. Signing out or turning off sharing clears the queue. The initial snapshot establishes the game-start notification baseline. Request alerts can arrive on any successful sync, including the first, so recent requests and acceptances can show up after sign-in. Switching the signed-in recipient refreshes both the footer bell count and an open notification history.

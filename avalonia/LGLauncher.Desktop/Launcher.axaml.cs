@@ -22,7 +22,8 @@ internal sealed partial class Launcher : Window
     private enum Page
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
-        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, SocialSettings, Mods, About, Game
+        LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, SocialSettings, Mods, About, Game,
+        CommunityHub, CommunityPost, CommunityComposer, CommunityProfile
     }
 
     private readonly LibraryStore _store;
@@ -306,7 +307,7 @@ internal sealed partial class Launcher : Window
             Page.SocialSettings or Page.Mods or Page.About;
         RssNav.Classes.Set("selected", _page is Page.Rss or Page.RssArticle);
         SettingsNav.Classes.Set("selected", settingsPage);
-        SearchSurface.IsVisible = !webPage && !settingsPage && !_editingArtwork && _page != Page.RssArticle;
+        SearchSurface.IsVisible = !webPage && !settingsPage && !_editingArtwork && _page != Page.RssArticle && !IsCommunityPage;
         var returningToMods = _page == Page.Mods && Details.IsVisible;
         Details.IsVisible = _page == Page.Game;
         UpdateThemeMusic();
@@ -352,7 +353,7 @@ internal sealed partial class Launcher : Window
             if (returningToMods) RefreshModsSettings();
             return;
         }
-        PageTitle.Classes.Set("full-width", settingsPage || _page == Page.RssArticle);
+        PageTitle.Classes.Set("full-width", settingsPage || _page == Page.RssArticle || IsCommunityPage);
         _cardGrid = null;
         SmoothScroll.Cancel(ContentScroll);
         PageBody.Children.Clear();
@@ -363,6 +364,12 @@ internal sealed partial class Launcher : Window
             case Page.Discoveries: RenderDiscoveries(); break;
             case Page.Rss: RenderRss(); break;
             case Page.RssArticle: RenderRssArticle(); break;
+            case Page.CommunityHub:
+            case Page.CommunityPost:
+            case Page.CommunityComposer:
+            case Page.CommunityProfile:
+                RenderCommunityPage();
+                break;
             case Page.Settings:
                 PageTitle.Text = "Settings";
                 PageBody.Children.Add(SettingsRow("Appearance", "LG.Icon.Palette", Page.Appearance));
@@ -938,6 +945,7 @@ internal sealed partial class Launcher : Window
         if (returnedFromPlay) RecordGameReturn();
         var game = _library.Games.Find(entry => entry.Id == id);
         game?.RecordPlaytime(seconds);
+        if (game != null) QueueReviewPlaytime(game);
         var saved = (game != null || returnedFromPlay) && Save();
         if (saved && game != null && TrackPlaytime) Status("Saved playtime for " + game.Title + ".");
         if (returnedFromPlay)

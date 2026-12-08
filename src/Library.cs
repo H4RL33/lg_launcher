@@ -24,6 +24,9 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public GameArchiveRecord Archive { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;
+        [DataMember(EmitDefaultValue = false)] public Guid? CommunityGameId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int CommunityGameSteamId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string ReviewPlaytimeSharingAccount { get; set; }
         [DataMember] public long PlaySeconds;
         [DataMember] public DateTime? LastPlayedUtc;
         [DataMember] public List<string> CollectionIds = new List<string>();
@@ -52,6 +55,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public GameScale Scale { get; set; }
 
         internal bool IsModded { get; set; }
+        internal Guid? CurrentCommunityGameId => CommunityGameSteamId == SteamId ? CommunityGameId : null;
         internal int EffectiveRecentLogoPosition => Math.Clamp(RecentLogoPosition ?? CenteredLogoPosition, 0, 100);
         internal void RecordPlaytime(long seconds)
         {

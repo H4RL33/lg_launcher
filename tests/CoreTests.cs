@@ -216,6 +216,7 @@ internal static class CoreTests
         {
             QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
+            CommunityClientTests.Run(Check).GetAwaiter().GetResult();
             VerifyNotifications(root);
             VerifyGamePlaytime();
             VerifyArchiveProfile(root);
@@ -236,6 +237,11 @@ internal static class CoreTests
             const string steamDetails = """{"19":{"success":true,"data":{"name":" Star Voyage "}}}""";
             Check(SteamCatalog.ParseGameDetails(19, steamDetails)?.Title == "Star Voyage" &&
                 SteamCatalog.ParseGameDetails(31, steamDetails) == null, "Pending game titles come from the matched Steam App ID");
+            const string steamReviews = """{"response":{"query_summary":{"num_reviews":1,"review_score_desc":"Very Positive","total_positive":81,"total_negative":19,"total_reviews":100}}}""";
+            Check(SteamCatalog.ParseReviewSummary(steamReviews) is { Description: "Very Positive", Positive: 81, Total: 100 } &&
+                SteamCatalog.ParseReviewSummary("""{"response":{"query_summary":{"total_positive":12,"total_reviews":10}}}""") == null &&
+                SteamCatalog.ParseReviewSummary("""{"response":{"reviews":[]}}""") == null,
+                "Steam review summaries use the aggregate totals and reject inconsistent or missing values");
             Check(SteamCatalog.ExactMatch("Star Voyage", new[] { matches[1], new SteamMatch(31, "Star Voyage", null) }) == null, "Ambiguous exact titles require manual confirmation");
             var json = "{\"items\":[{\"id\":620,\"name\":\"Portal 2\",\"type\":\"app\",\"tiny_image\":\"https://shared.fastly.steamstatic.com/portal.jpg\"},{\"id\":1,\"name\":\"Bundle\",\"type\":\"bundle\"}]}";
             Check(SteamCatalog.ParseSearch(json).Single().Id == 620, "Store search reads app IDs and skips bundles");

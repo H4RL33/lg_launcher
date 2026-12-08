@@ -1,6 +1,7 @@
 import { defaultProofThreshold, issueChallenge, type ProofAction, verifyProof } from "./proof.ts";
 import { gameActivityFields } from "./game_activity.ts";
 import { createScreenshotHandler } from "./screenshots.ts";
+import { createCommunityMedia } from "./community_media.ts";
 
 type FriendAction = "request" | "accept" | "remove" | "sync" | "avatar";
 type Action = ProofAction | "challenge" | "verify_proof" | "activate" | "get" | "patch" | "revoke" | "game_activity" | FriendAction;
@@ -60,6 +61,7 @@ interface RpcFriend {
 interface RpcResult {
     status: number;
     error?: string;
+    needsSteamMetadata?: boolean;
     expiresAt?: string;
     retryAfter?: number;
     revision?: string;
@@ -91,6 +93,12 @@ const routes = new Map<string, Action>([
     ["POST /v1/friends/remove", "remove"],
     ["POST /v1/friends/sync", "sync"],
     ["POST /v1/games/activity", "game_activity"],
+]);
+
+const communityCommands = new Map([
+    ["/v1/community/catalogue", { rpc: "loosey_catalogue_v1", bodyLimit: 8 * 1024 }],
+    ["/v1/community/reviews", { rpc: "loosey_reviews_v1", bodyLimit: 64 * 1024 }],
+    ["/v1/community/posts", { rpc: "loosey_posts_v1", bodyLimit: 4_050_000 }],
 ]);
 
 const tokenPattern = /^[a-f0-9]{64}$/i;
@@ -238,7 +246,12 @@ function addressParts(header: string | null): { source: string; network: string 
     return { source: address, network: `${groups.slice(0, 4).join(":")}::/64` };
 }
 
-async function readJson(request: Request, limit: number, signal: AbortSignal, allowProof = false): Promise<ParsedBody> {
+async function readJson(
+    request: Pick<Request, "body" | "headers">,
+    limit: number,
+    signal: AbortSignal,
+    nested: "proof" | "objects" | undefined = undefined,
+): Promise<ParsedBody> {
     const advertisedLength = request.headers.get("content-length");
     if (advertisedLength !== null && Number(advertisedLength) > limit) return { ...emptyBody, tooLarge: true };
     if (!request.body) return emptyBody;
@@ -278,17 +291,81 @@ async function readJson(request: Request, limit: number, signal: AbortSignal, al
         if (!data || typeof data !== "object" || Array.isArray(data)) return rejected;
 
         // JSON.parse replaces duplicate keys. Count separators outside quoted strings to reject them.
-        // The proof object is the only accepted nested object. Its stamps are a flat array.
-        const proof = allowProof ? data.proof : undefined;
+        const proof = nested === "proof" ? data.proof : undefined;
         const proofFields = proof && typeof proof === "object" && !Array.isArray(proof) ? Object.keys(proof).length : 0;
         let separators = 0;
-        for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"|:/gs)) {
+        for (const [token] of json.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"|:/gs)) {
             if (token === ":") separators++;
         }
-        return { fields: data, unique: separators === Object.keys(data).length + proofFields, byteLength: total };
+        const fields = nested === "objects" ? jsonObjectFieldCount(data) : Object.keys(data).length + proofFields;
+        return { fields: data, unique: separators === fields, byteLength: total };
     } catch {
         return rejected;
     }
+}
+
+function jsonObjectFieldCount(root: Record<string, unknown>): number {
+    let total = 0;
+    const remaining: object[] = [root];
+    while (remaining.length > 0) {
+        const value = remaining.pop()!;
+        const children = Object.values(value);
+        if (!Array.isArray(value)) total += children.length;
+        for (const child of children) {
+            if (child !== null && typeof child === "object") remaining.push(child);
+        }
+    }
+    return total;
+}
+
+function steamReleaseDate(value: unknown): string | undefined {
+    if (typeof value !== "string" || value.length > 32) return undefined;
+    const date = value.trim();
+    const englishDate = /^(?:[a-z]+ ([0-9]{1,2})|([0-9]{1,2}) [a-z]+),? [0-9]{4}$/i.exec(date);
+    if (!englishDate) return undefined;
+    const parsed = new Date(date + " UTC");
+    if (!Number.isFinite(parsed.getTime()) || parsed.getUTCDate() !== Number(englishDate[1] ?? englishDate[2])) {
+        return undefined;
+    }
+    return parsed.toISOString().slice(0, 10);
+}
+
+async function steamStoreMetadata(appId: number, send: typeof fetch, signal: AbortSignal) {
+    const url = new URL("https://store.steampowered.com/api/appdetails");
+    const key = String(appId);
+    url.searchParams.set("appids", key);
+    url.searchParams.set("l", "english");
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(2_500)]);
+    const response = await send(url, { redirect: "error", signal: requestSignal });
+    if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        throw new Error("Steam catalogue request failed");
+    }
+    const body = await readJson(response, 512 * 1024, requestSignal, "objects");
+    if (body.tooLarge || !body.unique) throw new Error("Invalid Steam catalogue response");
+    const entry = body.fields?.[key] as {
+        success?: unknown;
+        data?: {
+            steam_appid?: unknown;
+            name?: unknown;
+            short_description?: unknown;
+            release_date?: { coming_soon?: unknown; date?: unknown };
+        };
+    } | null | undefined;
+    const data = entry?.data;
+    const title = typeof data?.name === "string" ? data.name.trim() : "";
+    if (entry?.success !== true || data?.steam_appid !== appId ||
+        !title || controlPattern.test(title) || encoder.encode(title).length > 320) {
+        return null;
+    }
+    const description = typeof data.short_description === "string"
+        ? data.short_description.replaceAll("\u0000", "").trim()
+        : "";
+    return {
+        title,
+        description: description && encoder.encode(description).length <= 8192 ? description : undefined,
+        releaseDate: data.release_date?.coming_soon === false ? steamReleaseDate(data.release_date.date) : undefined,
+    };
 }
 
 function hasAllowedFields(body: ParsedBody, ...allowed: string[]): boolean {
@@ -474,7 +551,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return { root, candidate, network, proof };
     })();
 
-    const rpc = async (command: Command, signal: AbortSignal, endpoint = rpcUrl): Promise<RpcResult> => {
+    const rpc = async (command: object, signal: AbortSignal, endpoint = rpcUrl): Promise<RpcResult> => {
         const response = await send(endpoint, {
             method: "POST",
             signal,
@@ -488,6 +565,10 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         }
         return await response.json();
     };
+    const postsRpcUrl = new URL("/rest/v1/rpc/loosey_posts_v1", projectUrl).href;
+    const communityPosts = createCommunityMedia(projectUrl, rpcHeaders, send, (command, signal) =>
+        rpc(command, signal, postsRpcUrl) as Promise<RpcResult & Record<string, unknown>>
+    );
 
     async function admission(request: Request): Promise<{ source: string; network: string } | null> {
         // Supabase's managed project domain receives this header from its Cloudflare ingress.
@@ -523,7 +604,8 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (!scope) return error(503, "unavailable");
 
         const allowsProof = proofEnabled && action !== "activate";
-        const body = await readJson(request, allowsProof ? proofBodyLimit : credentialBodyLimit, signal, allowsProof);
+        const body = await readJson(request, allowsProof ? proofBodyLimit : credentialBodyLimit, signal,
+            allowsProof ? "proof" : undefined);
         const hasProof = allowsProof && body.fields !== null && Object.hasOwn(body.fields, "proof");
         const { root, candidate, proof: proofKey } = await keys;
         const command: Command = { action, ...scope };
@@ -687,6 +769,69 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return rpcRejection(result, result.status === 401 ? "invalid_session" : "invalid_game_activity");
     }
 
+    async function catalogueCommand(command: Record<string, unknown>, signal: AbortSignal, endpoint: string): Promise<RpcResult> {
+        if (command.action === "cache_steam") return { status: 422 };
+        const existing = await rpc(command, signal, endpoint);
+        const appId = command.steamAppId;
+        const needsLookup = existing.error === "steam_metadata_required" || existing.needsSteamMetadata === true;
+        if (command.action !== "resolve" || !needsLookup ||
+            typeof appId !== "number" || !Number.isInteger(appId) || appId < 1 || appId > 4_294_967_295) {
+            return existing;
+        }
+        let metadata;
+        try {
+            metadata = await steamStoreMetadata(appId, send, signal);
+        } catch {
+            return existing.status === 200 ? existing : { status: 503 };
+        }
+        if (!metadata) return existing.status === 200 ? existing : { status: 404, error: "steam_game_not_found" };
+        const cached = await rpc({
+            action: "cache_steam",
+            steamAppId: appId,
+            ...metadata,
+            sessionDigest: command.sessionDigest,
+            source: command.source,
+            network: command.network,
+        }, signal, endpoint);
+        return cached.status === 200 || existing.status !== 200 ? cached : existing;
+    }
+
+    async function privateCommunityCommand(
+        request: Request,
+        route: { rpc: string; bodyLimit: number },
+        signal: AbortSignal,
+    ): Promise<Response> {
+        const session = await privateSession(request);
+        if (session instanceof Response) return session;
+        const body = await readJson(request, route.bodyLimit, signal, "objects");
+        if (body.tooLarge) return error(413, "body_too_large");
+        const fields = body.fields;
+        if (!body.unique || !fields || typeof fields.action !== "string" || !/^[a-z_]{1,32}$/.test(fields.action)) {
+            return error(422, "invalid_community_request");
+        }
+        const endpoint = new URL("/rest/v1/rpc/" + route.rpc, projectUrl).href;
+        const command = route.rpc === "loosey_reviews_v1" && fields.action === "save"
+            ? { ...fields, gameSource: fields.source, ...session }
+            : { ...fields, ...session };
+        let result: RpcResult;
+        if (route.rpc === "loosey_catalogue_v1") result = await catalogueCommand(command, signal, endpoint);
+        else if (route.rpc === "loosey_posts_v1") result = await communityPosts(command, signal);
+        else result = await rpc(command, signal, endpoint);
+        const { status, error: rejection, retryAfter, actor, source, network, sessionDigest, needsSteamMetadata, ...response } =
+            result as RpcResult & Record<string, unknown>;
+        if (status === 204) return reply(204);
+        if (status === 200 || status === 201) return reply(status, response);
+        if (status === 401 || status === 412 || status === 413 || status === 428 || status === 429) {
+            return rpcRejection(result, "invalid_session");
+        }
+        const publicCode = typeof rejection === "string" && /^[a-z_]{1,48}$/.test(rejection) ? rejection : null;
+        if (status === 403) return error(403, publicCode ?? "forbidden");
+        if (status === 404) return error(404, publicCode ?? "not_found");
+        if (status === 409) return error(409, publicCode ?? "conflict");
+        if (status === 422) return error(422, publicCode ?? "invalid_community_request");
+        return error(503, "unavailable");
+    }
+
     let inFlight = 0;
     return async (request) => {
         const url = new URL(request.url);
@@ -700,10 +845,16 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
 
         inFlight++;
         try {
+            const communityCommand = communityCommands.get(path);
+            const timeout = communityCommand?.rpc === "loosey_posts_v1" ? 20_000 : 5_000;
+            const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]);
+            if (communityCommand) {
+                if (request.method !== "POST" || url.search) return error(404, "unknown_route");
+                return await privateCommunityCommand(request, communityCommand, signal);
+            }
             if (community) {
                 return await screenshots(request, path, () => privateSession(request)) ?? error(404, "unknown_route");
             }
-            const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]);
             if (action === "challenge") return await requestChallenge(request, signal);
             if (action === "game_activity") return await privateGameActivity(request, signal);
             if (!action) return error(404, "unknown_route");

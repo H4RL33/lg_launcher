@@ -18,7 +18,7 @@ internal sealed partial class Launcher
 
     partial void OpenGameCommunityHub(Game game)
     {
-        if (game.SteamId > 0) _ = ShowCommunityHub((uint)game.SteamId, game);
+        OpenHub(new CommunityHubLocation(game.CurrentCommunityGameId, (uint)Math.Max(0, game.SteamId), game));
     }
 
     private async Task ShowCommunityHub(uint appId, Game? game, string? fixtureCaptureFolder = null)

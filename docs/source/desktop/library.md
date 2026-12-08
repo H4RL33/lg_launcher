@@ -4,6 +4,8 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Navigation.cs`
 
+History entries also store community game, post, composer, and profile destinations. Unavailable signed-out community entries are skipped when traversing history.
+
 Keeps up to 64 in-process view entries for games, collections, and RSS articles. It drops the oldest entry when adding a view at the limit. It records the outer page scroll position and pagination offset, discards forward history on a new route, skips removed entries, and restores focus-related UI state by closing search and cancelling artwork edits or animation as appropriate. Opening game details from an article detaches the reader so its image requests and decoded bitmaps are released. The history entry keeps the article data for a return visit. Navigation refreshes the selected game's [mod status](mods.md). When Browser or Files is active, the same mouse handler directs Back and Forward to the current tab’s or folder view’s history. The folder view also records jumps from Downloads, so Back returns to the transfer list and Forward reopens the destination. [Web navigation](web.md)
 
 Opening an RSS article through navigation or history updates its unread notification after the reader renders.

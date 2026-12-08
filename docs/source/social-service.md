@@ -6,7 +6,7 @@ The Loosey Accounts project hosts the v0.2 enrollment, profile, friends, and pre
 
 The launcher solves a proof-of-work challenge before UIN reservation and sign-in. Account creation then activates the offer and displays the new number after the server confirms the session. An unactivated offer expires automatically. Windows builds with protected storage request remembered sessions by sending `X-Loosey-Remember-Session: 1` on activation and sign-in. Apply the remembered-session migration and deploy the updated Edge Function before distributing a build that relies on indefinite sign-in.
 
-`GET /v1/me/storage` returns `{ usedBytes, limitBytes }` for the account identified by the live bearer. It uses the same session refresh, admission checks, and private response headers as `GET /v1/me`. The 1,000,000,000-byte limit covers shared screenshots, saved avatar pixels, and the UTF-8 bytes of the saved username and bio. Profile and screenshot requests that would increase usage beyond the limit return `409` with `storage_quota_exceeded`.
+`GET /v1/me/storage` returns `{ usedBytes, limitBytes }` for the account identified by the live bearer. It uses the same session refresh, admission checks, and private response headers as `GET /v1/me`. The 1,000,000,000-byte limit covers shared screenshots, avatar pixels, usernames and bios, profile banners, post content and media, comments, and retained review revisions. Content writes that would increase usage beyond the limit return `409` with `storage_quota_exceeded`.
 
 ## `supabase/functions/social/index.ts`
 
@@ -19,6 +19,8 @@ Parses and bounds request bodies, validates profile text and revision headers, g
 Configure `LOOSEY_UIN_HMAC_KEY` as a random 32-byte value encoded with 64 hex characters in Edge Functions → Secrets. Keep a protected copy separate from Postgres backups. Restore that value alongside the database when recovering the service. A replacement key requires a coordinated credential-version migration because the existing verifier rows cannot recreate the original numbers. [Edge Function environment variables](https://supabase.com/docs/guides/functions/secrets) · [Cloudflare client IP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
 
 [Request handler](../../supabase/functions/social/handler.ts)
+
+The handler also dispatches signed-in JSON commands sent to `POST /v1/community/catalogue`, `POST /v1/community/reviews`, and `POST /v1/community/posts`. It limits the streamed bodies to 8 KiB, 64 KiB, and 4,050,000 bytes respectively. The database receives the session digest and network admission scope from the handler. The handler returns the public result with private cache headers.
 
 ## `supabase/functions/social/proof.ts`
 
@@ -193,3 +195,71 @@ Applies the account storage migration after seeding an existing profile and scre
 ```powershell
 deno test --allow-read --no-lock supabase/tests/storage_quota.ts
 ```
+
+## `supabase/migrations/20261208100000_loosey_community_catalogue.sql`
+
+Creates stable UUID game identities, optional unique Steam App IDs, aliases, and a private submission queue. The migration seeds a game identity for each Steam App ID referenced by an existing screenshot. The screenshot routes continue to use their original App IDs. Catalogue searches return up to 30 title or alias matches with platform and release year when available.
+
+The catalogue command supports `resolve` by `gameId` or `steamAppId`, `search` by `query`, `submit` with `title` and optional `platform`, `releaseYear`, and `notes`, and `status` by `submissionId` for the original requester. A retry of the same pending title, platform, and year returns its original submission ID. Separate requesters retain independent statuses. The shared Community Hub admission checks a live bearer, extends its idle window, and applies global, network, source, and account limits before a command runs.
+
+For a Steam App ID, the handler uses the cached catalogue entry when its metadata is available. A new App ID or a legacy screenshot placeholder triggers a bounded HTTPS request to the Steam Store. The response must confirm the exact requested App ID. The service stores the confirmed name and, when available, its short description and release date. Legacy clients can still send their title hint. A legacy placeholder remains usable while Steam has no metadata, and a new App ID with no matching listing returns `404 steam_game_not_found`.
+
+Operators review the queue through the service-role-only `public.loosey_catalogue_moderation_v1` RPC. Call it with `{"action":"pending"}` for up to 50 oldest requests. Pass the `submissionId` with `approve` to create an entry, `match` and a `gameId` to associate an existing entry and add the submitted title as an alias, or `reject` to close the request. A duplicate approval returns `409 game_already_exists`. Resolve it with `match` after checking the game. Approved and matched entries become available to the requester by UUID. [Catalogue migration](../../supabase/migrations/20261208100000_loosey_community_catalogue.sql)
+
+## `supabase/migrations/20261208100001_loosey_community_reviews.sql`
+
+Stores one review per account and game with a current revision and its prior revisions. Each save appends the title, body, verdict, and any optional review context, advances the current revision, and accounts for the retained bytes in one transaction. Existing reviews require the latest UUID in `expectedRevision`. Stale writes return `412 revision_conflict`. Visibility can be `private`, `friends`, or `public`. Reads and history use the current audience. The game summary counts the latest verdict from each public review.
+
+`list` takes a `gameId` and returns visible reviews and the public summary. `own` takes a `gameId`, and `read` takes a `reviewId`. `history` takes a `reviewId`. List and history return up to 40 rows. Pass the returned `nextBefore` cursor as `before` for the next page. `sync` advances the author's opted-in current total without appending a revision. `redact` removes selected optional fields from all of the author's saved revisions and releases their stored bytes. Redacting current playtime also disables its live share. `delete` removes the review and history and releases their retained bytes. [Review migration](../../supabase/migrations/20261208100001_loosey_community_reviews.sql)
+
+## `supabase/tests/community_catalogue_reviews.ts`
+
+Runs the catalogue and review Edge routes against disposable PGlite and an injected Steam Store transport. It exercises legacy screenshot mapping and fallback, Steam metadata confirmation and caching, service-role isolation, duplicate requests and aliases, current review visibility, stale saves, privacy redaction, live playtime, and quota reclamation.
+
+```powershell
+deno test --allow-read --no-lock supabase/tests/community_catalogue_reviews.ts
+```
+
+[Catalogue and review integration fixture](../../supabase/tests/community_catalogue_reviews.ts)
+
+## `supabase/functions/social/community_media.ts`
+
+Accepts the existing base64 post image and banner payloads, validates their formats, then uploads the measured bytes through the Supabase Storage API. The posts RPC provides temporary reservations and authorizes reads. The handler converts authorized downloads back to the existing base64 response and keeps object IDs and server credentials inside the service. The private `loosey-community-media` bucket uses Supabase Storage's S3-compatible backing store. Supabase manages the bucket and its credentials.
+
+[Community media handler](../../supabase/functions/social/community_media.ts)
+
+## `supabase/migrations/20261208110000_loosey_community_posts_profiles.sql`
+
+Provides the service-only `loosey_posts_v1` RPC for `POST /v1/community/posts`. The Edge Function derives the account from the opaque bearer. The database verifies the session, applies admission limits, and filters each post, review discussion, and attachment through its current audience. Public posts and profiles require a signed-in viewer. Friends-only content requires ownership or a current accepted friendship.
+
+| Action | Request and result |
+| --- | --- |
+| `list` | Send the canonical `gameId` and optionally `before`. Returns up to 30 visible posts in newest-first order. Pass `nextBefore` from the previous response to continue. |
+| `create` | Send `gameId`, `requestId`, `kind`, `title`, `body`, `visibility`, and any `images` or poll `options`. Repeating the same request ID and normalized content returns the existing post. |
+| `read` | Send `postId`. Returns `post` or `review` with its `comments` in chronological order. |
+| `comment` | Send `postId` and `body`. Returns the added comment. A thread holds up to 200 comments. |
+| `vote` | Send `postId` and a zero-based `option`. Returns the post with aggregate results and the viewer's vote. A repeat for the same choice succeeds without adding another vote. |
+| `visibility` | Send `postId` and `visibility`. Returns the updated post if the caller owns it. |
+| `delete` | Send `postId`. The owner removes the post, its attachments, poll, and comments. |
+| `media` | Send `postId` and a zero-based image `index`. Returns `mediaType` and base64 `data` for an authorized attachment. |
+| `profile` | Send an optional `profileId` or an accepted `relationshipId` to view another account's profile. Omit both to view your own. |
+| `profile_settings` | Set `playedAudience`, `activityAudience`, and `friendsAudience` to `private`, `friends`, or `public`. Send an AVIF `banner` to replace it, null to remove it, or omit the field to keep it. |
+| `played` | Send a canonical `gameId` to update its place in the account's 12 most recent played games. Private accounts discard play submissions. Switching recent games to private clears the stored list. |
+
+A text post can hold one image. A gallery holds one to three ordered images. Each image is limited to 1,000,000 decoded bytes and accepts still AVIF or JPEG XR. Polls contain two to six distinct choices. The existing screenshot route continues to serve legacy posts. Post text, poll labels, attachments, comments, and profile banners count toward the existing account storage limit. PostgreSQL keeps media metadata and reserves capacity before the upload. A post or banner can use its media only after Storage confirms the reserved objects have the expected sizes and media types. Post retries reuse the same staging batch while its five-minute lease is open.
+
+Deleting or replacing content retires its Storage objects. Community media mutations retry deletion of retired and expired staged objects in bounded batches through the Storage API. Account quota stays charged until Supabase confirms object removal. Post text, poll labels, and deleted comments release their quota when their rows are removed.
+
+Profile sections default to private. Published activity returns links to posts, reviews, comments, and polls only while the viewer can access the underlying content. The `activityKind` field distinguishes authored posts, reviews, comments, and poll votes. Poll activity leaves out the selected answer. Profile friends entries carry account IDs. A profile's optional avatar payload contains the existing raw RGBA derivative and requires ownership or an accepted friendship. Banner data is available to signed-in profile viewers.
+
+[Posts, discussions, and profiles migration](../../supabase/migrations/20261208110000_loosey_community_posts_profiles.sql)
+
+## `supabase/tests/community_posts_profiles.ts`
+
+Exercises the community posts route through the real Edge handler and migrations on a disposable PostgreSQL database with a fixture Storage API. It verifies service-only execution, visibility and media validation, upload recovery, expired object cleanup, comment and poll permissions, review discussions, profile audiences, and storage quota changes.
+
+```powershell
+deno test --allow-read --no-lock supabase/tests/community_posts_profiles.ts
+```
+
+[Community posts and profiles fixture](../../supabase/tests/community_posts_profiles.ts)

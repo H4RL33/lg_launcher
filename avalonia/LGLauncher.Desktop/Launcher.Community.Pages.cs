@@ -1,0 +1,448 @@
+using System.Globalization;
+using System.Net;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+
+namespace LGLauncher;
+
+internal sealed partial class Launcher
+{
+    private Control BuildCommunityHub(CommunityHubLocation location)
+    {
+        var title = Heading(location.LocalGame?.Title ?? "Community Hub");
+        var status = CommunityStatus("Loading Community Hub…");
+        var details = new StackPanel { Spacing = 12, Children = { title } };
+        var feed = new CommunityFeedPanel { Name = "CommunityHubFeed" };
+        var post = ActionButton("Create post", null, "primary");
+        var review = ActionButton("Write a review", null, "quiet");
+        var more = ActionButton("Load more", null, "quiet");
+        var refresh = ActionButton("Refresh", null, "quiet");
+        var captures = ActionButton("My captures", null, "quiet");
+        post.IsVisible = review.IsVisible = more.IsVisible = false;
+        captures.IsVisible = OperatingSystem.IsWindows() && location.LocalGame != null;
+        var feedContent = new StackPanel { Spacing = 12, Children = { status, feed, more } };
+        var sidebar = CommunitySurface(details);
+        var responsive = new Grid { Name = "CommunityHubLayout" };
+        responsive.Children.Add(feedContent);
+        responsive.Children.Add(sidebar);
+        Layout(0);
+        responsive.SizeChanged += (_, args) => Layout(args.NewSize.Width);
+
+        var page = new StackPanel
+        {
+            Name = "CommunityHubPage", Spacing = 16,
+            Children = { Actions(post, review, captures, refresh), responsive }
+        };
+        WithCommunityPage(page, status, async (client, session, token) =>
+        {
+            Guid? ownReview = null;
+            string? postCursor = null;
+            string? reviewCursor = null;
+            string? legacyCursor = null;
+            var busy = false;
+            CommunityGame? game = null;
+            var summary = Label("", muted: true);
+            var cards = new List<(DateTimeOffset Date, Control Card)>();
+            Control? catalogueMatch = null;
+
+            Click(refresh, () => _ = Load());
+            Click(more, () => _ = Load(append: true));
+            Click(captures, () => _ = ShowCaptures());
+            Click(post, () => OpenCommunityComposer(ResolvedLocation()));
+            Click(review, () => OpenCommunityComposer(ResolvedLocation() with { Review = true, PostId = ownReview }));
+            await Load();
+
+            CommunityHubLocation ResolvedLocation() => location with
+            {
+                GameId = game?.Id ?? location.GameId,
+                SteamAppId = game?.SteamAppId ?? location.SteamAppId,
+                PostId = null,
+                Review = false
+            };
+
+            async Task ShowCaptures()
+            {
+                if (location.LocalGame is not { } local || token.IsCancellationRequested) return;
+                if (await ShowCaptureManager(client, session, local, token) && !token.IsCancellationRequested) await Load();
+            }
+
+            async Task Load(bool append = false)
+            {
+                if (busy || token.IsCancellationRequested) return;
+                busy = true;
+                more.IsEnabled = refresh.IsEnabled = captures.IsEnabled = false;
+                status.IsVisible = true;
+                status.Text = append ? "Loading more posts…" : "Loading Community Hub…";
+                try
+                {
+                    if (!append)
+                    {
+                        postCursor = reviewCursor = legacyCursor = null;
+                        post.IsVisible = review.IsVisible = false;
+                        cards.Clear();
+                        feed.Children.Clear();
+                        if (catalogueMatch != null) feedContent.Children.Remove(catalogueMatch);
+                        catalogueMatch = null;
+                        game = await ResolveCommunityGame(client, session, location, token);
+                        token.ThrowIfCancellationRequested();
+                        if (game != null)
+                        {
+                            title.Text = game.Title;
+                            if (details.Children.Count == 1)
+                            {
+                                var steamReviews = new StackPanel { Spacing = 6, IsVisible = false };
+                                var appId = game.SteamAppId ?? location.SteamAppId;
+                                var artwork = CommunityGameArtwork(appId <= int.MaxValue ? (int)appId : 0,
+                                    location.LocalGame, game.Title, token);
+                                details.Children.Insert(0, artwork);
+                                if (appId is > 0 and <= int.MaxValue && !_verification && CanFetch)
+                                {
+                                    _ = LoadSteamReviews((int)appId, steamReviews, token);
+                                }
+                                var release = game.ReleaseDate ?? (location.LocalGame?.SteamReleaseDate is { } date
+                                    ? DateOnly.FromDateTime(date) : null);
+                                if (release is { } released) details.Children.Add(Label(released.ToString("D", CultureInfo.CurrentCulture), muted: true));
+                                if (!string.IsNullOrWhiteSpace(game.Description)) details.Children.Add(Label(game.Description));
+                                details.Children.Add(steamReviews);
+                                details.Children.Add(Section("Loosey reviews", summary));
+                            }
+                        }
+                    }
+
+                    if (game == null)
+                    {
+                        status.Text = "This game has no catalogue match yet.";
+                        if (catalogueMatch == null && location.LocalGame is { } local)
+                        {
+                            catalogueMatch = BuildCommunityCatalogueMatch(location, local, client, session, token);
+                            feedContent.Children.Insert(1, catalogueMatch);
+                        }
+                        await LoadLegacy(append);
+                        return;
+                    }
+
+                    var gameId = game.Id;
+                    var resolved = ResolvedLocation();
+                    post.IsVisible = review.IsVisible = true;
+                    if (!append || postCursor != null)
+                    {
+                        var posts = await client.CommunityCommand<CommunityPostList>(session, "posts",
+                            new { action = "list", gameId, before = append ? postCursor : null }, token);
+                        token.ThrowIfCancellationRequested();
+                        foreach (var entry in posts.Posts)
+                        {
+                            var target = resolved with { PostId = entry.Id };
+                            cards.Add((entry.CreatedAt, CommunityFeedCard(entry.Title, entry.Body, entry.Username, entry.CreatedAt,
+                                entry.Kind switch { "gallery" => "Gallery", "poll" => "Poll", _ => null },
+                                () => OpenCommunityPost(target),
+                                entry.ImageCount > 0 ? BuildCommunityGallery(client, session, entry, token, thumbnailOnly: true) : null)));
+                        }
+                        postCursor = posts.NextBefore;
+                    }
+
+                    if (!append || reviewCursor != null)
+                    {
+                        var entries = await client.CommunityCommand<CommunityReviewList>(session, "reviews",
+                            new { action = "list", gameId, before = append ? reviewCursor : null }, token);
+                        token.ThrowIfCancellationRequested();
+                        var counts = entries.Summary;
+                        var total = counts.Recommended + counts.Mixed + counts.NotRecommended;
+                        summary.Text = total == 0 ? "No public reviews yet." :
+                            $"{total:N0} public {(total == 1 ? "review" : "reviews")}\n{counts.Recommended:N0} Recommended\n{counts.Mixed:N0} Mixed\n{counts.NotRecommended:N0} Not Recommended";
+                        foreach (var entry in entries.Reviews)
+                        {
+                            if (entry.CanManage) ownReview = entry.Id;
+                            var revision = entry.Revision;
+                            var target = resolved with { PostId = entry.Id, Review = true };
+                            cards.Add((revision.CreatedAt, CommunityFeedCard(revision.Title, revision.Body, entry.Username, revision.CreatedAt,
+                                ReviewVerdictLabel(revision.Verdict), () => OpenCommunityPost(target))));
+                        }
+                        reviewCursor = entries.NextBefore;
+                        if (!append)
+                        {
+                            ownReview = null;
+                            try
+                            {
+                                var yours = await client.CommunityCommand<CommunityReviewResult>(session, "reviews",
+                                    new { action = "own", gameId }, token);
+                                token.ThrowIfCancellationRequested();
+                                ownReview = yours.Review?.Id;
+                            }
+                            catch (SocialAccountException error) when (error.Status == HttpStatusCode.NotFound) { }
+                        }
+                        review.Content = ownReview.HasValue ? "Edit your review" : "Write a review";
+                    }
+                    await LoadLegacy(append);
+                    status.IsVisible = cards.Count == 0;
+                    status.Text = "No posts have been shared here yet.";
+                }
+                catch (Exception error) when (IsCommunityError(error))
+                {
+                    if (token.IsCancellationRequested) return;
+                    status.Text = CommunityPageError(error, "Could not load the Community Hub.");
+                    try { await LoadLegacy(append); }
+                    catch (Exception legacyError) when (IsCommunityError(legacyError)) { }
+                }
+                finally
+                {
+                    if (!token.IsCancellationRequested)
+                    {
+                        busy = false;
+                        more.IsVisible = postCursor != null || reviewCursor != null || legacyCursor != null;
+                        more.IsEnabled = refresh.IsEnabled = captures.IsEnabled = true;
+                        ReorderCards();
+                    }
+                }
+            }
+
+            void ReorderCards()
+            {
+                var ordered = cards.OrderByDescending(item => item.Date).Select(item => item.Card).ToArray();
+                for (var index = 0; index < ordered.Length; index++)
+                {
+                    var card = ordered[index];
+                    var existing = feed.Children.IndexOf(card);
+                    if (existing < 0) feed.Children.Insert(index, card);
+                    else if (existing != index) feed.Children.Move(existing, index);
+                }
+            }
+
+            async Task LoadLegacy(bool append)
+            {
+                var appId = ResolvedLocation().SteamAppId;
+                if (appId == 0 || (append && legacyCursor == null)) return;
+                var legacy = await client.GetCommunityScreenshots(session, appId, append ? legacyCursor : null, token);
+                token.ThrowIfCancellationRequested();
+                legacyCursor = legacy.NextBefore;
+                foreach (var item in legacy.Screenshots)
+                {
+                    var target = ResolvedLocation() with { PostId = item.Id, LegacyScreenshot = item };
+                    cards.Add((item.CreatedAt, CommunityFeedCard("Screenshot", "", item.Username, item.CreatedAt, "Gallery",
+                        () => OpenCommunityPost(target))));
+                }
+            }
+        });
+        return page;
+
+        void Layout(double width)
+        {
+            var sideBySide = width >= 740;
+            if (sideBySide == (responsive.ColumnDefinitions.Count == 2) && responsive.RowDefinitions.Count != 0) return;
+            responsive.ColumnDefinitions = ColumnDefinitions.Parse(sideBySide ? "*,300" : "*");
+            responsive.RowDefinitions = RowDefinitions.Parse(sideBySide ? "Auto" : "Auto,Auto");
+            Grid.SetColumn(sidebar, sideBySide ? 1 : 0);
+            Grid.SetRow(feedContent, sideBySide ? 0 : 1);
+            sidebar.Margin = sideBySide ? new Thickness(18, 0, 0, 0) : new Thickness(0, 0, 0, 16);
+            sidebar.VerticalAlignment = VerticalAlignment.Top;
+        }
+    }
+
+    private static async Task<CommunityGame?> ResolveCommunityGame(SocialAccountsClient client, SocialSession session,
+        CommunityHubLocation location, CancellationToken token)
+    {
+        var gameId = location.GameId ?? location.LocalGame?.CurrentCommunityGameId;
+        if (gameId.HasValue)
+        {
+            var linked = await client.CommunityCommand<CommunityGameResult>(session, "catalogue",
+                new { action = "resolve", gameId }, token);
+            if (linked.Game != null) return linked.Game;
+        }
+        if (location.SteamAppId == 0) return null;
+        var resolved = await client.CommunityCommand<CommunityGameResult>(session, "catalogue",
+            new { action = "resolve", steamAppId = location.SteamAppId, title = location.LocalGame?.Title }, token);
+        return resolved.Game;
+    }
+
+    private Control CommunityFeedCard(string title, string body, string username, DateTimeOffset date, string? kind,
+        Action open, Control? artwork = null)
+    {
+        var card = new StackPanel { Spacing = 8 };
+        if (artwork != null) card.Children.Add(artwork);
+        card.Children.Add(Heading(title));
+        if (kind != null) card.Children.Add(Label(kind, muted: true));
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            var excerpt = Label(body);
+            excerpt.MaxLines = 4;
+            excerpt.TextTrimming = TextTrimming.CharacterEllipsis;
+            card.Children.Add(excerpt);
+        }
+        card.Children.Add(Label(CommunityByline(username, date), muted: true));
+        var button = ActionButton("Open post", open, "quiet");
+        AutomationProperties.SetName(button, $"Open {title}");
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        card.Children.Add(button);
+        return CommunitySurface(card);
+    }
+
+    private Border CommunitySurface(Control content)
+    {
+        var panel = new Border { Child = content, BorderThickness = new Thickness(1) };
+        panel.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
+        panel.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.Surface"));
+        panel.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.PanelRadius"));
+        panel.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
+        return panel;
+    }
+
+    private Control CommunityGameArtwork(int appId, Game? local, string title, CancellationToken token)
+    {
+        var banner = new Image { MaxHeight = 142, Stretch = Stretch.UniformToFill, IsVisible = false, ClipToBounds = true };
+        var logo = new Image { MaxHeight = 80, Stretch = Stretch.Uniform, IsVisible = false };
+        AutomationProperties.SetName(banner, $"{title} artwork");
+        AutomationProperties.SetName(logo, $"{title} logo");
+        var images = new StackPanel { Spacing = 8, IsVisible = false, Children = { banner, logo } };
+        Bitmap? ownedBanner = null;
+        Bitmap? ownedLogo = null;
+        images.AttachedToVisualTree += (_, _) => _ = Load();
+        images.DetachedFromVisualTree += (_, _) =>
+        {
+            banner.Source = logo.Source = null;
+            ownedBanner?.Dispose();
+            ownedBanner = null;
+            ownedLogo?.Dispose();
+            ownedLogo = null;
+        };
+        return images;
+
+        async Task Load()
+        {
+            try
+            {
+                if (local?.CustomArtworkId is { } custom && _store.CustomArtworkPath(custom) is { } path)
+                    ownedBanner = await Task.Run(() => TryReadBitmap(path, 800), token);
+                var picture = ownedBanner ?? (appId > 0 ? await EnsureHeader(appId, token) : null);
+                if (token.IsCancellationRequested)
+                {
+                    ownedBanner?.Dispose();
+                    ownedBanner = null;
+                    return;
+                }
+                token.ThrowIfCancellationRequested();
+                banner.Source = picture;
+                banner.IsVisible = picture != null;
+                images.IsVisible = banner.IsVisible;
+                var customLogo = local?.CustomLogoId is { } logoId ? _store.CustomArtworkPath(logoId) : null;
+                var gameLogo = await Task.Run(() => (customLogo == null ? null : ReadGameLogo(customLogo)) ??
+                    (appId > 0 ? ReadCachedGameLogo(appId) : null), token);
+                if (gameLogo == null && appId > 0 && CanFetch && !_verification && !_unavailableGameLogos.Contains(appId))
+                {
+                    var steamLogo = await _steam.GetLogo(appId, token, refresh: _steam.CachedLogo(appId) != null);
+                    if (steamLogo != null) gameLogo = await Task.Run(() => ReadGameLogo(steamLogo), token);
+                    if (gameLogo == null && !token.IsCancellationRequested) _unavailableGameLogos.Add(appId);
+                }
+                if (token.IsCancellationRequested)
+                {
+                    gameLogo?.Dispose();
+                    return;
+                }
+                ownedLogo = gameLogo;
+                logo.Source = gameLogo;
+                logo.IsVisible = gameLogo != null;
+                images.IsVisible = banner.IsVisible || logo.IsVisible;
+            }
+            catch (Exception error) when (IsCommunityError(error) || IsArtworkError(error)) { }
+        }
+    }
+
+    private async Task LoadSteamReviews(int appId, StackPanel panel, CancellationToken token)
+    {
+        try
+        {
+            var summary = await _steam.GetReviewSummary(appId, token);
+            if (token.IsCancellationRequested || summary == null || summary.Total == 0) return;
+            var stats = $"{summary.Positive / (double)summary.Total:P0} positive · {summary.Total:N0} reviews";
+            var caption = string.IsNullOrWhiteSpace(summary.Description) ? stats : $"{summary.Description}\n{stats}";
+            panel.Children.Add(Section("Steam reviews", Label(caption, muted: true)));
+            panel.IsVisible = true;
+        }
+        catch (Exception error) when (IsCommunityError(error)) { }
+    }
+
+    private void WithCommunityPage(Control page, TextBlock status,
+        Func<SocialAccountsClient, SocialSession, CancellationToken, Task> load)
+    {
+        if (!SocialEnabled || _socialSession is not { } session || _socialAccounts is not { } client ||
+            _socialFriendsLifetime is not { } accountLifetime)
+        {
+            status.Text = "Sign in to use the Community Hub.";
+            return;
+        }
+
+        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(accountLifetime.Token);
+        page.AttachedToVisualTree += OnAttached;
+        page.DetachedFromVisualTree += (_, _) =>
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+        };
+
+        async void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
+        {
+            page.AttachedToVisualTree -= OnAttached;
+            var token = lifetime.Token;
+            try
+            {
+                await load(client, session, token);
+                if (!token.IsCancellationRequested) RestoreCommunityScroll(page);
+            }
+            catch (Exception error) when (IsCommunityError(error))
+            {
+                if (!token.IsCancellationRequested) status.Text = CommunityPageError(error, "Could not load this Community page.");
+            }
+        }
+    }
+
+    private static TextBlock CommunityStatus(string text)
+    {
+        var status = Label(text, muted: true);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        return status;
+    }
+
+    private static string CommunityByline(string author, DateTimeOffset date) =>
+        $"{(string.IsNullOrWhiteSpace(author) ? "Loosey player" : author)} · {date.ToLocalTime():g}";
+
+    private static string CommunityPageError(Exception error, string fallback) => error switch
+    {
+        SocialAccountException { Status: HttpStatusCode.NotFound } => "This Community page is unavailable.",
+        SocialAccountException { IsStorageQuotaExceeded: true } => "These images would exceed your 1 GB account storage allowance.",
+        SocialAccountException { Status: HttpStatusCode.RequestEntityTooLarge } => "These images exceed the upload limit.",
+        SocialAccountException { Status: HttpStatusCode.ServiceUnavailable or HttpStatusCode.InsufficientStorage } =>
+            "The Community service is temporarily unavailable.",
+        _ => CommunityErrorMessage(error, fallback)
+    };
+
+    private sealed class CommunityFeedPanel : Panel
+    {
+        private const double Gap = 12;
+
+        protected override Size MeasureOverride(Size availableSize) => LayoutCards(availableSize.Width, arrange: false);
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            LayoutCards(finalSize.Width, arrange: true);
+            return finalSize;
+        }
+
+        private Size LayoutCards(double width, bool arrange)
+        {
+            if (!double.IsFinite(width)) width = 320;
+            var columns = width >= 870 ? 3 : width >= 520 ? 2 : 1;
+            var columnWidth = Math.Max(0, (width - Gap * (columns - 1)) / columns);
+            var offsets = new double[columns];
+            foreach (var card in Children)
+            {
+                var column = Array.IndexOf(offsets, offsets.Min());
+                if (arrange) card.Arrange(new Rect(column * (columnWidth + Gap), offsets[column], columnWidth, card.DesiredSize.Height));
+                else card.Measure(new Size(columnWidth, double.PositiveInfinity));
+                offsets[column] += card.DesiredSize.Height + Gap;
+            }
+            return new Size(width, Math.Max(0, offsets.Max() - Gap));
+        }
+    }
+}

@@ -420,3 +420,22 @@ export function createScreenshotHandler(options: ScreenshotOptions) {
         return action === undefined ? undefined : dispatch(request, action, path, authenticate);
     };
 }
+
+export function communityImage(value: unknown, allowJxr: boolean): { mediaType: MediaType; bytes: Uint8Array<ArrayBuffer> } | null {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const { mediaType, data } = value as Record<string, unknown>;
+    if (
+        (mediaType !== "image/avif" && !(allowJxr && mediaType === "image/jxr")) ||
+        typeof data !== "string" || data.length > 1_333_336
+    ) {
+        return null;
+    }
+    try {
+        const bytes = Uint8Array.fromBase64(data, { lastChunkHandling: "strict" });
+        if (bytes.length > 1_000_000 || !(mediaType === "image/avif" ? isAvif(bytes) : isJxr(bytes))) return null;
+        return { mediaType, bytes };
+    } catch (error) {
+        if (error instanceof SyntaxError) return null;
+        throw error;
+    }
+}

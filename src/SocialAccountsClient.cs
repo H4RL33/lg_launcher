@@ -214,7 +214,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
         };
     }
 
-    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, HttpStatusCode expected, CancellationToken token,
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, HttpStatusCode? expected, CancellationToken token,
         SocialSession? session = null, object? body = null, EntityTagHeaderValue? revision = null,
         HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead, Guid? idempotencyKey = null)
     {
@@ -224,7 +224,7 @@ internal sealed partial class SocialAccountsClient : IDisposable
         if (revision != null) request.Headers.IfMatch.Add(revision);
         if (idempotencyKey is { } key) request.Headers.Add("Idempotency-Key", key.ToString("D"));
         var response = await _http.SendAsync(request, completion, token).ConfigureAwait(false);
-        if (response.StatusCode == expected) return response;
+        if (response.StatusCode == expected || (expected == null && response.IsSuccessStatusCode)) return response;
         using (response)
         {
             var code = response.StatusCode == HttpStatusCode.Conflict

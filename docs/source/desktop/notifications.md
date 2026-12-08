@@ -4,6 +4,8 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Notifications.cs`
 
+Community screenshot alerts open the game's full-page Community Hub using the existing Steam App ID.
+
 The footer bell toggles a scrollable notification history above the current view. Mouse-wheel scrolling honors Reduce Motion. It shows the unread count for completed transfers, newly discovered games, available launcher updates, new RSS articles, and Social alerts available to the signed-in account. New events update the open flyout. Selecting a row closes the flyout, marks it as read, and opens Files or Downloads, Discoveries, About, the RSS article, or the relevant Social view. **Mark all as read** clears the count and keeps the history open. The history stays in `notifications.json` in the active profile.
 
 The discovery scanner records newly seen, unregistered executables, including ones found after restarting the launcher. A torrent can notify as soon as its verified payload is published, while it continues seeding.

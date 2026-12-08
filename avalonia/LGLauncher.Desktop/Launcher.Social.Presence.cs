@@ -60,11 +60,16 @@ internal sealed partial class Launcher
         _socialActivityBaseline = null;
         _socialFriends = null;
         _socialGameStarts.Clear();
+        ResetCommunityActivity();
         SetSocialNotificationRecipient(null);
         ResetSocialGameSharing();
         SocialFriendsChanged?.Invoke();
 
-        if (_closed || !SocialEnabled || _socialSession == null) return;
+        if (_closed || !SocialEnabled || _socialSession == null)
+        {
+            if (!_closed && IsCommunityPage) Navigate(Page.Home);
+            return;
+        }
         _socialFriendsLifetime = new CancellationTokenSource();
         if (_verification) return;
         _socialFriendsTimer.Start();
@@ -74,6 +79,11 @@ internal sealed partial class Launcher
     private void SocialGameStarted(Game game)
     {
         RecordSocialGameActivity(game, game.LastPlayedUtc == null && game.PlaySeconds == 0 ? "first_played" : "played");
+        if (HasCommunitySession && _communityPlayedAudience != "private")
+        {
+            if (_communityRecentPending.Count >= 12) _communityRecentPending.Remove(_communityRecentPending.First());
+            _communityRecentPending.Add(game.Id);
+        }
         var normalized = SocialAccountsClient.NormalizePresenceGame(game.Title ?? "");
         var title = normalized.Length == 0 ? "Game" : normalized;
         var activityId = Guid.NewGuid();
@@ -190,6 +200,7 @@ internal sealed partial class Launcher
             PollCommunityScreenshotNotices(client, session, sessionToken);
             SocialFriendsChanged?.Invoke();
             await PublishSocialGameActivity(session, client, sessionToken);
+            await PublishCommunityActivity(client, session, sessionToken);
         }
         catch (SocialAccountException error) when (error.Status == HttpStatusCode.Unauthorized && ReferenceEquals(_socialSession, session))
         {

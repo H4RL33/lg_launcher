@@ -55,6 +55,7 @@
     <Compile Include="../../src/Library.cs;../../src/ProfileStorage.cs;../../src/GameSessions.cs;../../src/SteamCatalog.cs;../../src/ArtworkFraming.cs;../../src/LauncherNotifications.cs;../../src/SocialAccountsClient.cs;../../src/SocialAccountsClient.Friends.cs;../../src/SocialAccountsClient.Proof.cs;../../src/SocialAccountsClient.GameActivity.cs" LinkBase="Core" />
     <Compile Include="../../src/QbittorrentConnection.cs" LinkBase="Core" />
     <Compile Include="../../src/SocialAccountsClient.Community.cs" LinkBase="Core" />
+    <Compile Include="../../src/SocialAccountsClient.Hubs.cs" LinkBase="Core" />
     <Compile Include="../../tests/SocialAccountsFixture.cs;../../tests/SocialAccountsFixture.Friends.cs;../../tests/SocialAccountsFixture.Proof.cs" LinkBase="Verification" />
   </ItemGroup>
 </Project>

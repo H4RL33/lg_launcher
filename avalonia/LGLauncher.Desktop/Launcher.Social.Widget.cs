@@ -45,17 +45,17 @@ internal sealed partial class Launcher
         if (!SocialProfileButton.IsVisible || DialogHost.HasModal) return;
         if (_socialSession is not { } session)
         {
-            _ = ShowSocialTools();
+            _ = ShowSocialTools(openProfileOnSignIn: true);
             return;
         }
         if (session.ExpiresAt <= DateTimeOffset.UtcNow)
         {
             SetSocialSession(null);
-            _ = ShowSocialTools();
+            _ = ShowSocialTools(openProfileOnSignIn: true);
             return;
         }
         var menu = LauncherMenus.Create(PlacementMode.BottomEdgeAlignedRight);
-        menu.AddAction("View profile", () => _ = ShowSocialTools(), "LG.Icon.Edit");
+        menu.AddAction("View profile", () => OpenCommunityProfile(), "LG.Icon.Edit");
         AddSocialMenuAction(menu, "Friends", "users-round", () => _ = ShowSocialFriends());
         menu.AddSeparator();
         AddSocialMenuAction(menu, "Sign out", "log-out", () => _ = SignOutFromSocialMenu());

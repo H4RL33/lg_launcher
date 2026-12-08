@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -127,6 +128,9 @@ internal sealed partial class Launcher
 
             ActiveModDialog!.Close();
             await hub;
+
+            fixture.FullPageMedia = await Task.Run(() => EncodeCommunityAttachment(originalPath, CancellationToken.None));
+            await VerifyCommunityPages(game, fixture, captures, sizes);
         }
         finally
         {
@@ -151,6 +155,118 @@ internal sealed partial class Launcher
             image.BringIntoView();
             UpdateLayout();
             Capture(Path.Combine(captures, filename));
+        }
+    }
+
+    private async Task VerifyCommunityPages(Game game, CommunityFixture fixture, string captures, (int Width, int Height)[] sizes)
+    {
+        PressPageButton(CommunityHubButton);
+        await WaitFor(() => FindPageButton("Open A gallery of captures") != null &&
+            FindPageButton("Open A review from the fixture") != null, "Game Details did not open the full-page Hub.");
+        await WaitFor(() => PageBody.GetVisualDescendants().OfType<Image>().Any(image =>
+            AutomationProperties.GetName(image) == "Post thumbnail" && image.Source != null), "The gallery thumbnail did not load.");
+
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The full-page Hub did not resize.");
+            UpdateLayout();
+            var grid = PageBody.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "CommunityHubLayout");
+            var measuredColumns = grid.Bounds.Width >= 740 ? 2 : 1;
+            Require(grid.ColumnDefinitions.Count == measuredColumns, "The Hub did not adapt its game information to the viewport.");
+            Capture(Path.Combine(captures, $"community-page-hub-{width}.png"));
+            if (measuredColumns == 1)
+            {
+                FindPageButton("Open A gallery of captures")!.BringIntoView();
+                UpdateLayout();
+                Capture(Path.Combine(captures, $"community-page-hub-feed-{width}.png"));
+                ContentScroll.Offset = default;
+            }
+        }
+
+        PressPageButton(FindPageButton("Open A gallery of captures")!);
+        await WaitFor(() => TextVisible("Image 1 of 2") && TextVisible("Thanks for sharing these."), "The gallery detail did not display its image and comments.");
+        PressPageButton(FindPageButton("Next image")!);
+        await WaitFor(() => TextVisible("Image 2 of 2") && FindPageButton("Next image")?.IsEnabled == false,
+            "The gallery did not advance to its final image.");
+        Capture(Path.Combine(captures, "community-page-gallery.png"));
+
+        PressPageButton(FindPageButton("Fixture Player")!);
+        await WaitFor(() => TextVisible("A profile from the fixture.") && FindPageButton("Posted · A gallery of captures") != null,
+            "The gallery author did not open a profile with community activity.");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The community profile did not resize.");
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"community-page-profile-{width}.png"));
+        }
+        MoveInHistory(-1);
+        await WaitFor(() => TextVisible("Image 1 of 2"), "Back from the profile did not restore the gallery.");
+
+        MoveInHistory(-1);
+        await WaitFor(() => FindPageButton("Open Which route?") != null, "Back did not restore the Hub.");
+        PressPageButton(FindPageButton("Open Which route?")!);
+        await WaitFor(() => FindPageButton("The forest") != null, "The poll did not display its choices.");
+        PressPageButton(FindPageButton("The forest")!);
+        await WaitFor(() => TextVisible("Poll results") && PageBody.GetVisualDescendants().OfType<TextBlock>()
+            .Any(label => label.Text?.Contains("Your vote", StringComparison.Ordinal) == true), "The chosen answer did not show poll results.");
+        Capture(Path.Combine(captures, "community-page-poll.png"));
+
+        MoveInHistory(-1);
+        await WaitFor(() => FindPageButton("Create post") != null, "Back did not restore the Hub actions.");
+        PressPageButton(FindPageButton("Create post")!);
+        await WaitFor(() => FindPageButton("Publish post") is { IsEnabled: true }, "The composer did not load.");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The composer did not resize.");
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"community-page-composer-{width}.png"));
+        }
+        await SelectComposerMode("Gallery", () => PageBody.GetVisualDescendants().OfType<MediaFileField>()
+            .Count(field => field.IsEffectivelyVisible) == 3);
+        Capture(Path.Combine(captures, "community-page-compose-gallery.png"));
+        await SelectComposerMode("Poll", () => FindPageButton("Add answer") != null &&
+            PageBody.GetVisualDescendants().OfType<TextBox>().Count(box =>
+                box.IsEffectivelyVisible && AutomationProperties.GetName(box)?.StartsWith("Answer ", StringComparison.Ordinal) == true) == 2);
+        Capture(Path.Combine(captures, "community-page-compose-poll.png"));
+        await SelectComposerMode("Review", () => FindPageButton("Publish review") is { IsEnabled: true } &&
+            PageBody.GetVisualDescendants().OfType<TextBox>().Any(box => box.IsEffectivelyVisible && AutomationProperties.GetName(box) == "System specs"));
+        Capture(Path.Combine(captures, "community-page-compose-review.png"));
+        await SelectComposerMode("Text", () => FindPageButton("Publish post") is { IsEnabled: true });
+        var title = PageBody.GetVisualDescendants().OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "Title");
+        var text = PageBody.GetVisualDescendants().OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "Post text");
+        title.Text = "A fixture post";
+        text.Text = "The draft stays available if publishing fails.";
+        fixture.RejectFullPagePublish = true;
+        PressPageButton(FindPageButton("Publish post")!);
+        await WaitFor(() => TextVisible("Could not publish. Your draft is still here."), "The composer did not report the failed publish.");
+        Require(title.Text == "A fixture post" && text.Text == "The draft stays available if publishing fails.",
+            "The composer discarded the active draft after a failed request.");
+        fixture.RejectFullPagePublish = false;
+        PressPageButton(FindPageButton("Publish post")!);
+        await WaitFor(() => TextVisible("A fixture post") && FindPageButton("Post comment") != null,
+            "A successful composer retry did not open the published post.");
+        Require(fixture.FullPageCreateRequests.Count == 2 && fixture.FullPageCreateRequests.Distinct().Count() == 1,
+            "An unchanged draft used a new request identifier when retried.");
+
+        Button? FindPageButton(string label) => PageBody.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.IsEffectivelyVisible &&
+                (Equals(button.Content, label) || AutomationProperties.GetName(button) == label));
+        bool TextVisible(string text) => PageBody.GetVisualDescendants().OfType<TextBlock>()
+            .Any(label => label.IsEffectivelyVisible && label.Text == text);
+        static void PressPageButton(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        async Task SelectComposerMode(string mode, Func<bool> ready)
+        {
+            var picker = FindPageButton("Post type")!;
+            PressPageButton(picker);
+            var menu = picker.ContextMenu!;
+            await WaitFor(() => menu.IsOpen, "The composer did not open its post-type menu.");
+            var item = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, mode));
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitFor(ready, $"The composer did not show the {mode} fields.");
         }
     }
 
@@ -191,6 +307,18 @@ internal sealed partial class Launcher
         private CommunityScreenshot? _post;
         internal bool RejectUploadForQuota { get; set; }
         internal byte[]? Uploaded { get; private set; }
+        internal CommunityMedia? FullPageMedia { get; set; }
+        internal bool RejectFullPagePublish { get; set; }
+        internal List<Guid> FullPageCreateRequests { get; } = [];
+        private readonly Guid _gameId = Guid.NewGuid();
+        private readonly Guid _authorId = Guid.NewGuid();
+        private readonly Guid _friendId = Guid.NewGuid();
+        private readonly Guid _galleryId = Guid.NewGuid();
+        private readonly Guid _pollId = Guid.NewGuid();
+        private readonly Guid _reviewId = Guid.NewGuid();
+        private readonly DateTimeOffset _created = DateTimeOffset.UtcNow;
+        private int? _vote;
+        private CommunityPost? _createdPost;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -211,6 +339,12 @@ internal sealed partial class Launcher
             if (request.Method == HttpMethod.Post && uri.AbsolutePath == "/v1/games/activity")
             {
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new SocialGameActivity([], [])) };
+            }
+            if (request.Method == HttpMethod.Post && request.Content is { } command && FullPageMedia != null &&
+                uri.AbsolutePath is "/v1/community/catalogue" or "/v1/community/posts" or "/v1/community/reviews")
+            {
+                using var body = JsonDocument.Parse(await command.ReadAsStringAsync(cancellationToken));
+                return CommunityResponse(uri.AbsolutePath, body.RootElement);
             }
 
             var path = $"/v1/community/games/{appId}/screenshots";
@@ -258,6 +392,71 @@ internal sealed partial class Launcher
                 }
             }
             return new(HttpStatusCode.NotFound);
+        }
+
+        private HttpResponseMessage CommunityResponse(string path, JsonElement body)
+        {
+            var action = body.GetProperty("action").GetString();
+            var gallery = new CommunityPost(_galleryId, _gameId, _authorId, "Fixture Player", "gallery", "A gallery of captures",
+                "A few favorite places from the game.", "public", _created, true, 2, null, null);
+            var poll = new CommunityPost(_pollId, _gameId, _authorId, "Fixture Player", "poll", "Which route?",
+                "Where should the next trip go?", "public", _created.AddMinutes(-1), false, 0,
+                [new CommunityPollOption("The forest", _vote.HasValue ? 1 : 0), new CommunityPollOption("The coast", 0)], _vote);
+            var review = new CommunityReview(_reviewId, _gameId, _authorId, "Fixture Player", false, "public",
+                new CommunityReviewRevision(Guid.NewGuid(), _created.AddMinutes(-2), "A review from the fixture",
+                    "I enjoyed the game and would recommend it.", "recommended", "Example GPU", "Steam", 3600, null), null, null);
+
+            if (path == "/v1/community/catalogue" && action == "resolve")
+                return Json(new CommunityGameResult(new CommunityGame(_gameId, appId, "Fixture Community Game",
+                    "Explore the handcrafted world and share your discoveries with the community.", new DateOnly(2025, 8, 6), "Windows")));
+            if (path == "/v1/community/reviews")
+            {
+                if (action == "own") return Json(new CommunityReviewResult(null));
+                if (action == "list") return Json(new CommunityReviewList([review], new CommunityReviewSummary(1, 0, 0), null));
+            }
+            if (path == "/v1/community/posts")
+            {
+                switch (action)
+                {
+                    case "list":
+                        return Json(new CommunityPostList(_createdPost is { } created ? [created, gallery, poll] : [gallery, poll], null));
+                    case "media":
+                        return Json(FullPageMedia!);
+                    case "profile":
+                        return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Fixture Player", "A profile from the fixture.",
+                            null, FullPageMedia, false, null, null, null, [new CommunityPlayedGame(_gameId, "Fixture Community Game", _created)],
+                            [new CommunityProfileActivity(_gameId, _galleryId, gallery.Title, "post", _created)],
+                            [new CommunityProfileFriend(_friendId, "Fixture Friend")])));
+                    case "vote":
+                        _vote = body.GetProperty("option").GetInt32();
+                        return Json(new CommunityAcknowledgement());
+                    case "create":
+                        if (body.GetProperty("options").ValueKind != JsonValueKind.Array ||
+                            body.GetProperty("images").ValueKind != JsonValueKind.Array)
+                            return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity);
+                        var request = body.GetProperty("requestId").GetGuid();
+                        FullPageCreateRequests.Add(request);
+                        if (RejectFullPagePublish) return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+                        var published = new CommunityPost(request, _gameId, _authorId, "Fixture Player", "text",
+                            body.GetProperty("title").GetString() ?? "", body.GetProperty("body").GetString() ?? "", "friends",
+                            DateTimeOffset.UtcNow, true, 0, null, null);
+                        _createdPost = published;
+                        return Json(new CommunityPostResult(published, []), HttpStatusCode.Created);
+                    case "read":
+                        var id = body.GetProperty("postId").GetGuid();
+                        if (id == _galleryId)
+                            return Json(new CommunityDiscussion(gallery, null,
+                                [new CommunityComment(Guid.NewGuid(), _authorId, "Fixture Player", "Thanks for sharing these.", _created)]));
+                        if (id == _pollId) return Json(new CommunityDiscussion(poll, null, []));
+                        if (id == _reviewId) return Json(new CommunityDiscussion(null, review, []));
+                        if (_createdPost?.Id == id) return Json(new CommunityDiscussion(_createdPost, null, []));
+                        break;
+                }
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            static HttpResponseMessage Json<T>(T response, HttpStatusCode status = HttpStatusCode.OK) =>
+                new(status) { Content = JsonContent.Create(response) };
         }
     }
 }

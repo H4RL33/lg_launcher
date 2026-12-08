@@ -2,9 +2,15 @@
 
 [Desktop source index](README.md) · [Loosey Overlay](capture.md) · [Hosted screenshot service](../social-service.md#supabasefunctionssocialscreenshotsts)
 
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Navigation.cs`
+
+Opens hubs, posts, composers, and player profiles as normal launcher destinations. A confirmed catalogue match is stored locally against the game's current Steam identity. Changing that identity invalidates the old match. Failed saves restore the previous link and review-sharing state.
+
+[Community navigation source](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Navigation.cs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.cs`
 
-Opens a per-game **Community hub** from Game Details for signed-in players with a Steam match. The hub lists screenshot posts and loads more with the server cursor. Open a post to see the image. Owners can change visibility or delete a post through the hub. The hub and image viewer cancel requests when closed or when the account session ends. Public posts are visible to signed-in hub members. Friends-only posts require a current accepted relationship.
+Opens the per-game **Community Hub** from Game Details for signed-in players. The legacy modal remains available to the screenshot fixture. The original screenshot API lists posts with its own cursor. Owners can change visibility or delete their screenshots. The image viewer and legacy modal cancel requests when closed or when the account session ends. Public posts are visible to signed-in hub members. Friends-only posts require a current accepted relationship.
 
 When a player requests a friend notification, accepted friends receive it in launcher history and through the configured Windows notification delivery. The notification opens the game's hub. The notification poll runs at most once per two minutes alongside the session's Friends refresh and uses the existing account-scoped deduplication.
 
@@ -20,7 +26,7 @@ The upload dialog shows the same 1 GB account storage allowance as Profile. The 
 
 ## `avalonia/LGLauncher.Desktop/CommunityScreenshotImage.cs`
 
-Encodes SDR derivatives as AVIF with the pinned Magick.NET codec. It bounds decoded dimensions, resizes without upscaling, strips metadata, and renders AVIF previews. HDR derivatives use floating-point scRGB JPEG XR when the player preserves HDR. The native Windows encoder preserves full precision at quality 100. Choosing HDR-to-SDR tone maps the capture before the AVIF encode. Hub image previews display SDR and allow a player to save the published HDR derivative.
+Encodes SDR derivatives as AVIF with the pinned Magick.NET codec. It bounds decoded dimensions, resizes without upscaling, strips metadata, and renders AVIF previews. The caller selects the SDR decoder format, with PNG as the default for captures. HDR derivatives use floating-point scRGB JPEG XR when the player preserves HDR. The native Windows encoder preserves full precision at quality 100. Choosing HDR-to-SDR tone maps the capture before the AVIF encode. Hub image previews display SDR and allow a player to save the published HDR derivative.
 
 [Screenshot encoder](../../../avalonia/LGLauncher.Desktop/CommunityScreenshotImage.cs) · [Magick.NET](https://github.com/dlemstra/Magick.NET/releases/tag/15.1.1)
 
@@ -30,4 +36,34 @@ The Social-only smoke check starts from disposable PNG and synthetic HDR origina
 
 Review images follow the empty hub, local capture selection, prepared preview, quota rejection, published post, updated storage usage, visibility change, and deletion. The fixture shows both keeping HDR in JPEG XR and preparing a tone-mapped SDR AVIF. Pass `-SocialOnly -CaptureOriginal <PNG>` to `tests/Verify-AvaloniaMigration.ps1` to publish a copy of the game fixture's real capture through the mock transport instead of using the bundled sample image.
 
+The full-page fixture opens the Hub from Game Details. It captures the responsive Hub, composer, and a linked profile at each available fixture width. It opens a gallery, advances its image, checks its comment, and follows the author link. It votes in a poll and checks the resulting totals. The composer fixture exercises all four post types, rejects the first publish, retains the draft, and opens the published post after a retry with the same request ID.
+
 [Community verification](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs) · [Build and test guide](../build-and-tests.md)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs`
+
+Builds the full-page hub in the launcher shell. The feed combines regular posts, latest reviews and legacy screenshots. Each stream retains its own pagination cursor. The page displays one feed column at narrow widths and uses a two- or three-column mosaic as space permits. The shortest available column receives the next item. The children stay in feed order for keyboard navigation. The game panel stacks above the feed at narrow widths and sits at the right otherwise.
+
+The game panel uses cached Steam artwork and logos where available, catalogue metadata and the local game's Steam release date as a fallback. The two review sections retain their own data sources and labels. Steam's public summary is loaded on demand. The Loosey review total comes from the service's latest public verdicts. Network work tracks the active Social session and the page's visual lifetime.
+
+[Hub pages](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs) · [Steam catalogue](../core.md#srcsteamcatalogcs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs`
+
+Offers title and alias search when a local game has no canonical match. Search results show platform, release year and aliases when available. Confirming a match saves the canonical ID with the local game's current Steam assignment. The request form submits unmatched games for review. Players can check the returned submission reference and confirm a link after approval.
+
+[Catalogue matching](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs`
+
+Shows full post text, comments and links to authors' profiles. Signed-in viewers select one poll answer and see counts and percentages once they vote. A gallery thumbnail loads its first image while detail requests images as the viewer advances. Legacy screenshots use the existing authenticated media route and HDR viewer. Owners can change ordinary post visibility, delete posts, edit reviews, and withdraw selected optional fields from review history. Review detail shows fixed revision snapshots and the live playtime value with its update time when shared.
+
+[Post detail and image navigation](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs`
+
+Creates text, gallery, poll and review posts. Text posts can attach a thumbnail. Galleries provide three ordered image slots. Polls use at least two distinct options. Reviews use a verdict, optional editable specs and source, separate tracked playtime sharing switches, and the last loaded revision ID for a conditional edit. A stale edit keeps the open draft and offers a reload before another save.
+
+The composer opens selected files read-only, bounds their decoded dimensions, and encodes SDR images as AVIF at quality 80. Derivatives must fit the 1 MB per-image limit. Windows tone maps JPEG XR captures to SDR by default and lets the player preserve HDR in JPEG XR. The request ID survives a retry of the same post content, including the same attachments. A failed publish leaves the current draft visible.
+
+[Post composer](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs)

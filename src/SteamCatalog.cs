@@ -30,6 +30,7 @@ namespace LGLauncher
     }
 
     internal sealed record SteamGameDetails(List<string> Developers, List<string> Publishers, DateTime? ReleaseDate, string Title);
+    internal sealed record SteamReviewSummary(string Description, int Positive, int Total);
 
     internal sealed class SteamCatalog
     {
@@ -298,6 +299,42 @@ namespace LGLauncher
                 return ParseGameDetails(id, json);
             }
             finally { requests.Release(); }
+        }
+
+        internal async Task<SteamReviewSummary> GetReviewSummary(int id, CancellationToken token)
+        {
+            if (id <= 0) return null;
+            var parameters = JsonSerializer.Serialize(new
+            {
+                appid = id, languages = new[] { "all" }, review_type = 0, purchase_type = 0, num_per_page = 1
+            });
+            var url = "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=" +
+                Uri.EscapeDataString(parameters);
+            await requests.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return ParseReviewSummary(await GetText(url, token).ConfigureAwait(false));
+            }
+            finally
+            {
+                requests.Release();
+            }
+        }
+
+        internal static SteamReviewSummary ParseReviewSummary(string json)
+        {
+            var response = Get(ParseMetadata(json), "response") as Dictionary<string, object>;
+            var summary = Get(response, "query_summary") as Dictionary<string, object>;
+            if (!TryReadCount("total_reviews", out var total) ||
+                !TryReadCount("total_positive", out var positive) || positive > total)
+            {
+                return null;
+            }
+            var description = (Get(summary, "review_score_desc") as string)?.Trim() ?? "";
+            return new SteamReviewSummary(description, positive, total);
+
+            bool TryReadCount(string name, out int count) =>
+                int.TryParse(Get(summary, name) as string, NumberStyles.None, CultureInfo.InvariantCulture, out count);
         }
 
         internal static SteamGameDetails ParseGameDetails(int id, string json)

@@ -1386,6 +1386,15 @@
       "related": ["component.modal-dialog", "style.modal-field", "style.progress-bar", "style.button.quiet", "style.button.settings-row", "style.section", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
     },
     {
+      "id": "pattern.desktop.community-profile",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
+      "summary": "Shows a player's banner, avatar, recent games, community activity, and friends on a full page. Social settings provides standard audience pickers and banner actions.",
+      "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "CommunityProfilePage"],
+      "related": ["component.social-avatar", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
+    },
+    {
       "id": "component.social-avatar",
       "kind": "component",
       "scope": "shared-avalonia",
@@ -1425,10 +1434,37 @@
       "id": "pattern.desktop.community-hub",
       "kind": "pattern",
       "scope": "desktop",
-      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.cs",
-      "summary": "Shows a game's screenshot posts in the modal section style with viewing, pagination, visibility changes, and deletion.",
-      "symbols": ["ShowCommunityHub", "ViewScreenshot"],
-      "related": ["pattern.desktop.game-details", "component.modal-dialog", "style.section", "pattern.desktop.capture-manager"]
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs",
+      "summary": "Shows the full-page feed of posts, reviews, and legacy screenshots beside the game information at wider widths, with a stacked layout at narrow widths.",
+      "symbols": ["BuildCommunityHub", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout"],
+      "related": ["pattern.desktop.game-details", "style.section", "token.surface", "pattern.desktop.capture-manager", "pattern.desktop.community-post", "pattern.desktop.community-composer", "pattern.desktop.community-catalogue"]
+    },
+    {
+      "id": "pattern.desktop.community-post",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs",
+      "summary": "Shows a full post and its comments, with image navigation, poll results, or review history according to the post type.",
+      "symbols": ["BuildCommunityPost", "BuildCommunityGallery", "CommunityGalleryArrow"],
+      "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "style.section", "theme.button"]
+    },
+    {
+      "id": "pattern.desktop.community-composer",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs",
+      "summary": "Uses launcher fields, menus, file pickers, and switches for text posts, galleries, polls, and reviews.",
+      "symbols": ["BuildCommunityComposer", "CommunityComposerForm", "CreateAttachmentSlot"],
+      "related": ["pattern.desktop.community-post", "component.media-file-field", "style.choice-picker", "style.text-box", "style.toggle-switch"]
+    },
+    {
+      "id": "pattern.desktop.community-catalogue",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs",
+      "summary": "Offers title and alias search, game linking, and approval requests using the launcher field and confirmation styles.",
+      "symbols": ["BuildCommunityCatalogueMatch", "CommunityCatalogueMatch"],
+      "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "component.modal-dialog", "style.text-box"]
     },
     {
       "id": "pattern.desktop.capture-manager",
