@@ -152,6 +152,10 @@ Verifies the authenticated catalogue and review command transport with HTTP fixt
 
 [Community client fixtures](../../tests/CommunityClientTests.cs)
 
+## `tests/ReviewSystemSpecsTests.cs`
+
+Checks review-spec formatting using Windows CIM and Linux system-file and PCI samples. The fixture covers OS versions, kernel packages and release flavour fallbacks, CPU and GPU names, installed or reported memory, unavailable hardware, and cancellation. Run with the Windows core fixture runner. [Review system-spec fixtures](../../tests/ReviewSystemSpecsTests.cs)
+
 ## `tests/QbittorrentConnectionTests.cs`
 
 Uses an isolated local HTTP fixture to verify address validation, form encoding, WebUI path prefixes, current and older login responses, cookie reuse, version checks, logout, redirects, cancellation, optional category reuse, explicit save paths, magnet and descriptor submission, and hash-scoped commands. Run with the core fixtures.

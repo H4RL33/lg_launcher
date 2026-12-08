@@ -88,6 +88,8 @@ Game Details uses its own vertical viewport. The hero artwork fades into the can
 
 The collection list wires realized rows to the shared context menu so users can open the icon picker directly from the sidebar.
 
+The Profile heading uses the full-width title style with a compact pencil action immediately beside the label. [Profile page](social.md#avalonialglauncherdesktoplaunchercommunityprofilecs)
+
 - **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, `SidebarGamePanel`, and the generated `Launcher` partial.
 - **Used by** `Launcher.axaml.cs` and the other `Launcher.*.cs` files that render or handle events on named controls. Desktop visual tests also resolve these controls by name.
 

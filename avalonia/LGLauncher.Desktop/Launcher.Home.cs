@@ -125,7 +125,8 @@ internal sealed partial class Launcher
                 if (requests.ContainsKey(index)) continue;
                 var request = CancellationTokenSource.CreateLinkedTokenSource(_background.Token);
                 requests[index] = request;
-                _ = LoadRecentlyPlayedMedia(cards[index], games[index], request.Token);
+                var game = games[index];
+                _ = LoadRecentlyPlayedMedia(cards[index], game.SteamId, game.CustomArtworkId, game.CustomLogoId, request.Token);
             }
         }
 
@@ -140,38 +141,51 @@ internal sealed partial class Launcher
             requests.Remove(index);
             request.Cancel();
             request.Dispose();
-            if (cards[index].Artwork is Bitmap artwork)
-            {
-                cards[index].Artwork = null;
-                artwork.Dispose();
-            }
-            if (cards[index].Logo is Bitmap logo)
-            {
-                cards[index].Logo = null;
-                logo.Dispose();
-            }
+            ReleaseRecentlyPlayedMedia(cards[index]);
         }
     }
 
-    private async Task LoadRecentlyPlayedMedia(LandscapeGameCard card, Game game, CancellationToken token)
+    private static void ReleaseRecentlyPlayedMedia(LandscapeGameCard card)
     {
-        var steamId = game.SteamId;
-        try { await Task.WhenAll(LoadArtwork(), LoadLogo()); }
+        var artwork = card.Artwork as Bitmap;
+        var logo = card.Logo as Bitmap;
+        card.Artwork = null;
+        card.Logo = null;
+        artwork?.Dispose();
+        logo?.Dispose();
+    }
+
+    private async Task LoadRecentlyPlayedMedia(LandscapeGameCard card, int steamId, string? artworkId, string? logoId,
+        CancellationToken token, bool profileLogos = false)
+    {
+        try
+        {
+            if (profileLogos)
+            {
+                var hasSteamHeader = await LoadArtwork();
+                if (!hasSteamHeader) await LoadLogo();
+            }
+            else
+            {
+                await Task.WhenAll(LoadArtwork(), LoadLogo());
+            }
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 
-        async Task LoadArtwork()
+        async Task<bool> LoadArtwork()
         {
-            var image = await LoadRecentlyPlayedArtwork(steamId, game.CustomArtworkId, card.IsArchived,
+            var (image, hasSteamHeader) = await LoadRecentlyPlayedArtwork(steamId, artworkId, card.IsArchived,
                 RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight, token);
             SetImage(image, picture => card.Artwork = picture);
+            return hasSteamHeader;
         }
 
         async Task LoadLogo()
         {
-            if (!_library.Preferences.UseGameLogos) return;
+            if (token.IsCancellationRequested || (!profileLogos && !_library.Preferences.UseGameLogos)) return;
             try
             {
-                var image = await Decode(_store.CustomArtworkPath(game.CustomLogoId), RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight);
+                var image = await Decode(_store.CustomArtworkPath(logoId), RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight);
                 if (image == null && steamId > 0)
                 {
                     image = await Task.Run(() => ReadCachedGameLogo(steamId, RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight), token);
@@ -202,7 +216,7 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task<Bitmap?> LoadRecentlyPlayedArtwork(int steamId, string? customArtworkId, bool archived,
+    private async Task<(Bitmap? Picture, bool HasSteamHeader)> LoadRecentlyPlayedArtwork(int steamId, string? customArtworkId, bool archived,
         int width, int height, CancellationToken token)
     {
         try
@@ -223,10 +237,11 @@ internal sealed partial class Launcher
             {
                 await EnsureHeader(steamId, token);
                 image = await Decode(_steam.CachedArtwork(steamId));
+                return (image, image != null);
             }
-            return image;
+            return (image, false);
         }
-        catch (Exception error) when (IsArtworkError(error)) { return null; }
+        catch (Exception error) when (IsArtworkError(error)) { return (null, false); }
 
         Task<Bitmap?> Decode(string? path) => DecodeRecentlyPlayedBitmap(path, width, height, archived, token);
     }

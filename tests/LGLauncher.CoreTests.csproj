@@ -10,5 +10,7 @@
     <Compile Include="../src/QbittorrentConnection.cs" LinkBase="Core" />
     <Compile Include="../src/SocialAccountsClient.Hubs.cs" LinkBase="Core" />
     <Compile Include="CommunityClientTests.cs" />
+    <Compile Include="ReviewSystemSpecsTests.cs" />
+    <Compile Include="../avalonia/LGLauncher.Desktop/ReviewSystemSpecs.cs" LinkBase="Desktop" />
   </ItemGroup>
 </Project>

@@ -33,7 +33,8 @@ internal sealed partial class Launcher
 
     private void OpenCommunityComposer(CommunityHubLocation location) => _ = ShowCommunityComposer(location);
 
-    private async Task ShowCommunityComposer(CommunityHubLocation location)
+    private async Task ShowCommunityComposer(CommunityHubLocation location,
+        Func<bool, CancellationToken, Task<string[]>>? pickImages = null, Func<CancellationToken, Task<string?>>? detectSystemSpecs = null)
     {
         if (!HasCommunitySession || DialogHost.HasModal || _socialFriendsLifetime is not { } account) return;
         var dialog = new ModalDialog(location.PostId.HasValue && location.Review ? "Edit review" : "Create post", 760)
@@ -45,7 +46,7 @@ internal sealed partial class Launcher
         {
             published = result;
             dialog.Close(true);
-        }));
+        }, pickImages, detectSystemSpecs));
         using var closeOnSignOut = account.Token.Register(() => Dispatcher.UIThread.Post(() => dialog.Close()));
         if (await ShowModal(dialog) && published is { } post) OpenCommunityPost(post);
     }

@@ -253,8 +253,8 @@
                         <StackPanel Spacing="6">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="PageTitle" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold" TextWrapping="Wrap"/>
-                                <StackPanel x:Name="ProfilePageHeader" Orientation="Horizontal" Spacing="10" IsVisible="False">
-                                    <TextBlock Text="Profile" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold"/>
+                                <StackPanel x:Name="ProfilePageHeader" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="4" IsVisible="False">
+                                    <TextBlock Text="Profile" Classes="page-title full-width" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold"/>
                                     <ContentControl x:Name="ProfileEditHost" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <Button x:Name="RequestModButton" Grid.Column="1" Classes="lg" Margin="12,0,0,0" VerticalAlignment="Center"

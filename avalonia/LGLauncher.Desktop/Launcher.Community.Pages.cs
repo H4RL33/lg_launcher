@@ -17,11 +17,20 @@ internal sealed partial class Launcher
         var title = Heading(location.LocalGame?.Title ?? "Community Hub");
         var status = CommunityStatus("Loading Community Hub…");
         var details = new StackPanel { Spacing = 12, Children = { title } };
+        var bodyInset = new Border { Child = details };
+        bodyInset.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
+        var gameInfo = new StackPanel { Children = { bodyInset } };
         var feed = new CommunityFeedPanel { Name = "CommunityHubFeed" };
         var more = ActionButton("Load more", null, "quiet");
         CommunityCreateButton.IsVisible = more.IsVisible = false;
         var feedContent = new StackPanel { Spacing = 12, Children = { status, feed, more } };
-        var sidebar = CommunitySurface(details);
+        var sidebar = CommunitySurface(gameInfo, inset: false);
+        sidebar.Name = "CommunityGameInformation";
+        sidebar.SizeChanged += (_, args) => ClipArtwork(args.NewSize);
+        sidebar.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == Border.CornerRadiusProperty) ClipArtwork(sidebar.Bounds.Size);
+        };
         var responsive = new Grid { Name = "CommunityHubLayout" };
         responsive.Children.Add(feedContent);
         responsive.Children.Add(sidebar);
@@ -33,6 +42,13 @@ internal sealed partial class Launcher
             Name = "CommunityHubPage", Spacing = 16,
             Children = { responsive }
         };
+
+        void ClipArtwork(Size size)
+        {
+            var radius = sidebar.CornerRadius.TopLeft;
+            sidebar.Clip = new RectangleGeometry(new Rect(size), radius, radius);
+        }
+
         WithCommunityPage(page, status, async (client, session, token) =>
         {
             string? postCursor = null;
@@ -175,7 +191,8 @@ internal sealed partial class Launcher
                 details.Children.Add(title);
                 var steamReviews = new StackPanel { Spacing = 6, IsVisible = false };
                 var appId = game?.SteamAppId ?? location.SteamAppId;
-                details.Children.Insert(0, CommunityGameArtwork(appId <= int.MaxValue ? (int)appId : 0,
+                if (gameInfo.Children.Count > 1) gameInfo.Children.RemoveAt(0);
+                gameInfo.Children.Insert(0, CommunityGameArtwork(appId <= int.MaxValue ? (int)appId : 0,
                     location.LocalGame, title.Text ?? "", token, client, session, game));
                 if (appId is > 0 and <= int.MaxValue && !_verification && CanFetch)
                     _ = LoadSteamReviews((int)appId, steamReviews, token);
@@ -183,7 +200,7 @@ internal sealed partial class Launcher
                 if (release is { } released) details.Children.Add(Label(released.ToString("D", CultureInfo.CurrentCulture), muted: true));
                 if (!string.IsNullOrWhiteSpace(game?.Description)) details.Children.Add(Label(game.Description));
                 details.Children.Add(steamReviews);
-                if (game != null) details.Children.Add(Section("Loosey reviews", summary));
+                if (game != null) details.Children.Add(CommunityReviewSummaryView("Loosey reviews", summary));
             }
 
             void ReorderCards()
@@ -266,78 +283,65 @@ internal sealed partial class Launcher
         return CommunitySurface(card);
     }
 
-    private Border CommunitySurface(Control content)
+    private Border CommunitySurface(Control content, bool inset = true)
     {
         var panel = new Border { Child = content, BorderThickness = new Thickness(1) };
         panel.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
         panel.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.Surface"));
         panel.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.PanelRadius"));
-        panel.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
+        if (inset) panel.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
         return panel;
     }
 
     private Control CommunityGameArtwork(int appId, Game? local, string title, CancellationToken pageToken,
         SocialAccountsClient client, SocialSession session, CommunityGame? game)
     {
-        var banner = new Image { MaxHeight = 142, Stretch = Stretch.UniformToFill, IsVisible = false, ClipToBounds = true };
-        var logo = new Image { MaxHeight = 80, Stretch = Stretch.Uniform, IsVisible = false };
+        var banner = new Image { Height = 142, Stretch = Stretch.UniformToFill, ClipToBounds = true };
         AutomationProperties.SetName(banner, $"{title} artwork");
-        AutomationProperties.SetName(logo, $"{title} logo");
-        var images = new StackPanel { Spacing = 8, IsVisible = false, Children = { banner, logo } };
+        var frame = new Border
+        {
+            Name = "CommunityGameBanner", IsVisible = false, BorderThickness = new Thickness(0, 0, 0, 1), Child = banner
+        };
+        frame.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
+        frame.SizeChanged += (_, args) =>
+        {
+            if (args.WidthChanged && args.NewSize.Width > 0)
+                banner.Height = args.NewSize.Width * 215 / 460;
+        };
         Bitmap? ownedBanner = null;
-        Bitmap? ownedLogo = null;
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(pageToken);
         var token = lifetime.Token;
-        images.AttachedToVisualTree += (_, _) => _ = Load();
-        images.DetachedFromVisualTree += (_, _) =>
+        frame.AttachedToVisualTree += (_, _) => _ = Load();
+        frame.DetachedFromVisualTree += (_, _) =>
         {
             lifetime.Cancel();
             lifetime.Dispose();
-            banner.Source = logo.Source = null;
+            banner.Source = null;
             ownedBanner?.Dispose();
             ownedBanner = null;
-            ownedLogo?.Dispose();
-            ownedLogo = null;
         };
-        return images;
+        return frame;
 
         async Task Load()
         {
             try
             {
                 if (game is { HasBanner: true }) ownedBanner = await ReadOfferedArtwork(game.Id, "banner");
-                if (ownedBanner == null && local?.CustomArtworkId is { } custom && _store.CustomArtworkPath(custom) is { } path)
+                // Steam's store header usually includes the title, unlike the library hero.
+                var steamHeader = ownedBanner == null && appId > 0 ? await EnsureHeader(appId, token) : null;
+                if (ownedBanner == null && steamHeader == null && local?.CustomArtworkId is { } custom &&
+                    _store.CustomArtworkPath(custom) is { } path)
+                {
                     ownedBanner = await Task.Run(() => TryReadBitmap(path, 800), token);
-                var picture = ownedBanner ?? (appId > 0 ? await EnsureHeader(appId, token) : null);
+                }
                 if (token.IsCancellationRequested)
                 {
                     ownedBanner?.Dispose();
                     ownedBanner = null;
                     return;
                 }
-                token.ThrowIfCancellationRequested();
-                banner.Source = picture;
-                banner.IsVisible = picture != null;
-                images.IsVisible = banner.IsVisible;
-                var customLogo = local?.CustomLogoId is { } logoId ? _store.CustomArtworkPath(logoId) : null;
-                var gameLogo = game is { HasLogo: true } ? await ReadOfferedArtwork(game.Id, "logo") : null;
-                gameLogo ??= await Task.Run(() => (customLogo == null ? null : ReadGameLogo(customLogo)) ??
-                    (appId > 0 ? ReadCachedGameLogo(appId) : null), token);
-                if (gameLogo == null && appId > 0 && CanFetch && !_verification && !_unavailableGameLogos.Contains(appId))
-                {
-                    var steamLogo = await _steam.GetLogo(appId, token, refresh: _steam.CachedLogo(appId) != null);
-                    if (steamLogo != null) gameLogo = await Task.Run(() => ReadGameLogo(steamLogo), token);
-                    if (gameLogo == null && !token.IsCancellationRequested) _unavailableGameLogos.Add(appId);
-                }
-                if (token.IsCancellationRequested)
-                {
-                    gameLogo?.Dispose();
-                    return;
-                }
-                ownedLogo = gameLogo;
-                logo.Source = gameLogo;
-                logo.IsVisible = gameLogo != null;
-                images.IsVisible = banner.IsVisible || logo.IsVisible;
+                banner.Source = ownedBanner ?? steamHeader;
+                frame.IsVisible = banner.Source != null;
             }
             catch (Exception error) when (IsCommunityError(error) || IsArtworkError(error)) { }
         }
@@ -369,10 +373,17 @@ internal sealed partial class Launcher
             if (token.IsCancellationRequested || summary == null || summary.Total == 0) return;
             var stats = $"{summary.Positive / (double)summary.Total:P0} positive · {summary.Total:N0} reviews";
             var caption = string.IsNullOrWhiteSpace(summary.Description) ? stats : $"{summary.Description}\n{stats}";
-            panel.Children.Add(Section("Steam reviews", Label(caption, muted: true)));
+            panel.Children.Add(CommunityReviewSummaryView("Steam reviews", Label(caption, muted: true)));
             panel.IsVisible = true;
         }
         catch (Exception error) when (IsCommunityError(error)) { }
+    }
+
+    private static StackPanel CommunityReviewSummaryView(string name, TextBlock summary)
+    {
+        var heading = Label(name);
+        heading.FontWeight = FontWeight.SemiBold;
+        return new StackPanel { Spacing = 5, Children = { heading, summary } };
     }
 
     private void WithCommunityPage(Control page, TextBlock status,

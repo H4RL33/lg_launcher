@@ -25,7 +25,7 @@ The Home library starts loading portraits for one additional row above and below
 
 Recently played lists every game whose launch timestamp falls within the saved month window, newest first. Its 16:9 cards use up to 268 DIP of the available width and show the artwork at full brightness. The left-aligned logo honours Use Game Logos and the position saved in Manage metadata. The fallback title stays centred vertically. The shelf requests and retains bounded artwork near the horizontal viewport, cancels requests when a card leaves that range, and releases artwork when the shelf closes. All three shelves hide horizontal scrollbars and support scrolling with accessible arrows or a horizontal input gesture when a row overflows. RSS supplies header settings and refresh actions.
 
-The Profile recent-games rows reuse the bounded horizontal artwork loader with smaller decode dimensions. [Profile recent games](social.md#avalonialglauncherdesktoplaunchercommunityprofilecs)
+The Profile recent-games rows reuse the bounded artwork and logo loaders on compact landscape cards. Only Home supplies archived styling to the shared loader. [Profile recent games](social.md#avalonialglauncherdesktoplaunchercommunityprofilecs)
 
 - **Depends on** the main window's page body, card factory and UI helpers, the recent RSS and collection card builders, the shared `LandscapeGameCard` and `SmoothScroll`, and the bounded artwork and logo decoders.
 - **Used by** the main view dispatcher, the RSS partial for its Home shelf, and the smoke tests for overflow, row sizing, and scroll behaviour.

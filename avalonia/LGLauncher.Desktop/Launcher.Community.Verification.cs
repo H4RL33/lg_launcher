@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -172,6 +173,9 @@ internal sealed partial class Launcher
         HandleKeys(this, new KeyEventArgs { Key = Key.F5 });
         await WaitFor(() => fixture.FullPageFeedLoads > loads && FindPageButton("Open A gallery of captures") != null,
             "F5 did not refresh the hub feed.");
+        await WaitFor(() => PageBody.GetVisualDescendants().OfType<Border>().Any(border =>
+            border.Name == "CommunityGameBanner" && border.Child is Image { Source: not null }),
+            "The Hub artwork did not load.");
 
         foreach (var (width, height) in sizes)
         {
@@ -181,6 +185,13 @@ internal sealed partial class Launcher
             var grid = PageBody.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "CommunityHubLayout");
             var measuredColumns = grid.Bounds.Width >= 740 ? 2 : 1;
             Require(grid.ColumnDefinitions.Count == measuredColumns, "The Hub did not adapt its game information to the viewport.");
+            var sidebar = grid.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "CommunityGameInformation");
+            var banner = sidebar.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "CommunityGameBanner");
+            Require(banner.BorderThickness.Bottom == 1 && Math.Abs(banner.Bounds.Width -
+                (sidebar.Bounds.Width - sidebar.BorderThickness.Left - sidebar.BorderThickness.Right)) < 2,
+                "The banner did not fill the panel above its divider.");
+            Require(TextVisible("Loosey reviews") && !sidebar.GetVisualDescendants().OfType<HeaderedContentControl>()
+                .Any(section => section.Header is "Steam reviews" or "Loosey reviews"), "Reviews used nested cards.");
             Capture(Path.Combine(captures, $"community-page-hub-{width}.png"));
             if (measuredColumns == 1)
             {
@@ -203,6 +214,11 @@ internal sealed partial class Launcher
             "The gallery author did not open a profile with community activity.");
         Require(TextVisible("Playtime last two weeks: 1 h 30 min") && FindPageButton("View review") != null &&
             FindPageButton("Fourth fixture game") == null, "Recently played did not show its two-week time, review, and three-game limit.");
+        Require(PageBody.GetVisualDescendants().OfType<LandscapeGameCard>().Count(card => card.Width == 176 && !card.IsArchived) == 3,
+            "Recently played did not render three large, full-colour cards.");
+        await WaitFor(() => PageBody.GetVisualDescendants().OfType<SocialAvatarView>().Any(avatar =>
+            AutomationProperties.GetName(avatar) == "Fixture Friend avatar" &&
+            avatar.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null)), "The friend avatar did not load.");
         foreach (var (width, height) in sizes)
         {
             (Width, Height) = (width, height);
@@ -234,19 +250,52 @@ internal sealed partial class Launcher
             UpdateLayout();
             Capture(Path.Combine(captures, $"community-page-composer-{width}.png"));
         }
-        await SelectComposerMode("Gallery", () => CurrentCommunitySurface().GetVisualDescendants().OfType<MediaFileField>()
-            .Count(field => field.IsEffectivelyVisible) == 3);
+        PressPageButton(FindPageButton("Cancel")!);
+        await WaitFor(() => ActiveModDialog == null, "The composer did not close.");
+        var firstImage = Path.Combine(captures, "community-originals", "fixture.png");
+        var secondImage = Path.Combine(captures, "community-originals", "second.png");
+        File.Copy(firstImage, secondImage, overwrite: true);
+        const string detectedSpecs = "OS: Fixture Linux\nKernel: linux-lts (6.12.1-1-lts)\nCPU: Fixture CPU\nRAM: 32 GiB";
+        var composer = ShowCommunityComposer(new CommunityHubLocation(SteamAppId: (uint)game.SteamId, LocalGame: game),
+            (multiple, _) => Task.FromResult(multiple ? new[] { firstImage, secondImage } : new[] { firstImage }),
+            _ => Task.FromResult<string?>(detectedSpecs));
+        await WaitFor(() => FindPageButton("Publish post") is { IsEnabled: true }, "The fixture composer did not open.");
+        await SelectComposerMode("Gallery", () => FindPageButton("Add gallery images") != null);
+        Require(FindPageButton("Remove fixture.png") == null && FindPageButton("Remove second.png") == null,
+            "The empty gallery should start without attachment rows.");
+        PressPageButton(FindPageButton("Publish post")!);
+        await WaitFor(() => TextVisible("Add at least one image."), "The missing gallery image was not flagged.");
+        PressPageButton(FindPageButton("Add gallery images")!);
+        await WaitFor(() => FindPageButton("Remove fixture.png") != null && FindPageButton("Remove second.png") != null,
+            "The gallery did not add selected files.");
         Capture(Path.Combine(captures, "community-page-compose-gallery.png"));
+        PressPageButton(FindPageButton("Remove fixture.png")!);
+        Require(FindPageButton("Remove fixture.png") == null && FindPageButton("Remove second.png") != null,
+            "The gallery did not remove only the selected file.");
         await SelectComposerMode("Poll", () => FindPageButton("Add answer") != null &&
             CurrentCommunitySurface().GetVisualDescendants().OfType<TextBox>().Count(box =>
                 box.IsEffectivelyVisible && AutomationProperties.GetName(box)?.StartsWith("Answer ", StringComparison.Ordinal) == true) == 2);
         Capture(Path.Combine(captures, "community-page-compose-poll.png"));
         await SelectComposerMode("Review", () => FindPageButton("Publish review") is { IsEnabled: true } &&
-            CurrentCommunitySurface().GetVisualDescendants().OfType<TextBox>().Any(box => box.IsEffectivelyVisible && AutomationProperties.GetName(box) == "System specs"));
+            CurrentCommunitySurface().GetVisualDescendants().OfType<ToggleSwitch>().Any(toggle =>
+                toggle.IsEffectivelyVisible && AutomationProperties.GetName(toggle) == "Share system specs"));
+        var shareSpecs = CurrentCommunitySurface().GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Share system specs");
+        Require(shareSpecs.IsChecked == false, "System specs must start opted out.");
+        shareSpecs.IsChecked = true;
+        await WaitFor(() => CurrentCommunitySurface().GetVisualDescendants().OfType<TextBlock>().Any(label =>
+            label.Name == "CommunityReviewSpecsPreview" && label.Text == detectedSpecs), "Detected system specs did not appear in the review preview.");
         Capture(Path.Combine(captures, "community-page-compose-review.png"));
         await SelectComposerMode("Text", () => FindPageButton("Publish post") is { IsEnabled: true });
         var title = CurrentCommunitySurface().GetVisualDescendants().OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "Title");
         var text = CurrentCommunitySurface().GetVisualDescendants().OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "Post text");
+        PressPageButton(FindPageButton("Publish post")!);
+        await WaitFor(() => AutomationProperties.GetHelpText(title) == "Enter a title." &&
+            AutomationProperties.GetHelpText(text) == "Enter the post text." &&
+            CurrentCommunitySurface().GetVisualDescendants().OfType<Border>().Count(border =>
+                border.Name == "CommunityInvalidOutline" && border.IsEffectivelyVisible) == 2,
+            "The composer did not mark the missing title and body.");
+        Capture(Path.Combine(captures, "community-page-compose-validation.png"));
         title.Text = "A fixture post";
         text.Text = "The draft stays available if publishing fails.";
         fixture.RejectFullPagePublish = true;
@@ -258,6 +307,7 @@ internal sealed partial class Launcher
         PressPageButton(FindPageButton("Publish post")!);
         await WaitFor(() => TextVisible("A fixture post") && FindPageButton("Post comment") != null,
             "A successful composer retry did not open the published post.");
+        await composer;
         Require(fixture.FullPageCreateRequests.Count == 2 && fixture.FullPageCreateRequests.Distinct().Count() == 1,
             "An unchanged draft used a new request identifier when retried.");
 
@@ -518,6 +568,15 @@ internal sealed partial class Launcher
                     case "media":
                         return Json(FullPageMedia!);
                     case "profile":
+                        if (body.TryGetProperty("profileId", out var profileId) && profileId.ValueKind == JsonValueKind.String &&
+                            profileId.GetGuid() == _friendId)
+                        {
+                            var pixels = GC.AllocateUninitializedArray<byte>(SocialAccountsClient.AvatarPixelBytes);
+                            Array.Fill(pixels, (byte)180);
+                            return Json(new CommunityProfileResult(new CommunityProfile(_friendId, "Fixture Friend", "",
+                                new CommunityMedia("application/octet-stream", Convert.ToBase64String(pixels)),
+                                false, null, null, null, null, null, null)));
+                        }
                         return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Fixture Player", "A profile from the fixture.",
                             null, false, null, null, null,
                             [

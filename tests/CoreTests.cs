@@ -228,6 +228,7 @@ internal static class CoreTests
             QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
             CommunityClientTests.Run(Check).GetAwaiter().GetResult();
+            ReviewSystemSpecsTests.Run(Check).GetAwaiter().GetResult();
             VerifyNotifications(root);
             VerifyGamePlaytime();
             VerifyArchiveProfile(root);

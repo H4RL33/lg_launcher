@@ -1390,7 +1390,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
-      "summary": "Shows a player's avatar, up to three recent games with horizontal artwork, community activity, and friends. The account owner's pencil appears beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork and logos, community activity, and friends with avatars or placeholders. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
       "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage"],
       "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
     },
@@ -1435,8 +1435,8 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs",
-      "summary": "Shows the full-page feed beside the game information at wider widths, with a stacked layout at narrow widths. The page title offers Create and F5 refreshes the feed.",
-      "symbols": ["BuildCommunityHub", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout"],
+      "summary": "Shows a responsive full-page feed beside game information with a full-width banner, a divider, and inline review summaries. The page title offers Create and F5 refreshes the feed.",
+      "symbols": ["BuildCommunityHub", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout", "CommunityGameBanner"],
       "related": ["pattern.desktop.game-details", "style.section", "token.surface", "pattern.desktop.capture-manager", "pattern.desktop.community-post", "pattern.desktop.community-composer", "pattern.desktop.community-catalogue"]
     },
     {
@@ -1453,9 +1453,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs",
-      "summary": "Uses the shared modal, fields, menus, file pickers, and switches to compose text posts, galleries, polls, and reviews.",
-      "symbols": ["BuildCommunityComposer", "CommunityComposerForm", "CreateAttachmentSlot"],
-      "related": ["pattern.desktop.community-post", "component.modal-dialog", "component.media-file-field", "style.choice-picker", "style.text-box", "style.toggle-switch"]
+      "summary": "Uses the shared modal, fields, menus, file pickers, and switches to compose text posts, galleries, polls, and reviews. Gallery rows appear as files are selected. Missing required fields have an inline error and use the theme error colour.",
+      "symbols": ["BuildCommunityComposer", "CommunityComposerForm", "CommunityGalleryAttachments", "CommunityInvalidOutline", "CommunityReviewSpecsPreview", "PickCommunityImages"],
+      "related": ["pattern.desktop.community-post", "component.modal-dialog", "component.media-file-field", "style.choice-picker", "style.text-box", "style.toggle-switch", "token.error"]
     },
     {
       "id": "pattern.desktop.community-catalogue",

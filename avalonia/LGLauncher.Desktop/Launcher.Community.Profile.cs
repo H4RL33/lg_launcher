@@ -95,16 +95,11 @@ internal sealed partial class Launcher
             DisposePictures();
             var identity = new StackPanel { Spacing = 8 };
             var avatar = new SocialAvatarView(72);
-            if (profile.Avatar is { MediaType: "application/octet-stream" } avatarMedia &&
-                avatarMedia.Data.Length == ((SocialAccountsClient.AvatarPixelBytes + 2) / 3) * 4)
+            if (DecodeProfileAvatar(profile.Avatar) is { } pixels)
             {
-                var pixels = Convert.FromBase64String(avatarMedia.Data);
-                if (pixels.Length == SocialAccountsClient.AvatarPixelBytes)
-                {
-                    var image = SocialAvatarImage.Render(pixels);
-                    avatar.Show(image);
-                    pictures.Add(image);
-                }
+                var image = SocialAvatarImage.Render(pixels);
+                avatar.Show(image);
+                pictures.Add(image);
             }
             var username = String.IsNullOrWhiteSpace(profile.Username) ? "Loosey player" : profile.Username;
             var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { Heading(username) } };
@@ -151,7 +146,7 @@ internal sealed partial class Launcher
                     var gameId = published?.GameId ?? game.CurrentCommunityGameId;
                     var activityReview = profile.Activity?.FirstOrDefault(item => item.GameId == gameId &&
                         (item.ActivityKind ?? item.Kind) == "review");
-                    rows.Children.Add(RecentGameRow(game.Title, game.SteamId, game.CustomArtworkId, game.Archive != null,
+                    rows.Children.Add(RecentGameRow(game.Title, game.SteamId, game,
                         game.RecentPlaySeconds(nowUtc), () => SelectGame(game), gameId,
                         published?.ReviewId ?? activityReview?.PostId, profile.Id != Guid.Empty ? game : null));
                 }
@@ -163,7 +158,7 @@ internal sealed partial class Launcher
                     var local = _library.Games.FirstOrDefault(game => game.CurrentCommunityGameId == recent.GameId ||
                         (game.SteamId > 0 && recent.SteamAppId == (uint)game.SteamId));
                     var steamId = local?.SteamId ?? (recent.SteamAppId is > 0 and <= Int32.MaxValue ? (int)recent.SteamAppId.Value : 0);
-                    rows.Children.Add(RecentGameRow(recent.Title, steamId, local?.CustomArtworkId, local?.Archive != null,
+                    rows.Children.Add(RecentGameRow(recent.Title, steamId, local,
                         recent.TwoWeekPlaySeconds, () => OpenHub(new CommunityHubLocation(recent.GameId)), recent.GameId, recent.ReviewId));
                 }
             }
@@ -174,20 +169,22 @@ internal sealed partial class Launcher
             }
         }
 
-        Control RecentGameRow(string title, int steamId, string? artworkId, bool archived, long? seconds, Action navigate,
+        Control RecentGameRow(string title, int steamId, Game? local, long? seconds, Action navigate,
             Guid? gameId, Guid? reviewId, Game? ownGame = null)
         {
-            var image = new Image { Stretch = Stretch.UniformToFill, IsVisible = false };
-            var placeholder = Symbol("LG.Icon.Game", 24);
-            var picture = new Border
+            var picture = new LandscapeGameCard
             {
-                Width = 96, Height = 54, ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top,
-                Child = new Grid { Children = { placeholder, image } }
+                Width = 176,
+                Title = title,
+                LogoVerticalPosition = local?.EffectiveRecentLogoPosition ?? Game.CenteredLogoPosition,
+                VerticalAlignment = VerticalAlignment.Top
             };
-            picture.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ArtworkInsetRadius"));
-            picture.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.SurfaceRaised"));
-            var titleButton = ProfileLink(title, navigate);
-            titleButton.Padding = new Thickness(0, 3);
+            AutomationProperties.SetName(picture, title);
+            Click(picture, navigate);
+            picture.DetachedFromVisualTree += (_, _) => ReleaseRecentlyPlayedMedia(picture);
+            _ = LoadRecentlyPlayedMedia(picture, steamId, local?.CustomArtworkId, local?.CustomLogoId, token, profileLogos: true);
+            var gameTitle = Label(title);
+            gameTitle.FontWeight = FontWeight.SemiBold;
             var duration = seconds switch
             {
                 null => "Unavailable",
@@ -196,8 +193,9 @@ internal sealed partial class Launcher
             };
             var labels = new StackPanel
             {
-                Spacing = 2,
-                Children = { titleButton, Label("Playtime last two weeks: " + duration, muted: true) }
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { gameTitle, Label("Playtime last two weeks: " + duration, muted: true) }
             };
             if (gameId is { } id && reviewId is { } review)
                 AddReviewLink(id, review);
@@ -205,7 +203,6 @@ internal sealed partial class Launcher
                 _ = FindOwnReview(ownGame, gameId);
             var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 10, Children = { picture, labels } };
             Grid.SetColumn(labels, 1);
-            _ = LoadArtwork();
             return row;
 
             void AddReviewLink(Guid targetGameId, Guid postId)
@@ -232,24 +229,6 @@ internal sealed partial class Launcher
                 catch (Exception error) when (IsCommunityError(error)) { }
             }
 
-            async Task LoadArtwork()
-            {
-                try
-                {
-                    var bitmap = await LoadRecentlyPlayedArtwork(steamId, artworkId, archived, 288, 162, token);
-                    if (bitmap == null) return;
-                    if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession))
-                    {
-                        bitmap.Dispose();
-                        return;
-                    }
-                    pictures.Add(bitmap);
-                    image.Source = bitmap;
-                    image.IsVisible = true;
-                    placeholder.IsVisible = false;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            }
         }
 
         void AddCommunityActivity(CommunityProfile profile, StackPanel destination)
@@ -278,13 +257,16 @@ internal sealed partial class Launcher
         void AddProfileFriends(CommunityProfile profile, StackPanel destination, SocialFriend[]? legacyFriends)
         {
             var friends = new StackPanel { Spacing = 5 };
+            var visibleAvatars = new Queue<(SocialAvatarView View, Guid Id, bool Legacy)>();
+            var loadingAvatars = false;
+            var loadingPaused = false;
             if (legacyFriends != null)
             {
                 foreach (var person in legacyFriends)
-                    friends.Children.Add(Label(DisplayName(person.Username)));
+                    friends.Children.Add(FriendProfileRow(person.Username, person.Id, legacy: true, requestAvatar: person.HasAvatar));
             }
             foreach (var person in profile.Friends ?? [])
-                friends.Children.Add(ProfileLink(DisplayName(person.Username), () => OpenCommunityProfile(person.Id)));
+                friends.Children.Add(FriendProfileRow(person.Username, person.Id, legacy: false, requestAvatar: true));
             if (friends.Children.Count > 0 || profile.Own)
             {
                 if (friends.Children.Count == 0) friends.Children.Add(Label("No friends to show.", muted: true));
@@ -305,7 +287,67 @@ internal sealed partial class Launcher
                 destination.Children.Add(section);
             }
 
-            static string DisplayName(string username) => String.IsNullOrWhiteSpace(username) ? "Loosey player" : username;
+            Control FriendProfileRow(string username, Guid id, bool legacy, bool requestAvatar)
+            {
+                var name = String.IsNullOrWhiteSpace(username) ? "Loosey player" : username;
+                var avatar = new SocialAvatarView(34);
+                AutomationProperties.SetName(avatar, name + " avatar");
+                var caption = Label(name);
+                caption.VerticalAlignment = VerticalAlignment.Center;
+                var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 8, Children = { avatar, caption } };
+                Grid.SetColumn(caption, 1);
+                if (requestAvatar)
+                    avatar.EffectiveViewportChanged += RequestVisibleAvatar;
+                if (legacy) return row;
+
+                var link = ProfileLink(name, () => OpenCommunityProfile(id));
+                AutomationProperties.SetName(link, name);
+                link.Content = row;
+                return link;
+
+                void RequestVisibleAvatar(object? sender, EffectiveViewportChangedEventArgs args)
+                {
+                    if (loadingPaused || token.IsCancellationRequested ||
+                        !args.EffectiveViewport.Intersects(new Rect(avatar.Bounds.Size))) return;
+                    avatar.EffectiveViewportChanged -= RequestVisibleAvatar;
+                    visibleAvatars.Enqueue((avatar, id, legacy));
+                    if (!loadingAvatars) _ = LoadVisibleAvatars();
+                }
+            }
+
+            async Task LoadVisibleAvatars()
+            {
+                loadingAvatars = true;
+                try
+                {
+                    while (!token.IsCancellationRequested && visibleAvatars.TryDequeue(out var request))
+                    {
+                        try
+                        {
+                            var pixels = request.Legacy
+                                ? await client.GetFriendAvatar(session, request.Id, token)
+                                : DecodeProfileAvatar((await client.CommunityCommand<CommunityProfileResult>(session, "posts",
+                                    new { action = "profile", profileId = request.Id, includeBanner = false }, token)).Profile?.Avatar);
+                            if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession)) return;
+                            if (pixels == null) continue;
+                            var image = SocialAvatarImage.Render(pixels);
+                            pictures.Add(image);
+                            request.View.Show(image);
+                        }
+                        catch (SocialAccountException error) when (error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
+                        {
+                            loadingPaused = true;
+                            visibleAvatars.Clear();
+                            return;
+                        }
+                        catch (Exception error) when (IsCommunityError(error) || error is FormatException) { }
+                    }
+                }
+                finally
+                {
+                    loadingAvatars = false;
+                }
+            }
         }
 
         void DisposePictures()
@@ -320,6 +362,14 @@ internal sealed partial class Launcher
             link.HorizontalContentAlignment = HorizontalAlignment.Left;
             return link;
         }
+    }
+
+    private static byte[]? DecodeProfileAvatar(CommunityMedia? avatar)
+    {
+        if (avatar is not { MediaType: "application/octet-stream" } ||
+            avatar.Data.Length != ((SocialAccountsClient.AvatarPixelBytes + 2) / 3) * 4) return null;
+        var pixels = Convert.FromBase64String(avatar.Data);
+        return pixels.Length == SocialAccountsClient.AvatarPixelBytes ? pixels : null;
     }
 
     private Control BuildCommunityProfileSettings()
