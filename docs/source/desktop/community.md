@@ -38,13 +38,15 @@ Review images follow the empty hub, local capture selection, prepared preview, q
 
 The full-page fixture opens the Hub from Game Details and checks F5 refresh, the full-width banner, and the inline review summary. It captures the responsive Hub, composer modal, and a linked profile at each available fixture width. It opens a gallery, advances its image, checks its comment, and follows the author link to a profile with full-colour Recently played cards and a fixture friend avatar. It votes in a poll and checks the resulting totals. The composer fixture exercises all four post types, including gallery attachment selection and removal, field validation, and an opt-in review specs preview. It rejects the first publish, retains the draft, and opens the published post after a retry with the same request ID.
 
+The owner profile fixture captures a matching service playtime total for a legacy title, a title with no recorded session history, and a title whose recorded sessions have expired. It checks each presentation independently.
+
 The catalogue fixture opens a request for an unmatched game with two disposable managed images. It captures the independent offer switches at the same widths and verifies that submitting the selected banner sends an AVIF derivative and preserves both local originals.
 
 [Community verification](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs`
 
-Builds the full-page hub in the launcher shell. Press F5 to refresh the feed. It combines regular posts, latest reviews and legacy screenshots. Each stream retains its own pagination cursor. The page displays one feed column at narrow widths and uses a two- or three-column mosaic as space permits. The shortest available column receives the next item. The children stay in feed order for keyboard navigation. The game panel stacks above the feed at narrow widths and sits at the right otherwise. While matching a title, the search and game panels start on the same row. My captures stays in Game Details.
+Builds the full-page hub in the launcher shell. Press F5 to refresh the feed. It combines regular posts, latest reviews and legacy screenshots. Each stream retains its own pagination cursor. The feed uses up to three columns according to the available width and number of posts. Columns share the available width up to 500 DIPs per card. The shortest available column receives the next item. Post text retains the panel inset while image previews extend to the card edges. The children stay in feed order for keyboard navigation. The game panel stacks above the feed at narrow widths and sits at the right otherwise. While matching a title, the search and game panels start on the same row. My captures stays in Game Details.
 
 Opening a Steam match resolves or creates its canonical hub automatically when the updated service verifies the App ID. The banner spans the game information panel and has a single divider below it. The panel prefers approved artwork, then the Steam store header, which usually includes the game's title, and then a local backdrop. This artwork and the available local release date remain visible when the hosted community routes are unavailable. The Steam and Loosey review summaries sit directly in the information panel. Steam's public summary is loaded on demand. The Loosey review total comes from the service's latest public verdicts. Network work tracks the active Social session and the page's visual lifetime.
 
@@ -60,7 +62,7 @@ The form offers separate switches for the local game's managed banner and enable
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs`
 
-Shows full post text, comments and links to authors' profiles. Signed-in viewers select one poll answer and see counts and percentages once they vote. A gallery thumbnail loads its first image while detail requests images as the viewer advances. Legacy screenshots use the existing authenticated media route and HDR viewer. Owners can change ordinary post visibility, delete posts, edit reviews, and withdraw selected optional fields from review history. Review detail shows fixed revision snapshots and the live playtime value with its update time when shared.
+Shows full post text, comments and links to authors' profiles. Signed-in viewers select one poll answer and see counts and percentages once they vote. The feed uses a full-width 16:9 preview for an attached thumbnail or the first gallery image. Gallery detail fits the whole image and requests subsequent images as the viewer advances. Legacy screenshots use the existing authenticated media route and HDR viewer. Owners can change ordinary post visibility, delete posts, edit reviews, and withdraw selected optional fields from review history. Review detail shows fixed revision snapshots and the live playtime value with its update time when shared.
 
 [Post detail and image navigation](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs)
 

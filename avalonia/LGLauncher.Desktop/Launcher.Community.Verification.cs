@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -133,6 +135,7 @@ internal sealed partial class Launcher
 
             fixture.FullPageMedia = await Task.Run(() => EncodeCommunityAttachment(originalPath, CancellationToken.None));
             await VerifyCommunityPages(game, fixture, captures, sizes);
+            await VerifyOwnProfilePlaytime(game, fixture, captures, sizes);
         }
         finally
         {
@@ -160,6 +163,46 @@ internal sealed partial class Launcher
         }
     }
 
+    private async Task VerifyOwnProfilePlaytime(Game game, CommunityFixture fixture, string captures, (int Width, int Height)[] sizes)
+    {
+        var now = DateTime.UtcNow;
+        var legacy = new Game { Title = "Legacy playtime", PlaySeconds = 7200, LastPlayedUtc = now.AddHours(-1) };
+        var expired = new Game { Title = "Expired playtime", LastPlayedUtc = now.AddDays(-15) };
+        expired.RecordTrackedPlaytime(1800, now.AddDays(-15));
+        _library.Games.AddRange([legacy, expired]);
+        fixture.ShowOwnProfile = true;
+        try
+        {
+            OpenCommunityProfile();
+            await WaitFor(() => GamePlaytime(game.Title) != null, "The owner profile's Recently played did not load.");
+            Require(GamePlaytime(game.Title) == "Playtime last two weeks: 1 h 30 min",
+                "The owner profile discarded its published playtime when the local title had only legacy totals.");
+            Require(GamePlaytime(legacy.Title) == "Playtime last two weeks: No session history yet",
+                "The owner profile did not explain the missing session history for the legacy title.");
+            Require(GamePlaytime(expired.Title) == "Playtime last two weeks: 0 h 0 min",
+                "The owner profile did not distinguish expired tracked playtime from missing history.");
+
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The owner profile did not resize.");
+                UpdateLayout();
+                Capture(Path.Combine(captures, $"community-page-own-profile-{width}.png"));
+            }
+        }
+        finally
+        {
+            fixture.ShowOwnProfile = false;
+            _library.Games.Remove(legacy);
+            _library.Games.Remove(expired);
+        }
+
+        string? GamePlaytime(string title) => PageBody.GetVisualDescendants().OfType<StackPanel>()
+            .FirstOrDefault(panel => panel.Children.OfType<TextBlock>().Any(label => label.Text == title))?
+            .Children.OfType<TextBlock>().FirstOrDefault(label =>
+                label.Text?.StartsWith("Playtime last two weeks:", StringComparison.Ordinal) == true)?.Text;
+    }
+
     private async Task VerifyCommunityPages(Game game, CommunityFixture fixture, string captures, (int Width, int Height)[] sizes)
     {
         PressPageButton(CommunityHubButton);
@@ -174,8 +217,16 @@ internal sealed partial class Launcher
         await WaitFor(() => fixture.FullPageFeedLoads > loads && FindPageButton("Open A gallery of captures") != null,
             "F5 did not refresh the hub feed.");
         await WaitFor(() => PageBody.GetVisualDescendants().OfType<Border>().Any(border =>
-            border.Name == "CommunityGameBanner" && border.Child is Image { Source: not null }),
-            "The Hub artwork did not load.");
+            border.Name == "CommunityGameBanner" && border.Child is Image { Source: not null }) &&
+            PageBody.GetVisualDescendants().OfType<Image>().Any(image =>
+                AutomationProperties.GetName(image) == "Post thumbnail" && image.Source != null),
+            "The Hub banner and thumbnail artwork did not load after refresh.");
+
+        var sparseCard = new Border { Height = 50 };
+        var sparseFeed = new CommunityFeedPanel { Children = { sparseCard } };
+        sparseFeed.Measure(new Size(610, 100));
+        sparseFeed.Arrange(new Rect(0, 0, 610, 100));
+        Require(Math.Abs(sparseCard.Bounds.Width - 500) < 1, "A single post did not use the available space up to its width limit.");
 
         foreach (var (width, height) in sizes)
         {
@@ -192,6 +243,16 @@ internal sealed partial class Launcher
                 "The banner did not fill the panel above its divider.");
             Require(TextVisible("Loosey reviews") && !sidebar.GetVisualDescendants().OfType<HeaderedContentControl>()
                 .Any(section => section.Header is "Steam reviews" or "Loosey reviews"), "Reviews used nested cards.");
+            var feed = grid.GetVisualDescendants().OfType<CommunityFeedPanel>().Single();
+            var galleryCard = feed.Children.OfType<Border>().Single(card => card.GetVisualDescendants().OfType<Image>()
+                .Any(image => AutomationProperties.GetName(image) == "Post thumbnail"));
+            var thumbnail = galleryCard.GetVisualDescendants().OfType<Image>().Single(image =>
+                AutomationProperties.GetName(image) == "Post thumbnail");
+            Require(Math.Abs(thumbnail.Bounds.Width - (galleryCard.Bounds.Width -
+                galleryCard.BorderThickness.Left - galleryCard.BorderThickness.Right)) < 2,
+                $"The gallery thumbnail ({thumbnail.Bounds.Width:0.0}) did not span the post card ({galleryCard.Bounds.Width:0.0}) at {width} DIPs.");
+            Require(feed.Children.All(card => card.Bounds.Width <= 501),
+                "A post card exceeded the maximum feed width.");
             Capture(Path.Combine(captures, $"community-page-hub-{width}.png"));
             if (measuredColumns == 1)
             {
@@ -216,15 +277,27 @@ internal sealed partial class Launcher
             FindPageButton("Fourth fixture game") == null, "Recently played did not show its two-week time, review, and three-game limit.");
         Require(PageBody.GetVisualDescendants().OfType<LandscapeGameCard>().Count(card => card.Width == 176 && !card.IsArchived) == 3,
             "Recently played did not render three large, full-colour cards.");
-        await WaitFor(() => PageBody.GetVisualDescendants().OfType<SocialAvatarView>().Any(avatar =>
-            AutomationProperties.GetName(avatar) == "Fixture Friend avatar" &&
-            avatar.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null)), "The friend avatar did not load.");
+        var friends = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(section => Equals(section.Header, "Friends"));
+        var friendAvatar = friends.GetVisualDescendants().OfType<SocialAvatarView>().Single(avatar =>
+            AutomationProperties.GetName(avatar) == "Fixture Friend avatar");
+        await WaitFor(() => friendAvatar.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null),
+            "The friend avatar did not load.");
         foreach (var (width, height) in sizes)
         {
             (Width, Height) = (width, height);
             await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The community profile did not resize.");
             UpdateLayout();
+            var friendsHeading = friends.GetVisualDescendants().OfType<ContentPresenter>().Single(presenter => Equals(presenter.Content, "Friends"));
+            Require(friendAvatar.TranslatePoint(default, friendsHeading) is { X: >= 0 and <= 1 },
+                "The friend row did not align with the Friends heading.");
             Capture(Path.Combine(captures, $"community-page-profile-{width}.png"));
+            if (width == sizes[0].Width)
+            {
+                friends.BringIntoView();
+                UpdateLayout();
+                Capture(Path.Combine(captures, $"community-page-profile-friends-{width}.png"));
+                ContentScroll.Offset = default;
+            }
         }
         MoveInHistory(-1);
         await WaitFor(() => TextVisible("Image 1 of 2"), "Back from the profile did not restore the gallery.");
@@ -445,6 +518,7 @@ internal sealed partial class Launcher
         internal List<Guid> FullPageCreateRequests { get; } = [];
         internal int FullPageFeedLoads { get; private set; }
         internal bool CommunityRoutesUnavailable { get; set; }
+        internal bool ShowOwnProfile { get; set; }
         internal JsonElement? CatalogueOffer { get; private set; }
         private readonly Guid _gameId = Guid.NewGuid();
         private readonly Guid _authorId = Guid.NewGuid();
@@ -568,6 +642,13 @@ internal sealed partial class Launcher
                     case "media":
                         return Json(FullPageMedia!);
                     case "profile":
+                        if (ShowOwnProfile && (!body.TryGetProperty("profileId", out var ownerTarget) || ownerTarget.ValueKind == JsonValueKind.Null))
+                        {
+                            return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Local Player", "", null,
+                                true, "friends", null, null,
+                                [new CommunityPlayedGame(_gameId, "Fixture Community Game", _created, appId, 5400, _reviewId)],
+                                [], [])));
+                        }
                         if (body.TryGetProperty("profileId", out var profileId) && profileId.ValueKind == JsonValueKind.String &&
                             profileId.GetGuid() == _friendId)
                         {

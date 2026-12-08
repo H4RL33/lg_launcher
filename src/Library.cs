@@ -29,7 +29,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string ReviewPlaytimeSharingAccount { get; set; }
         [DataMember] public long PlaySeconds;
         [DataMember] public DateTime? LastPlayedUtc;
-        [DataMember(EmitDefaultValue = false)] public GamePlaySegment[] RecentPlaySegments { get; private set; }
+        [DataMember(EmitDefaultValue = false)] public GamePlaySegment[] RecentPlaySegments { get; internal set; }
         [DataMember] public List<string> CollectionIds = new List<string>();
         [DataMember(EmitDefaultValue = false)] public string CustomArtworkId;
         [DataMember(EmitDefaultValue = false)] public string CustomArtworkFileName { get; set; }
@@ -68,10 +68,7 @@ namespace LGLauncher
         {
             if (seconds <= 0) return;
             RecordPlaytime(seconds);
-            var cutoff = GetRecentPlayCutoff(endedUtc);
-            var secondsWithinWindow = Math.Min(seconds, (long)(endedUtc - cutoff).TotalSeconds);
-            if (secondsWithinWindow <= 0) return;
-            var segment = new GamePlaySegment(endedUtc.AddSeconds(-secondsWithinWindow), endedUtc);
+            if (CreateRecentPlaySegment(seconds, endedUtc) is not { } segment) return;
             RecentPlaySegments = GetRecentPlaySegments(endedUtc).Append(segment)
                 .OrderBy(item => item.EndUtc).TakeLast(GamePlaySegment.MaximumCount).ToArray();
         }
@@ -86,12 +83,15 @@ namespace LGLauncher
                 .ToArray();
         }
 
-        internal long? RecentPlaySeconds(DateTime nowUtc)
+        internal long? RecentPlaySeconds(DateTime nowUtc, long currentSessionSeconds = 0)
         {
-            if (RecentPlaySegments == null) return null;
+            var currentSegment = CreateRecentPlaySegment(currentSessionSeconds, nowUtc);
+            if (RecentPlaySegments == null && currentSegment == null) return null;
+            IEnumerable<GamePlaySegment> segments = GetRecentPlaySegments(nowUtc);
+            if (currentSegment != null) segments = segments.Append(currentSegment);
             var time = TimeSpan.Zero;
             var countedThrough = GetRecentPlayCutoff(nowUtc);
-            foreach (var segment in GetRecentPlaySegments(nowUtc).OrderBy(item => item.StartUtc))
+            foreach (var segment in segments.OrderBy(item => item.StartUtc))
             {
                 if (segment.EndUtc <= countedThrough) continue;
                 var start = segment.StartUtc > countedThrough ? segment.StartUtc : countedThrough;
@@ -99,6 +99,13 @@ namespace LGLauncher
                 countedThrough = segment.EndUtc;
             }
             return (long)time.TotalSeconds;
+        }
+
+        private static GamePlaySegment CreateRecentPlaySegment(long seconds, DateTime endedUtc)
+        {
+            var cutoff = GetRecentPlayCutoff(endedUtc);
+            var secondsWithinWindow = Math.Min(seconds, (long)(endedUtc - cutoff).TotalSeconds);
+            return secondsWithinWindow > 0 ? new GamePlaySegment(endedUtc.AddSeconds(-secondsWithinWindow), endedUtc) : null;
         }
 
         private static DateTime GetRecentPlayCutoff(DateTime nowUtc) =>

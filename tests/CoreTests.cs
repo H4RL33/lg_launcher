@@ -164,12 +164,16 @@ internal static class CoreTests
         game.RecordPlaytime(60);
         Check(game.PlaySeconds == Int64.MaxValue, "A long-running total does not overflow");
         Check(game.RecentPlaySeconds(launched) == null, "Legacy lifetime totals do not fabricate recent playtime");
+        Check(game.RecentPlaySeconds(launched, 75) == 75 && game.RecentPlaySeconds(launched) == null,
+            "A running session supplies recent playtime without writing a saved interval");
         var tracked = new Game { PlaySeconds = 10000 };
         tracked.RecordTrackedPlaytime(120, launched.AddDays(-14).AddSeconds(30));
         tracked.RecordTrackedPlaytime(90, launched.AddSeconds(-30));
         tracked.RecordTrackedPlaytime(90, launched);
         Check(tracked.PlaySeconds == 10300 && tracked.RecentPlaySeconds(launched) == 150,
             "Recent playtime clips the rolling cutoff and counts overlapping intervals once");
+        Check(tracked.RecentPlaySeconds(launched, 180) == 210,
+            "Recent playtime also merges an overlapping running session");
         Check(tracked.RecentPlaySeconds(launched.AddDays(15)) == 0, "Recent playtime expires automatically");
     }
 

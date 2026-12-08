@@ -337,7 +337,10 @@ internal sealed partial class Launcher
     private Control BuildCommunityGallery(SocialAccountsClient client, SocialSession session, CommunityPost post,
         CancellationToken pageToken, bool thumbnailOnly = false)
     {
-        var image = new Image { Stretch = Stretch.Uniform, MaxHeight = thumbnailOnly ? 155 : 515 };
+        const int thumbnailDecodeWidth = 768;
+        var image = thumbnailOnly
+            ? new CommunityThumbnail { Stretch = Stretch.UniformToFill }
+            : new Image { Stretch = Stretch.Uniform, MaxHeight = 515 };
         AutomationProperties.SetName(image, thumbnailOnly ? "Post thumbnail" : "Shared post image");
         var status = CommunityStatus(thumbnailOnly ? "" : "Loading image…");
         status.IsVisible = !thumbnailOnly;
@@ -383,16 +386,18 @@ internal sealed partial class Launcher
                 var hdr = media.MediaType == SocialAccountsClient.JpegXrMediaType;
                 if (hdr && !OperatingSystem.IsWindows())
                 {
+                    image.IsVisible = !thumbnailOnly;
                     status.Text = "This image uses HDR JPEG XR.";
                     return;
                 }
                 var png = await Task.Run(() => hdr
-                    ? WindowsCaptureEncoder.CreateSdrPreview(bytes, thumbnailOnly ? 520 : 1440, pageToken)
+                    ? WindowsCaptureEncoder.CreateSdrPreview(bytes, thumbnailOnly ? thumbnailDecodeWidth : 1440, pageToken)
                     : CommunityScreenshotImage.AvifPreview(bytes), pageToken);
                 if (request != generation || pageToken.IsCancellationRequested) return;
                 using var stream = new MemoryStream(png, writable: false);
-                var replacement = thumbnailOnly ? Bitmap.DecodeToWidth(stream, 520) : new Bitmap(stream);
+                var replacement = thumbnailOnly ? Bitmap.DecodeToWidth(stream, thumbnailDecodeWidth) : new Bitmap(stream);
                 image.Source = replacement;
+                image.IsVisible = true;
                 bitmap?.Dispose();
                 bitmap = replacement;
                 status.Text = thumbnailOnly ? "" : $"Image {index + 1} of {post.ImageCount}{(hdr ? " · SDR preview" : "")}";
@@ -400,9 +405,24 @@ internal sealed partial class Launcher
             catch (Exception error) when (IsCommunityError(error) || error is FormatException)
             {
                 if (request == generation && !pageToken.IsCancellationRequested)
+                {
+                    if (thumbnailOnly) image.IsVisible = false;
                     status.Text = thumbnailOnly ? "" : CommunityPageError(error, "Could not load this image.");
+                }
             }
         }
+    }
+
+    private sealed class CommunityThumbnail : Image
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            // The preview's crop box follows the card width, independent of the source image aspect ratio.
+            var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 320;
+            return new Size(width, Math.Min(availableSize.Height, width * 9 / 16));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize) => finalSize;
     }
 
     private static Control BuildLegacyCommunityImage(SocialAccountsClient client, SocialSession session,

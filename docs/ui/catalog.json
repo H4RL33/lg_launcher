@@ -1250,7 +1250,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Behaviour.cs",
-      "summary": "Combines a shared symbol and label inside an action button. Settings destinations add a disclosure chevron and row styling.",
+      "summary": "Combines a shared symbol and label inside an action button. Settings destinations add a disclosure chevron and row styling. Storage uses the Lucide hard-drive symbol.",
       "symbols": [
         "IconButton",
         "Symbol",
@@ -1390,7 +1390,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
-      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork and logos, community activity, and friends with avatars or placeholders. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, community activity, and friends with avatars or placeholders aligned to the Friends heading. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
       "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage"],
       "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
     },
@@ -1435,7 +1435,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs",
-      "summary": "Shows a responsive full-page feed beside game information with a full-width banner, a divider, and inline review summaries. The page title offers Create and F5 refreshes the feed.",
+      "summary": "Shows a responsive feed of up to three columns with full-width image previews and a 500-DIP maximum card width. The game information has a full-width banner, a divider, and inline review summaries. The page title offers Create and F5 refreshes the feed.",
       "symbols": ["BuildCommunityHub", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout", "CommunityGameBanner"],
       "related": ["pattern.desktop.game-details", "style.section", "token.surface", "pattern.desktop.capture-manager", "pattern.desktop.community-post", "pattern.desktop.community-composer", "pattern.desktop.community-catalogue"]
     },
@@ -1445,7 +1445,7 @@
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs",
       "summary": "Shows a full post and its comments, with image navigation, poll results, or review history according to the post type.",
-      "symbols": ["BuildCommunityPost", "BuildCommunityGallery", "CommunityGalleryArrow"],
+      "symbols": ["BuildCommunityPost", "BuildCommunityGallery", "CommunityThumbnail", "CommunityGalleryArrow"],
       "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "style.section", "theme.button"]
     },
     {

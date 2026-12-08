@@ -34,6 +34,17 @@ internal sealed partial class Launcher
         Navigate(Page.Settings);
         UpdateLayout();
         Require(SocialSettingsRow() != null, "Social settings were unavailable without a service endpoint.");
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var workArea = screen?.WorkingArea.Size.ToSize(screen.Scaling);
+        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => (Math.Min(size.Item1, (int)(workArea?.Width ?? 1616) - 16),
+                Math.Min(size.Item2, (int)(workArea?.Height ?? 916) - 16)))
+            .Distinct().ToArray();
+        foreach (var (width, height) in sizes)
+        {
+            await ResizeWindow(width, height);
+            Capture(Path.Combine(captures, $"settings-index-{width}.png"));
+        }
 
         var numbers = new Queue<string>(["0027418300495310", "0030123456789102", "0093154802115732"]);
         using var fixture = new SocialAccountsFixture(null, numbers.Dequeue);
@@ -52,12 +63,6 @@ internal sealed partial class Launcher
         Require(SocialProfileButton.IsVisible && _socialWidgetUsername?.Text == "Sign in" &&
             _socialWidgetChevron?.IsVisible == false && fixture.RequestCount == 0,
             "The signed-out widget did not offer sign-in without contacting the service.");
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        var workArea = screen?.WorkingArea.Size.ToSize(screen.Scaling);
-        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
-            .Select(size => (Math.Min(size.Item1, (int)(workArea?.Width ?? 1616) - 16),
-                Math.Min(size.Item2, (int)(workArea?.Height ?? 916) - 16)))
-            .Distinct().ToArray();
         foreach (var (width, height) in sizes)
         {
             await ResizeWindow(width, height);

@@ -26,11 +26,6 @@ internal sealed partial class Launcher
         var feedContent = new StackPanel { Spacing = 12, Children = { status, feed, more } };
         var sidebar = CommunitySurface(gameInfo, inset: false);
         sidebar.Name = "CommunityGameInformation";
-        sidebar.SizeChanged += (_, args) => ClipArtwork(args.NewSize);
-        sidebar.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == Border.CornerRadiusProperty) ClipArtwork(sidebar.Bounds.Size);
-        };
         var responsive = new Grid { Name = "CommunityHubLayout" };
         responsive.Children.Add(feedContent);
         responsive.Children.Add(sidebar);
@@ -42,12 +37,6 @@ internal sealed partial class Launcher
             Name = "CommunityHubPage", Spacing = 16,
             Children = { responsive }
         };
-
-        void ClipArtwork(Size size)
-        {
-            var radius = sidebar.CornerRadius.TopLeft;
-            sidebar.Clip = new RectangleGeometry(new Rect(size), radius, radius);
-        }
 
         WithCommunityPage(page, status, async (client, session, token) =>
         {
@@ -265,7 +254,6 @@ internal sealed partial class Launcher
         Action open, Control? artwork = null)
     {
         var card = new StackPanel { Spacing = 8 };
-        if (artwork != null) card.Children.Add(artwork);
         card.Children.Add(Heading(title));
         if (kind != null) card.Children.Add(Label(kind, muted: true));
         if (!string.IsNullOrWhiteSpace(body))
@@ -280,7 +268,11 @@ internal sealed partial class Launcher
         AutomationProperties.SetName(button, $"Open {title}");
         button.HorizontalAlignment = HorizontalAlignment.Left;
         card.Children.Add(button);
-        return CommunitySurface(card);
+        if (artwork == null) return CommunitySurface(card);
+
+        var bodyInset = new Border { Child = card };
+        bodyInset.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
+        return CommunitySurface(new StackPanel { Children = { artwork, bodyInset } }, inset: false);
     }
 
     private Border CommunitySurface(Control content, bool inset = true)
@@ -289,8 +281,25 @@ internal sealed partial class Launcher
         panel.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
         panel.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.Surface"));
         panel.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.PanelRadius"));
-        if (inset) panel.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
+        if (inset)
+        {
+            panel.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
+        }
+        else
+        {
+            panel.SizeChanged += (_, args) => UpdateClip(args.NewSize);
+            panel.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == Border.CornerRadiusProperty) UpdateClip(panel.Bounds.Size);
+            };
+        }
         return panel;
+
+        void UpdateClip(Size size)
+        {
+            var radius = panel.CornerRadius.TopLeft;
+            panel.Clip = new RectangleGeometry(new Rect(size), radius, radius);
+        }
     }
 
     private Control CommunityGameArtwork(int appId, Game? local, string title, CancellationToken pageToken,
@@ -444,6 +453,7 @@ internal sealed partial class Launcher
     private sealed class CommunityFeedPanel : Panel
     {
         private const double Gap = 12;
+        private const double MaxCardWidth = 500;
 
         protected override Size MeasureOverride(Size availableSize) => LayoutCards(availableSize.Width, arrange: false);
 
@@ -456,8 +466,9 @@ internal sealed partial class Launcher
         private Size LayoutCards(double width, bool arrange)
         {
             if (!double.IsFinite(width)) width = 320;
-            var columns = width >= 870 ? 3 : width >= 520 ? 2 : 1;
-            var columnWidth = Math.Max(0, (width - Gap * (columns - 1)) / columns);
+            var supportedColumns = width >= 870 ? 3 : width >= 520 ? 2 : 1;
+            var columns = Math.Clamp(Children.Count, 1, supportedColumns);
+            var columnWidth = Math.Clamp((width - Gap * (columns - 1)) / columns, 0, MaxCardWidth);
             var offsets = new double[columns];
             foreach (var card in Children)
             {

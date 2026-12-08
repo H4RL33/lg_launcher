@@ -138,6 +138,7 @@ internal sealed partial class Launcher
             var nowUtc = DateTime.UtcNow;
             if (profile.Own)
             {
+                var currentSessions = _sessions.CurrentTime();
                 foreach (var game in _library.Games.Where(item => item.LastPlayedUtc <= nowUtc)
                     .OrderByDescending(item => item.LastPlayedUtc).Take(3))
                 {
@@ -146,9 +147,10 @@ internal sealed partial class Launcher
                     var gameId = published?.GameId ?? game.CurrentCommunityGameId;
                     var activityReview = profile.Activity?.FirstOrDefault(item => item.GameId == gameId &&
                         (item.ActivityKind ?? item.Kind) == "review");
-                    rows.Children.Add(RecentGameRow(game.Title, game.SteamId, game,
-                        game.RecentPlaySeconds(nowUtc), () => SelectGame(game), gameId,
-                        published?.ReviewId ?? activityReview?.PostId, profile.Id != Guid.Empty ? game : null));
+                    var seconds = game.RecentPlaySeconds(nowUtc, currentSessions.GetValueOrDefault(game.Id)) ??
+                        published?.TwoWeekPlaySeconds;
+                    rows.Children.Add(RecentGameRow(game.Title, game.SteamId, game, seconds, () => SelectGame(game), gameId,
+                        published?.ReviewId ?? activityReview?.PostId, profile.Id != Guid.Empty ? game : null, ownProfile: true));
                 }
             }
             else
@@ -170,7 +172,7 @@ internal sealed partial class Launcher
         }
 
         Control RecentGameRow(string title, int steamId, Game? local, long? seconds, Action navigate,
-            Guid? gameId, Guid? reviewId, Game? ownGame = null)
+            Guid? gameId, Guid? reviewId, Game? ownGame = null, bool ownProfile = false)
         {
             var picture = new LandscapeGameCard
             {
@@ -187,6 +189,7 @@ internal sealed partial class Launcher
             gameTitle.FontWeight = FontWeight.SemiBold;
             var duration = seconds switch
             {
+                null when ownProfile => "No session history yet",
                 null => "Unavailable",
                 > 0 and < 60 => "Less than 1 min",
                 _ => CommunityPlaytime(seconds.Value)
@@ -301,6 +304,7 @@ internal sealed partial class Launcher
                 if (legacy) return row;
 
                 var link = ProfileLink(name, () => OpenCommunityProfile(id));
+                link.Padding = new Thickness(0, 4);
                 AutomationProperties.SetName(link, name);
                 link.Content = row;
                 return link;

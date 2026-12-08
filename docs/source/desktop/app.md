@@ -103,9 +103,13 @@ Home hosts the complete library in a virtualised grid. Home and collection membe
 
 When the last tracked game exits, `EndSession` saves the game-return count with playtime and uses the normal tray restore path to show and activate the launcher. It then checks whether a contribution reminder is due.
 
+When the player quits while a tracked game is still running, the launcher saves the elapsed duration to the lifetime total and records its interval for the local 14-day playtime view. If saving fails, it restores both values before offering to discard the unsaved changes.
+
 When the window opens minimised after an update, it acknowledges the restart before awaiting library discovery. It shows the update result once the launcher is ready to display status.
 
 Startup queues the missing-executable review after initialisation and file recovery. A minimised launch presents the review after the window is restored. [Library maintenance](#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
+The Settings index uses the shared navigation rows. Storage uses the Lucide hard-drive icon, and File Viewer uses the folder icon.
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 

@@ -390,7 +390,8 @@ internal sealed partial class Launcher : Window
                 PageBody.Children.Add(SettingsRow("Appearance", "LG.Icon.Palette", Page.Appearance));
                 PageBody.Children.Add(SettingsRow("App Behaviour", "LG.Icon.Controls", Page.Behaviour));
                 PageBody.Children.Add(SettingsRow("Library", "LG.Icon.Library", Page.LibrarySettings));
-                PageBody.Children.Add(SettingsRow("Storage", "LG.Icon.FolderOpen", Page.Storage));
+                var storageIcon = new SymbolIcon { Data = LucideIconCatalog.Find("hard-drive")?.Geometry, Width = 19, Height = 19 };
+                PageBody.Children.Add(SettingsRow("Storage", storageIcon, () => Navigate(Page.Storage)));
                 PageBody.Children.Add(SettingsRow("RSS", "LG.Icon.Rss", Page.RssSettings));
                 var browserIcon = Symbol("LG.Icon.ExternalLink", 19);
                 browserIcon.Data = LucideIconCatalog.Find("globe")?.Geometry ?? browserIcon.Data;
@@ -775,12 +776,17 @@ internal sealed partial class Launcher : Window
                 : "Close Loosey Launcher? Your games will keep running.";
             if (_playing.Count > 0 && !await Confirm("Games are running", closingMessage)) return;
             var snapshots = _sessions.CurrentTime();
-            var previousTotals = _library.Games.Where(game => snapshots.ContainsKey(game.Id))
-                .Select(game => (Game: game, game.PlaySeconds)).ToArray();
-            foreach (var entry in previousTotals) entry.Game.RecordPlaytime(snapshots[entry.Game.Id]);
+            var recordedAt = DateTime.UtcNow;
+            var previousPlaytime = _library.Games.Where(game => snapshots.ContainsKey(game.Id))
+                .Select(game => (Game: game, game.PlaySeconds, game.RecentPlaySegments)).ToArray();
+            foreach (var entry in previousPlaytime) entry.Game.RecordTrackedPlaytime(snapshots[entry.Game.Id], recordedAt);
             if (!Save())
             {
-                foreach (var entry in previousTotals) entry.Game.PlaySeconds = entry.PlaySeconds;
+                foreach (var entry in previousPlaytime)
+                {
+                    entry.Game.PlaySeconds = entry.PlaySeconds;
+                    entry.Game.RecentPlaySegments = entry.RecentPlaySegments;
+                }
                 if (!await Confirm("Library could not be saved", "Close Loosey Launcher and discard unsaved changes?")) return;
             }
             _allowClose = true;
