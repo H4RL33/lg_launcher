@@ -4,7 +4,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
@@ -501,6 +503,29 @@ internal sealed partial class Launcher
             Require(handler.OriginalRequests == 1 && File.Exists(_store.CustomArtworkPath(game.CustomPortraitId)) &&
                 _store.Load().Games.Single(entry => entry.Id == game.Id).CustomPortraitFileName == "SteamGridDB #13",
                 "Saving from SteamGridDB did not import the chosen artwork into the profile.");
+
+            (Width, Height) = (1230, 805);
+            var unmatched = ShowSteamGridDbPicker(new Game { Title = "Bloodborne" }, SteamGridDbKind.Backdrop,
+                "artwork-fixture-key", CancellationToken.None);
+            await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Any(dialog => dialog.Name == "SteamGridDbPicker"),
+                "The unmatched artwork picker did not open.");
+            var lookup = DialogHost.Children.OfType<ModalDialog>().Single(dialog => dialog.Name == "SteamGridDbPicker");
+            UpdateLayout();
+            await WaitFor(() => handler.SelectedGame == 187 && lookup.GetVisualDescendants().OfType<UniformGrid>()
+                .Any(grid => grid.Children.Count == 12), "An exact title did not automatically load its backdrop artwork.");
+            var title = lookup.GetVisualDescendants().OfType<TextBox>()
+                .Single(control => AutomationProperties.GetName(control) == "SteamGridDB game title");
+            var popup = lookup.GetLogicalDescendants().OfType<Popup>().Single(control => control.Name == "SteamGridDbTitleSuggestions");
+            title.Focus();
+            title.Text = "Bloodborrne";
+            await WaitFor(() => popup.IsOpen && handler.BroadSearches > 0, "A misspelled title did not show fuzzy suggestions.");
+            await Task.Delay(90);
+            Capture(Path.Combine(captures, "steamgriddb-title-suggestions.png"));
+            title.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitFor(() => !popup.IsOpen && title.Text == "Bloodborne" && lookup.GetVisualDescendants().OfType<UniformGrid>()
+                .Any(grid => grid.Children.Count == 12), "Choosing a fuzzy suggestion did not load the matched game's artwork.");
+            lookup.Close();
+            await unmatched;
         }
         finally
         {
@@ -517,12 +542,14 @@ internal sealed partial class Launcher
     private sealed class SteamGridDbPickerFixture(byte[] image) : HttpMessageHandler
     {
         internal int OriginalRequests { get; private set; }
+        internal int SelectedGame { get; private set; }
+        internal int BroadSearches { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var address = request.RequestUri ?? throw new InvalidOperationException("Missing artwork fixture address.");
             HttpContent response;
-            if (address.Host == "cdn.steamgriddb.com")
+            if (address.Host == "cdn2.steamgriddb.com")
             {
                 if (address.AbsolutePath.StartsWith("/grid/", StringComparison.Ordinal))
                 {
@@ -545,13 +572,22 @@ internal sealed partial class Launcher
                     response = new ByteArrayContent(png.ToArray());
                 }
             }
+            else if (address.AbsolutePath.Contains("/search/autocomplete/", StringComparison.Ordinal))
+            {
+                var term = address.Segments[^1];
+                if (term == "Blood") BroadSearches++;
+                response = new StringContent(term is "Blood" or "Bloodborne"
+                    ? """{"success":true,"data":[{"id":118,"name":"Bloodborne Kart"},{"id":187,"name":"Bloodborne"}]}"""
+                    : """{"success":true,"data":[]}""");
+            }
             else
             {
+                if (address.AbsolutePath.EndsWith("/game/187", StringComparison.Ordinal)) SelectedGame = 187;
                 var results = Enumerable.Range(1, 14).Select(id => new
                 {
                     id, score = 15 - id, width = 600 + id, height = 900,
-                    url = $"https://cdn.steamgriddb.com/grid/{id}.png",
-                    thumb = $"https://cdn.steamgriddb.com/thumb/{id}.png"
+                    url = $"https://cdn2.steamgriddb.com/grid/{id}.png",
+                    thumb = $"https://cdn2.steamgriddb.com/thumb/{id}.png"
                 });
                 response = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { success = true, data = results }));
             }

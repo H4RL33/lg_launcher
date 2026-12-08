@@ -927,9 +927,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs",
-      "summary": "Configures a protected key and opens an on-demand artwork chooser with large aspect-aware thumbnails, up to four columns, score and resolution sorting, title matching, and keyboard navigation.",
-      "symbols": ["BuildSteamGridDbSetting", "ShowSteamGridDbPicker", "SteamGridDbGrid"],
-      "related": ["component.modal-dialog", "style.choice-picker", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
+      "summary": "Configures a protected key and opens an on-demand artwork chooser with large aspect-aware thumbnails, score and resolution sorting, and a fuzzy title field with a dropdown and keyboard navigation. Exact title matches can load immediately.",
+      "symbols": ["BuildSteamGridDbSetting", "ShowSteamGridDbPicker", "SteamGridDbGrid", "SteamGridDbGameSuggestions"],
+      "related": ["component.modal-dialog", "style.choice-picker", "style.rule-suggestion", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
     },
     {
       "id": "pattern.desktop.dialogs",

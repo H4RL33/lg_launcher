@@ -91,7 +91,7 @@ The game title sits at the right of the dialog heading and shows the full name o
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs`
 
-Provides the Storage → Artwork key setup and the nested SteamGridDB picker. The launcher protects a user-supplied key with Windows DPAPI before saving it to the profile. The picker opens directly by Steam App ID when available and offers title search to confirm a SteamGridDB game otherwise.
+Provides the Storage → Artwork key setup and the nested SteamGridDB picker. The launcher protects a user-supplied key with Windows DPAPI before saving it to the profile. The picker opens directly by Steam App ID when available. An editable title field shows debounced, fuzzy-ranked suggestions in the launcher's animated dropdown. An exact title automatically loads its artwork. A longer misspelling with no results retries a shorter prefix and applies the same fuzzy ranking.
 
 The responsive grid shows up to four columns, typically three in narrower launcher windows, with fewer only where space requires it. It starts with the highest-scoring artwork selected. The standard animated picker can sort by score or image area. Each page holds up to twelve thumbnails, with at most four image loads at a time. Changing pages or closing the picker cancels and releases the previous thumbnail work.
 

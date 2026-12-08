@@ -51,7 +51,7 @@ internal static class CoreTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var uri = request.RequestUri ?? throw new InvalidOperationException("Missing request URI.");
-            if (uri.Host == "cdn.steamgriddb.com")
+            if (uri.Host is "cdn.steamgriddb.com" or "cdn2.steamgriddb.com")
             {
                 if (request.Headers.Authorization != null) throw new InvalidOperationException("The API key reached the image CDN.");
                 ImageRequests++;
@@ -65,9 +65,9 @@ internal static class CoreTests
                 "/api/v2/grids/steam/620" => """
                     {"success":true,"data":[
                       {"id":1,"score":4,"width":600,"height":900,"url":"https://cdn.steamgriddb.com/grid/one.png","thumb":"https://cdn.steamgriddb.com/thumb/one.png"},
-                      {"id":2,"score":8,"width":400,"height":600,"url":"https://cdn.steamgriddb.com/grid/two.png","thumb":"https://cdn.steamgriddb.com/thumb/two.png"},
+                      {"id":2,"score":8,"width":400,"height":600,"url":"https://cdn2.steamgriddb.com/grid/two.png","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
                       {"id":3,"score":99,"width":920,"height":430,"url":"https://cdn.steamgriddb.com/grid/wide.png","thumb":"https://cdn.steamgriddb.com/thumb/wide.png"},
-                      {"id":4,"score":88,"width":600,"height":900,"url":"https://example.com/untrusted.png","thumb":"https://cdn.steamgriddb.com/thumb/bad.png"}
+                      {"id":4,"score":88,"width":600,"height":900,"url":"https://cdn2.steamgriddb.com.example.com/untrusted.png","thumb":"https://cdn2.steamgriddb.com/thumb/bad.png"}
                     ]}
                     """,
                 _ => throw new InvalidOperationException("Unexpected SteamGridDB request URI.")

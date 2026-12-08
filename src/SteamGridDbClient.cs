@@ -129,7 +129,7 @@ internal sealed class SteamGridDbClient(HttpClient http)
 
     private static bool IsImageUri(Uri uri) =>
         uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
-        (uri.Host == "cdn.steamgriddb.com" ||
+        (uri.Host is "cdn.steamgriddb.com" or "cdn2.steamgriddb.com" ||
             (uri.Host == "s3.amazonaws.com" && uri.AbsolutePath.StartsWith("/steamgriddb/", StringComparison.Ordinal)));
 
     private sealed record ApiResponse<T>(bool Success, T[]? Data);

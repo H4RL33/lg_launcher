@@ -141,4 +141,4 @@ Social entries store a recipient key derived from the signed-in account's sharea
 
 [Source](../../src/SteamGridDbClient.cs) · [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
 
-Queries the authenticated SteamGridDB API for game title matches and static artwork by Steam App ID or SteamGridDB game ID. Results are sorted by score or pixel area. The client limits request time and response size, validates artwork addresses, and fetches images without the API key. The Windows desktop client blocks redirects for these requests. Core fixtures use an injected HTTP transport.
+Queries the authenticated SteamGridDB API for game title matches and static artwork by Steam App ID or SteamGridDB game ID. Results are sorted by score or pixel area. The client limits request time and response size, accepts exact SteamGridDB image hosts including the current `cdn2.steamgriddb.com`, and fetches images without the API key. The Windows desktop client blocks redirects for these requests. Core fixtures use an injected HTTP transport.

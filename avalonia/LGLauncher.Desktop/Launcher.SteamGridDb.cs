@@ -3,10 +3,15 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LGLauncher.Components;
 using SkiaSharp;
 
@@ -117,6 +122,7 @@ internal sealed partial class Launcher
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var thumbnailSlots = new SemaphoreSlim(4);
         CancellationTokenSource? pageWork = null;
+        CancellationTokenSource? currentQuery = null;
         Task thumbnailWork = Task.CompletedTask;
         Task queryWork = Task.CompletedTask;
         var thumbnails = new List<Bitmap>();
@@ -124,7 +130,9 @@ internal sealed partial class Launcher
         SteamGridDbArtwork? selected = null;
         var page = 0;
         var largest = false;
-        var busy = false;
+        SteamGridDbGame[] suggestions = [];
+        string? suggestedTitle = null;
+        string? loadedTitle = null;
 
         var message = Label("", muted: true);
         message.IsVisible = false;
@@ -132,7 +140,6 @@ internal sealed partial class Launcher
         {
             if (args.Property == TextBlock.TextProperty) message.IsVisible = !String.IsNullOrEmpty(message.Text);
         };
-        var gameName = Label("", muted: true);
         var grid = new UniformGrid { Name = "SteamGridDbGrid", Columns = 3 };
         var scroll = new ScrollViewer
         {
@@ -146,16 +153,33 @@ internal sealed partial class Launcher
         };
         Grid.SetRow(scroll, 1);
         var search = ModalTextField(game.Title, "SteamGridDB game title");
-        var matches = new StackPanel { Spacing = 6 };
-        var searchButton = ActionButton("Search titles", null);
-        var searchFields = new StackPanel { Spacing = 6, Children = { SettingsActionRow(search, searchButton), matches } };
-        var changeGame = ActionButton("Find another game", () =>
+        search.PlaceholderText = "Find a game on SteamGridDB";
+        search.MaxLength = 120;
+        var results = new ListBox
         {
-            searchFields.IsVisible = !searchFields.IsVisible;
-            if (searchFields.IsVisible) search.Focus();
-        }, "quiet");
+            Name = "SteamGridDbGameSuggestions", Classes = { "lg", "lg-search-results", "lg-rule-suggestions" }, MaxHeight = 192,
+            ItemTemplate = new FuncDataTemplate<SteamGridDbGame>((item, _) => new TextBlock
+            {
+                Text = item?.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+            })
+        };
+        AutomationProperties.SetName(results, "SteamGridDB game suggestions");
+        KeyboardNavigation.SetTabNavigation(results, KeyboardNavigationMode.None);
+        var frame = new Border { Classes = { "lg-search-frame" }, Child = results };
+        var dropdown = new Grid { Classes = { "lg-search-dropdown" }, Height = 0, Children = { frame } };
+        var popup = new Popup
+        {
+            Name = "SteamGridDbTitleSuggestions", PlacementTarget = this, Placement = PlacementMode.BottomEdgeAlignedLeft,
+            VerticalOffset = 4, ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = true,
+            PlacementConstraintAdjustment = PopupPositionerConstraintAdjustment.FlipY | PopupPositionerConstraintAdjustment.SlideX,
+            Child = new LayoutTransformControl
+            {
+                Child = dropdown, LayoutTransform = new ScaleTransform(EffectiveInterfaceScale, EffectiveInterfaceScale)
+            }
+        };
+        var searchFields = new StackPanel { Children = { search, popup } };
         var toolbar = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
-        var header = new StackPanel { Spacing = 7, Children = { gameName, toolbar, searchFields } };
+        var header = new StackPanel { Spacing = 8, Children = { searchFields, toolbar } };
         var previous = ActionButton("Previous", null);
         var next = ActionButton("Next", null);
         var pageLabel = Label("", muted: true);
@@ -182,19 +206,35 @@ internal sealed partial class Launcher
             return true;
         });
         toolbar.Children.Add(sort);
-        toolbar.Children.Add(changeGame);
         sort.IsEnabled = false;
-        searchButton.Click += (_, _) => RunQuery(FindGames);
         previous.Click += (_, _) => ChangePage(-1);
         next.Click += (_, _) => ChangePage(1);
         var matched = game.SteamId > 0;
-        searchFields.IsVisible = !matched;
         dialog.InitialFocus = matched ? sort : search;
-        search.KeyDown += (_, args) =>
+        search.TextChanged += (_, _) =>
         {
-            if (args.Key != Key.Enter) return;
-            args.Handled = true;
-            RunQuery(FindGames);
+            if (!search.IsFocused || String.Equals(search.Text, loadedTitle, StringComparison.Ordinal))
+                return;
+            loadedTitle = null;
+            suggestedTitle = null;
+            popup.IsOpen = false;
+            ResetArtwork();
+            RunQuery(queryToken => FindGames(showResults: true, delay: true, queryToken));
+        };
+        search.GotFocus += (_, _) => { if (loadedTitle == null) ShowSuggestions(); };
+        search.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!search.IsFocused && !results.IsKeyboardFocusWithin) popup.IsOpen = false;
+        });
+        search.LayoutUpdated += (_, _) => { if (popup.IsOpen) PositionSuggestions(); };
+        search.PointerPressed += (_, _) => ShowSuggestions();
+        popup.Closed += (_, _) => dropdown.Classes.Remove("lg-motion");
+        search.AddHandler(KeyDownEvent, HandleSuggestionsKey, RoutingStrategies.Tunnel);
+        results.AddHandler(KeyDownEvent, HandleSuggestionsKey, RoutingStrategies.Tunnel);
+        results.Tapped += (_, args) =>
+        {
+            if ((args.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.Content is SteamGridDbGame item)
+                ChooseGame(item);
         };
         grid.KeyDown += (_, args) =>
         {
@@ -227,14 +267,15 @@ internal sealed partial class Launcher
         {
             var result = ShowModal(dialog);
             if (matched)
-                RunQuery(() => LoadArtwork(game.SteamId, game.Title, useSteamId: true));
+                RunQuery(queryToken => LoadArtwork(game.SteamId, useSteamId: true, queryToken));
             else
-                RunQuery(FindGames);
+                RunQuery(queryToken => FindGames(showResults: true, delay: false, queryToken));
             return await result ? selected : null;
         }
         finally
         {
             DialogHost.SizeChanged -= FitDialog;
+            popup.IsOpen = false;
             lifetime.Cancel();
             pageWork?.Cancel();
             await queryWork;
@@ -263,76 +304,154 @@ internal sealed partial class Launcher
             foreach (var button in grid.Children) button.Height = Math.Max(64, height);
         }
 
-        void RunQuery(Func<Task> action)
+        void RunQuery(Func<CancellationToken, Task> action)
         {
-            if (!busy && !lifetime.IsCancellationRequested) queryWork = Query(action);
+            if (lifetime.IsCancellationRequested) return;
+            currentQuery?.Cancel();
+            var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            currentQuery = request;
+            var work = Query(action, request);
+            queryWork = queryWork.IsCompletedSuccessfully ? work : Task.WhenAll(queryWork, work);
         }
 
-        async Task Query(Func<Task> action)
+        async Task Query(Func<CancellationToken, Task> action, CancellationTokenSource request)
         {
-            busy = true;
-            searchButton.IsEnabled = matches.IsEnabled = false;
-            message.Text = "Contacting SteamGridDB…";
             try
             {
-                await action();
+                await action(request.Token);
             }
-            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
             catch (OperationCanceledException)
             {
                 message.Text = "SteamGridDB did not respond in time. Try again.";
-                searchFields.IsVisible = true;
             }
             catch (Exception error) when (IsArtworkError(error))
             {
                 message.Text = error is InvalidDataException ? error.Message : "Could not reach SteamGridDB. Try again.";
-                searchFields.IsVisible = true;
             }
             finally
             {
-                busy = false;
-                searchButton.IsEnabled = matches.IsEnabled = true;
+                if (ReferenceEquals(currentQuery, request)) currentQuery = null;
+                request.Dispose();
             }
         }
 
-        async Task FindGames()
+        async Task FindGames(bool showResults, bool delay, CancellationToken queryToken)
         {
-            matches.Children.Clear();
             var title = search.Text?.Trim();
-            if (String.IsNullOrWhiteSpace(title))
+            if (title is not { Length: >= 2 })
             {
-                message.Text = "Enter a game title to search.";
+                message.Text = "Type at least two characters to find a game.";
                 return;
             }
-            var found = await _steamGridDb.SearchAsync(title, key, lifetime.Token);
-            if (lifetime.IsCancellationRequested) return;
-            message.Text = found.Length == 0 ? "No matching SteamGridDB games." : "Choose the matching game.";
-            if (found.Length == 0) return;
-            matches.Children.Add(BuildChoicePicker("SteamGridDB game", found.Cast<SteamGridDbGame?>().Prepend(null),
-                null, match => match?.Name ?? "Choose a game", match =>
-                {
-                    if (match == null) return false;
-                    RunQuery(() => LoadArtwork(match.Id, match.Name, useSteamId: false));
-                    return true;
-                }));
+            if (delay) await Task.Delay(260, queryToken);
+            message.Text = "Searching SteamGridDB…";
+            var terms = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var found = Rank(await _steamGridDb.SearchAsync(title, key, queryToken));
+            if (found.Length == 0 && terms[0].Length >= 5)
+            {
+                var prefix = terms[0][..Math.Max(3, terms[0].Length / 2)];
+                found = Rank(await _steamGridDb.SearchAsync(prefix, key, queryToken));
+            }
+            queryToken.ThrowIfCancellationRequested();
+            suggestedTitle = title;
+            suggestions = found;
+            if (found.FirstOrDefault() is { } first && first.Name.Equals(title, StringComparison.OrdinalIgnoreCase))
+            {
+                loadedTitle = search.Text;
+                await LoadArtwork(first.Id, useSteamId: false, queryToken);
+                return;
+            }
+            message.Text = found.Length == 0 ? "No matching SteamGridDB games." : "Choose a game from the suggestions.";
+            if (showResults) ShowSuggestions();
+
+            SteamGridDbGame[] Rank(SteamGridDbGame[] matches) => matches
+                .Select(item => (Item: item, Score: CollectionSearchScore(item.Name, terms)))
+                .Where(match => match.Score.HasValue)
+                .OrderBy(match => match.Item.Name.Equals(title, StringComparison.OrdinalIgnoreCase) ? 0
+                    : match.Item.Name.StartsWith(title, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+                .ThenBy(match => match.Score).ThenBy(match => Math.Abs(match.Item.Name.Length - title.Length))
+                .Select(match => match.Item).Take(12).ToArray();
         }
 
-        async Task LoadArtwork(int id, string title, bool useSteamId)
+        void ShowSuggestions()
         {
-            use.IsEnabled = false;
-            sort.IsEnabled = false;
-            artwork = [];
-            selected = null;
-            page = 0;
-            ShowPage();
-            var found = await _steamGridDb.ArtworkAsync(kind, id, useSteamId, key, lifetime.Token);
-            if (lifetime.IsCancellationRequested) return;
-            gameName.Text = title;
+            if (!search.IsFocused || suggestions.Length == 0 ||
+                !String.Equals(search.Text?.Trim(), suggestedTitle, StringComparison.Ordinal))
+                return;
+            results.ItemsSource = suggestions;
+            results.SelectedIndex = Math.Max(-1, Array.FindIndex(suggestions, item =>
+                item.Name.Equals(suggestedTitle, StringComparison.OrdinalIgnoreCase)));
+            PositionSuggestions();
+            popup.IsOpen = true;
+            dropdown.Classes.Set("lg-motion", _motion);
+            ResizeSearchResults(dropdown, frame, results, suggestions.Length);
+        }
+
+        void PositionSuggestions()
+        {
+            if (search.TranslatePoint(default, this) is not { } start ||
+                search.TranslatePoint(new Point(search.Bounds.Width, search.Bounds.Height), this) is not { } end) return;
+            dropdown.Width = search.Bounds.Width;
+            popup.PlacementRect = new Rect(start, end);
+        }
+
+        void ChooseGame(SteamGridDbGame item)
+        {
+            loadedTitle = item.Name;
+            search.Text = item.Name;
+            search.CaretIndex = item.Name.Length;
+            search.Focus();
+            popup.IsOpen = false;
+            RunQuery(queryToken => LoadArtwork(item.Id, useSteamId: false, queryToken));
+        }
+
+        void HandleSuggestionsKey(object? sender, KeyEventArgs args)
+        {
+            if (args.KeyModifiers != KeyModifiers.None) return;
+            if (args.Key is Key.Down or Key.Up)
+            {
+                if (!popup.IsOpen) ShowSuggestions();
+                if (!popup.IsOpen) return;
+                var index = results.SelectedIndex + (args.Key == Key.Down ? 1 : -1);
+                results.SelectedIndex = Math.Clamp(index, 0, results.ItemCount - 1);
+                results.ScrollIntoView(results.SelectedIndex);
+            }
+            else if (popup.IsOpen && args.Key == Key.Escape)
+            {
+                popup.IsOpen = false;
+            }
+            else if (popup.IsOpen && args.Key == Key.Enter && (results.SelectedItem ?? results.Items[0]) is SteamGridDbGame item)
+            {
+                ChooseGame(item);
+            }
+            else if (!popup.IsOpen && args.Key == Key.Enter)
+            {
+                RunQuery(queryToken => FindGames(showResults: true, delay: false, queryToken));
+            }
+            else return;
+            args.Handled = true;
+        }
+
+        async Task LoadArtwork(int id, bool useSteamId, CancellationToken queryToken)
+        {
+            ResetArtwork();
+            message.Text = "Loading artwork…";
+            var found = await _steamGridDb.ArtworkAsync(kind, id, useSteamId, key, queryToken);
+            queryToken.ThrowIfCancellationRequested();
             artwork = SteamGridDbClient.OrderArtwork(found, largest);
             sort.IsEnabled = artwork.Length > 1;
             selected = artwork.FirstOrDefault();
             message.Text = artwork.Length == 0 ? "No matching artwork. Try another game." : "";
-            searchFields.IsVisible = artwork.Length == 0;
+            ShowPage();
+        }
+
+        void ResetArtwork()
+        {
+            sort.IsEnabled = false;
+            artwork = [];
+            selected = null;
+            page = 0;
             ShowPage();
         }
 
