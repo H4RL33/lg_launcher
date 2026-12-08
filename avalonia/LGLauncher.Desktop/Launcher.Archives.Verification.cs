@@ -319,14 +319,7 @@ internal sealed partial class Launcher
             throw new InvalidOperationException("Files accepted a game executable during the archive operation.");
         }
         catch (IOException) { }
-        var cancel = ((Control)StatusFlyout.Content!).GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(button => Equals(button.Content, "Cancel"));
-        if (cancel == null)
-        {
-            StatusFlyout.UpdateLayout();
-            cancel = ((Control)StatusFlyout.Content!).GetVisualDescendants().OfType<Button>()
-                .First(button => Equals(button.Content, "Cancel") && button.IsVisible);
-        }
+        var cancel = _footerOperationRows[_footerOperations.Single(item => !item.Finished && item.Target == game.Title)].Cancel;
         cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await canceledWork;
         Require(game.Archive == null && File.ReadAllBytes(executable).SequenceEqual(payload) &&
@@ -371,6 +364,7 @@ internal sealed partial class Launcher
         Directory.Move(published, install);
         restoreTransaction.Reconcile(committed: true);
 
+        await VerifyArchiveMoveRecovery(archives, install, game);
         await GameArchiveVerification.RunAsync(Path.Combine(root, "codecs"), CancellationToken.None);
 
         async Task AcceptArchivePicker(string name)
@@ -407,6 +401,41 @@ internal sealed partial class Launcher
 
         static void ArchiveSubmit(ModalDialog dialog, string action) => dialog.Footer.Children.OfType<Button>()
             .Single(button => Equals(button.Content, action)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private async Task VerifyArchiveMoveRecovery(string archives, string install, Game game)
+    {
+        var source = Path.Combine(archives, "move-recovery.looseyarchive");
+        var destination = Path.Combine(Directory.CreateDirectory(Path.Combine(archives, "move-recovery")).FullName,
+            Path.GetFileName(source));
+        File.WriteAllText(source, "verified copy");
+        var record = new GameArchiveRecord { File = destination, InstallRoot = install };
+        var journal = new GameArchiveJournal(Guid.NewGuid(), game.Id, record, false, null, MoveSource: source);
+        var move = GameArchiveTransaction.Begin(ArchiveProfile, journal, _modTransactions.GetArchiveInstallationPath);
+        await move.CopyMoveAsync(null, CancellationToken.None, _ => Task.CompletedTask);
+        Require(File.Exists(source) && !File.Exists(destination) && move.Journal.MoveSha256 != null,
+            "Move removed the source or published an uncommitted copy.");
+        move.PublishMove();
+        Require(File.Exists(source) && File.ReadAllText(destination) == "verified copy",
+            "Publishing a verified move did not keep the source.");
+        var modified = File.GetLastWriteTimeUtc(destination);
+        File.WriteAllText(destination, "corrupted!!!!");
+        File.SetLastWriteTimeUtc(destination, modified);
+        var recovery = GameArchiveTransaction.Read(ArchiveProfile, _modTransactions.GetArchiveInstallationPath)!;
+        try
+        {
+            recovery.Reconcile(committed: true, recovering: true);
+            throw new InvalidOperationException("Recovery accepted a modified archive copy.");
+        }
+        catch (IOException error) when (error.Message.Contains("checksum", StringComparison.OrdinalIgnoreCase))
+        {
+            Require(File.Exists(source) && File.Exists(destination), "Failed checksum recovery removed an archive.");
+        }
+        File.WriteAllText(destination, "verified copy");
+        File.SetLastWriteTimeUtc(destination, modified);
+        recovery.Reconcile(committed: true, recovering: true);
+        Require(!File.Exists(source) && File.ReadAllText(destination) == "verified copy",
+            "Recovery did not retire the original after verifying the destination.");
     }
 
     private static unsafe bool IsGrayscale(Bitmap source)

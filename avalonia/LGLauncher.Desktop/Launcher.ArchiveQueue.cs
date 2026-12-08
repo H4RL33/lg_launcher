@@ -103,8 +103,8 @@ internal sealed partial class Launcher
         operation.QueuedForArchive = false;
         operation.Cancel = cancel;
         operation.Stage = "Preparing and verifying the archive…";
-        operation.PausedForGameplay = ShouldPauseArchivesForGameplay;
-        if (!operation.PausedForGameplay) operation.Elapsed.Restart();
+        operation.IsPaused = ShouldPauseArchivesForGameplay;
+        if (!operation.IsPaused) operation.Elapsed.Restart();
         RefreshFooterFlyout(OpenOperations);
     }
 
