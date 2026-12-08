@@ -285,6 +285,7 @@ internal sealed partial class Launcher
         var fixture = Path.Combine(Program.DataDirectory, "metadata-verification");
         Directory.CreateDirectory(fixture);
         var imagePath = Path.Combine(fixture, "custom-image.png");
+        var iconPath = Path.Combine(fixture, "custom-icon.ico");
         var badPath = Path.Combine(fixture, "invalid.png");
         var audioPath = Path.Combine(fixture, "theme.wav");
         var customDirectory = Path.Combine(_store.ArtworkDirectory, "custom");
@@ -294,6 +295,21 @@ internal sealed partial class Launcher
             using var png = image.Encode(SKEncodedImageFormat.Png, 100);
             using var file = File.Create(imagePath);
             png.SaveTo(file);
+        }
+        using (var image = new SKBitmap(64, 64))
+        {
+            image.Erase(SKColors.OrangeRed);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            using var icon = new BinaryWriter(File.Create(iconPath));
+            icon.Write((ushort)0);
+            icon.Write((ushort)1);
+            icon.Write((ushort)1);
+            icon.Write(new byte[] { 64, 64, 0, 0 });
+            icon.Write((ushort)1);
+            icon.Write((ushort)32);
+            icon.Write((int)png.Size);
+            icon.Write(22);
+            icon.Write(png.ToArray());
         }
         File.WriteAllText(badPath, "This is not an image.");
         WriteSilentTheme(audioPath);
@@ -341,28 +357,35 @@ internal sealed partial class Launcher
             await WaitFor(() => DialogHost.HasModal, "The game context menu did not open Manage metadata.");
             UpdateLayout();
             var fields = DialogHost.GetVisualDescendants().OfType<MediaFileField>().ToDictionary(field => field.FileLabel);
+            var iconEntry = GetEntry(game);
+            _ = iconEntry.SidebarIcon;
             fields["Backdrop artwork"].SelectFile(imagePath);
             fields["Portrait artwork"].SelectFile(imagePath);
-            fields["Game logo"].SelectFile(badPath);
+            fields["Game logo"].SelectFile(imagePath);
+            fields["Game icon"].SelectFile(badPath);
             fields["Theme music"].SelectFile(audioPath);
             var submit = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Save changes"));
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => submit.IsEnabled && DialogHost.GetVisualDescendants().OfType<TextBlock>()
-                .Any(text => text.Text?.StartsWith("Game logo could not be imported", StringComparison.Ordinal) == true),
+                .Any(text => text.Text?.StartsWith("Game icon could not be imported", StringComparison.Ordinal) == true),
                 "An invalid image did not report an import error.");
-            Require(GameMedia.From(game) == new GameMedia(default, default, default, default) && Directory.GetFiles(customDirectory).Length == initialFiles,
+            Require(GameMedia.From(game) == new GameMedia(default, default, default, default, default) && Directory.GetFiles(customDirectory).Length == initialFiles,
                 "An incomplete metadata import left staged files or changed the profile.");
 
-            fields["Game logo"].SelectFile(imagePath);
+            fields["Game icon"].SelectFile(iconPath);
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => !DialogHost.HasModal, "Valid game metadata did not save.");
             var saved = _store.Load().Games.Single(entry => entry.Id == game.Id);
             Require(GameMedia.From(saved) == GameMedia.From(game) && File.Exists(_store.CustomArtworkPath(saved.CustomArtworkId)) &&
                 File.Exists(_store.CustomArtworkPath(saved.CustomPortraitId)) && File.Exists(_store.CustomArtworkPath(saved.CustomLogoId)) &&
+                File.Exists(_store.CustomArtworkPath(saved.CustomIconId)) &&
                 File.Exists(_store.ThemeMusicPath(saved.ThemeMusicFile)), "Custom game media did not survive a profile reload.");
             Require(saved.CustomArtworkFileName == "custom-image.png" && saved.CustomPortraitFileName == "custom-image.png" &&
-                saved.CustomLogoFileName == "custom-image.png" && saved.ThemeMusicFileName == "theme.wav",
+                saved.CustomLogoFileName == "custom-image.png" && saved.CustomIconFileName == "custom-icon.ico" &&
+                saved.ThemeMusicFileName == "theme.wav",
                 "The original basenames did not survive a profile reload.");
+            await WaitFor(() => iconEntry.SidebarIcon is Bitmap { PixelSize: { Width: 40, Height: 40 } },
+                "The imported ICO did not update an already-bound Library icon.");
             await WaitFor(() => MosaicImages() is { Length: 2 } mosaics && mosaics.All(image => image.Source != null),
                 "Visible manual and dynamic collection mosaics did not pick up the newly imported portrait.");
             var size = new Size(Width, Height);
@@ -384,7 +407,8 @@ internal sealed partial class Launcher
             var clearing = ShowGameMetadata(game);
             UpdateLayout();
             var fileLabels = DialogHost.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray();
-            Require(fileLabels.Count(text => text == "custom-image.png") == 3 && fileLabels.Contains("theme.wav"),
+            Require(fileLabels.Count(text => text == "custom-image.png") == 3 && fileLabels.Contains("custom-icon.ico") &&
+                fileLabels.Contains("theme.wav"),
                 "Reopening Manage metadata did not show the imported filenames.");
             Capture(Path.Combine(captures, "manage-metadata-saved-filenames.png"));
             var buttons = DialogHost.GetVisualDescendants().OfType<Button>().ToArray();
@@ -392,11 +416,12 @@ internal sealed partial class Launcher
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             buttons.Single(button => Equals(button.Content, "Save changes")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await clearing;
-            Require(GameMedia.From(_store.Load().Games.Single(entry => entry.Id == game.Id)) == new GameMedia(default, default, default, default),
+            Require(GameMedia.From(_store.Load().Games.Single(row => row.Id == game.Id)) == new GameMedia(default, default, default, default, default),
                 "Clearing custom media did not restore the automatic settings.");
+            await WaitFor(() => !iconEntry.Loading && iconEntry.SidebarIcon == null, "Clearing the custom icon did not restore the Library fallback.");
             await WaitFor(() => MosaicImages() is { Length: 2 } mosaics && mosaics.All(image => image.Source == null),
                 "Clearing the imported portrait did not refresh its collection mosaics.");
-            await VerifySteamGridDbPicker(game, imagePath, captures);
+            await VerifySteamGridDbPicker(game, imagePath, iconPath, captures);
         }
         finally
         {
@@ -434,9 +459,9 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task VerifySteamGridDbPicker(Game game, string imagePath, string captures)
+    private async Task VerifySteamGridDbPicker(Game game, string imagePath, string iconPath, string captures)
     {
-        using var handler = new SteamGridDbPickerFixture(File.ReadAllBytes(imagePath));
+        using var handler = new SteamGridDbPickerFixture(File.ReadAllBytes(imagePath), File.ReadAllBytes(iconPath));
         using var http = new HttpClient(handler);
         var originalClient = _steamGridDb;
         var originalKey = _library.Preferences.SteamGridDbKeyBlob;
@@ -504,6 +529,35 @@ internal sealed partial class Launcher
                 _store.Load().Games.Single(entry => entry.Id == game.Id).CustomPortraitFileName == "SteamGridDB #13",
                 "Saving from SteamGridDB did not import the chosen artwork into the profile.");
 
+            var choosingIcon = ShowGameMetadata(game);
+            UpdateLayout();
+            Click(DialogHost.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetName(button) == "Browse SteamGridDB for game icon"));
+            await WaitFor(() => DialogHost.GetVisualDescendants().OfType<UniformGrid>().Any(grid =>
+                grid.Name == "SteamGridDbGrid" && grid.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null)),
+                "The SteamGridDB icon picker did not load its thumbnail.");
+            var iconPicker = DialogHost.Children.OfType<ModalDialog>().Single(dialog => dialog.Name == "SteamGridDbPicker");
+            foreach (var (width, height, columns) in new[] { (730, 510, 3), (1230, 805, 4), (1600, 900, 4) })
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => iconPicker.GetVisualDescendants().OfType<UniformGrid>().Single().Columns == columns,
+                    "The game icon grid did not reflow for the resized window.");
+                await Task.Delay(70);
+                Capture(Path.Combine(captures, $"steamgriddb-icons-{width}.png"));
+            }
+            Click(iconPicker.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use icon")));
+            await WaitFor(() => DialogHost.GetVisualDescendants().OfType<MediaFileField>().Any(field =>
+                field.FileLabel == "Game icon" && field.SelectedPath?.EndsWith("/5.ico", StringComparison.Ordinal) == true),
+                "The chosen icon did not return to Manage metadata.");
+            Require(handler.OriginalRequests == 1 && game.CustomIconId == null,
+                "Choosing a SteamGridDB icon downloaded or saved it before confirmation.");
+            Click(DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Save changes")));
+            await choosingIcon.WaitAsync(TimeSpan.FromSeconds(10));
+            Require(handler.OriginalRequests == 2 && File.Exists(_store.CustomArtworkPath(game.CustomIconId)) &&
+                _store.Load().Games.Single(entry => entry.Id == game.Id).CustomIconFileName == "SteamGridDB #5",
+                "Saving from SteamGridDB did not import the chosen icon into the profile.");
+            await WaitFor(() => GetEntry(game).SidebarIcon is Bitmap, "The imported SteamGridDB icon did not load in the Library.");
+
             (Width, Height) = (1230, 805);
             var unmatched = ShowSteamGridDbPicker(new Game { Title = "Bloodborne" }, SteamGridDbKind.Backdrop,
                 "artwork-fixture-key", CancellationToken.None);
@@ -539,7 +593,7 @@ internal sealed partial class Launcher
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
-    private sealed class SteamGridDbPickerFixture(byte[] image) : HttpMessageHandler
+    private sealed class SteamGridDbPickerFixture(byte[] image, byte[] icon) : HttpMessageHandler
     {
         internal int OriginalRequests { get; private set; }
         internal int SelectedGame { get; private set; }
@@ -551,7 +605,12 @@ internal sealed partial class Launcher
             HttpContent response;
             if (address.Host == "cdn2.steamgriddb.com")
             {
-                if (address.AbsolutePath.StartsWith("/grid/", StringComparison.Ordinal))
+                if (address.AbsolutePath == "/icon/5.ico")
+                {
+                    OriginalRequests++;
+                    response = new ByteArrayContent(icon);
+                }
+                else if (address.AbsolutePath.StartsWith("/grid/", StringComparison.Ordinal))
                 {
                     OriginalRequests++;
                     response = new ByteArrayContent(image);
@@ -559,7 +618,7 @@ internal sealed partial class Launcher
                 else
                 {
                     var id = Int32.Parse(Path.GetFileNameWithoutExtension(address.AbsolutePath), CultureInfo.InvariantCulture);
-                    using var cover = new SKBitmap(120, 180);
+                    using var cover = new SKBitmap(120, address.AbsolutePath == "/icons-thumb/5.png" ? 120 : 180);
                     using var canvas = new SKCanvas(cover);
                     var hue = id * 57 % 360;
                     canvas.Clear(SKColor.FromHsl(hue, 42, 28));
@@ -571,6 +630,12 @@ internal sealed partial class Launcher
                     using var png = cover.Encode(SKEncodedImageFormat.Png, 100);
                     response = new ByteArrayContent(png.ToArray());
                 }
+            }
+            else if (address.AbsolutePath == "/api/v2/icons/steam/620")
+            {
+                response = new StringContent("""
+                    {"success":true,"data":[{"id":5,"score":7,"width":64,"height":64,"url":"https://cdn2.steamgriddb.com/icon/5.ico","thumb":"https://cdn2.steamgriddb.com/icons-thumb/5.png"}]}
+                    """);
             }
             else if (address.AbsolutePath.Contains("/search/autocomplete/", StringComparison.Ordinal))
             {

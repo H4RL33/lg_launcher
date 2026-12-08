@@ -33,6 +33,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string CustomPortraitFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoFileName { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string CustomIconId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string CustomIconFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? RecentLogoPosition { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFile { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFileName { get; set; }

@@ -868,10 +868,17 @@ internal sealed partial class Launcher
         var id = game.SteamId;
         var token = _background.Token;
         var online = CanFetch;
+        var version = ++entry.IconLoadVersion;
         entry.LoadedOnline = online;
         entry.Loading = true;
         try
         {
+            var custom = _store.CustomArtworkPath(game.CustomIconId);
+            if (custom != null)
+            {
+                var loaded = await LoadSidebarImage(() => TryReadBitmap(custom, 40, 40));
+                if (loaded || !StillCurrent()) return;
+            }
             var cached = id > 0 ? Path.Combine(_store.ArtworkDirectory, "icons", id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".jpg") : null;
             var cachedExists = File.Exists(cached);
             if (cachedExists)
@@ -889,11 +896,12 @@ internal sealed partial class Launcher
             if (steamIcon == null) return;
             await LoadSidebarImage(() => ReadBitmap(steamIcon, 40));
         }
-        catch (OperationCanceledException) { if (token.IsCancellationRequested) entry.LoadedOnline = false; }
+        catch (OperationCanceledException) { if (token.IsCancellationRequested && StillCurrent()) entry.LoadedOnline = false; }
         catch (Exception error) when (IsArtworkError(error)) { }
-        finally { entry.Loading = false; }
+        finally { if (entry.IconLoadVersion == version) entry.Loading = false; }
 
-        bool StillCurrent() => !_closed && _entries.TryGetValue(game, out var current) && current == entry;
+        bool StillCurrent() => !_closed && entry.IconLoadVersion == version &&
+            _entries.TryGetValue(game, out var current) && current == entry;
 
         async Task<bool> LoadSidebarImage(Func<Bitmap?> read)
         {
@@ -941,6 +949,7 @@ internal sealed partial class Launcher
         private Bitmap? _monochromeIcon;
         internal bool Loading { get; set; }
         internal bool LoadedOnline { get; set; }
+        internal int IconLoadVersion { get; set; }
         internal bool Requested { get; private set; }
         public string Title => Game.Title;
         public bool HasTransfer => Game.SetupTransferId != null;
@@ -974,7 +983,7 @@ internal sealed partial class Launcher
         }
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        internal void SetIcon(Bitmap icon, Bitmap monochrome)
+        internal void SetIcon(Bitmap? icon, Bitmap? monochrome)
         {
             var oldImage = Image;
             var oldMonochrome = _monochromeIcon;

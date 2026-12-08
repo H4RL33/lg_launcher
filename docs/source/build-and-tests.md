@@ -146,7 +146,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
 
-The SteamGridDB fixture covers title lookup, ranking, portrait filtering, image URL validation, key isolation, and download size limits through injected HTTP responses.
+The SteamGridDB fixture covers title lookup, ranking, portrait filtering, square icon results by Steam App ID and SteamGridDB game ID, image URL validation, key isolation, and download size limits through injected HTTP responses.
 
 ## `tests/QbittorrentConnectionTests.cs`
 

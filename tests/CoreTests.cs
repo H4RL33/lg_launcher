@@ -30,6 +30,12 @@ internal static class CoreTests
             "SteamGridDB puts the highest score first and excludes landscapes and untrusted image URLs");
         Check(SteamGridDbClient.OrderArtwork(artwork, largest: true).First().Id == 1,
             "SteamGridDB can sort the same results by resolution");
+        foreach (var (id, useSteamId) in new[] { (620, true), (12, false) })
+        {
+            var icons = await service.ArtworkAsync(SteamGridDbKind.Icon, id, useSteamId, "fixture-key", CancellationToken.None);
+            Check(icons.Select(item => item.Id).SequenceEqual(new[] { 6, 5 }),
+                $"SteamGridDB lists square icons by {(useSteamId ? "Steam App ID" : "title match")}");
+        }
         await using var image = new MemoryStream();
         await service.CopyImageAsync(artwork[0].Image, image, 4, CancellationToken.None);
         Check(image.Length == 4 && handler.ImageRequests == 1, "SteamGridDB fetches images without forwarding the API key");
@@ -68,6 +74,13 @@ internal static class CoreTests
                       {"id":2,"score":8,"width":400,"height":600,"url":"https://cdn2.steamgriddb.com/grid/two.png","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
                       {"id":3,"score":99,"width":920,"height":430,"url":"https://cdn.steamgriddb.com/grid/wide.png","thumb":"https://cdn.steamgriddb.com/thumb/wide.png"},
                       {"id":4,"score":88,"width":600,"height":900,"url":"https://cdn2.steamgriddb.com.example.com/untrusted.png","thumb":"https://cdn2.steamgriddb.com/thumb/bad.png"}
+                    ]}
+                    """,
+                "/api/v2/icons/steam/620" or "/api/v2/icons/game/12" => """
+                    {"success":true,"data":[
+                      {"id":5,"score":3,"width":256,"height":256,"url":"https://cdn2.steamgriddb.com/icon/one.png","thumb":"https://cdn2.steamgriddb.com/thumb/one.png"},
+                      {"id":6,"score":7,"width":128,"height":128,"url":"https://cdn2.steamgriddb.com/icon/two.ico","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
+                      {"id":7,"score":99,"width":640,"height":360,"url":"https://cdn2.steamgriddb.com/icon/wide.png","thumb":"https://cdn2.steamgriddb.com/thumb/wide.png"}
                     ]}
                     """,
                 _ => throw new InvalidOperationException("Unexpected SteamGridDB request URI.")

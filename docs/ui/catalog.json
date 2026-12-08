@@ -918,7 +918,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs",
-      "summary": "Shows the game title beside the modal heading, imports backdrop, portrait, logo, and theme music overrides, and sets the Recently played logo position. Image fields offer local file and on-demand SteamGridDB choices.",
+      "summary": "Shows the game title beside the modal heading, imports backdrop, portrait, logo, game icon, and theme music overrides, and sets the Recently played logo position. Image fields offer local file and on-demand SteamGridDB choices.",
       "symbols": ["ShowGameMetadata", "SaveGameMedia"],
       "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input", "pattern.desktop.steamgriddb"]
     },

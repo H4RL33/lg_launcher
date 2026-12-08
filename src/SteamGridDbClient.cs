@@ -14,7 +14,7 @@ using System.Threading.Tasks;
 
 namespace LGLauncher;
 
-internal enum SteamGridDbKind { Portrait, Backdrop, Logo }
+internal enum SteamGridDbKind { Portrait, Backdrop, Logo, Icon }
 
 internal sealed record SteamGridDbGame(int Id, string Name);
 
@@ -39,6 +39,7 @@ internal sealed class SteamGridDbClient(HttpClient http)
         {
             SteamGridDbKind.Portrait => "grids",
             SteamGridDbKind.Backdrop => "heroes",
+            SteamGridDbKind.Icon => "icons",
             _ => "logos"
         };
         var platform = useSteamId ? "steam" : "game";
@@ -49,6 +50,7 @@ internal sealed class SteamGridDbClient(HttpClient http)
         {
             if (result is not { Id: > 0, Width: > 0, Height: > 0 } || result.Nsfw || result.Epilepsy ||
                 (kind == SteamGridDbKind.Portrait && result.Width >= result.Height) ||
+                (kind == SteamGridDbKind.Icon && result.Width != result.Height) ||
                 !TryImageUri(result.Url, out var image) || !TryImageUri(result.Thumb, out var thumbnail))
                 continue;
 

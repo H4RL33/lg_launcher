@@ -189,6 +189,7 @@ internal sealed partial class Launcher
         {
             SteamGridDbKind.Backdrop => "Backdrop artwork",
             SteamGridDbKind.Portrait => "Portrait artwork",
+            SteamGridDbKind.Icon => "Game icon",
             _ => "Game logo"
         };
         var dialog = new ModalDialog("SteamGridDB · " + kindTitle, 1040, header, pages, body)
@@ -196,7 +197,7 @@ internal sealed partial class Launcher
             Name = "SteamGridDbPicker", MaxWidth = 1040, MaxHeight = 760, Width = double.NaN,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        var use = DialogActions(dialog, "Use artwork", () => dialog.Close(true), defaultAction: false);
+        var use = DialogActions(dialog, kind == SteamGridDbKind.Icon ? "Use icon" : "Use artwork", () => dialog.Close(true), defaultAction: false);
         var sort = BuildChoicePicker("Sort artwork", new[] { false, true }, false, value => value ? "Largest" : "Top rated", value =>
         {
             largest = value;
@@ -298,7 +299,12 @@ internal sealed partial class Launcher
             if (width <= 0) return;
             grid.Columns = width switch { >= 810 => 4, >= 480 => 3, >= 300 => 2, _ => 1 };
             var tileWidth = width / grid.Columns - gap;
-            var height = kind == SteamGridDbKind.Portrait ? tileWidth * 1.5 : tileWidth * 0.62;
+            var height = kind switch
+            {
+                SteamGridDbKind.Portrait => tileWidth * 1.5,
+                SteamGridDbKind.Icon => tileWidth,
+                _ => tileWidth * 0.62
+            };
             var availableHeight = scroll.Viewport.Height - gap;
             if (availableHeight > 0) height = Math.Min(height, availableHeight);
             foreach (var button in grid.Children) button.Height = Math.Max(64, height);

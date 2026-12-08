@@ -46,7 +46,7 @@ The status-bar fly-out is a headered content control with an optional Close comm
 
 - **Purpose** — Displays a named file selection, optional file guidance, a browse button, and a clear action. Guidance is vertically centred alongside the field label when both fit on one line. It shows the saved filename when available and exposes the pending file or reset for the enclosing form to validate and save.
 - **Depends on** — Shared button and muted text styles. The caller supplies the file picker, saved filename, and fallback label.
-- **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, and music.
+- **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, game icon, and music.
 
 An artwork field can include a second source action and a display label for its pending selection. The actions wrap together in narrow dialogs. Callers that supply a local picker alone retain the inline filename and buttons.
 
