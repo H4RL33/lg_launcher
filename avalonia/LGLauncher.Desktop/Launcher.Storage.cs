@@ -167,7 +167,7 @@ internal sealed partial class Launcher
                     if (index >= 0)
                     {
                         var picture = _recentGameLogos[index].Picture;
-                        if (GameLogo.Source == picture) ClearGameLogo();
+                        if (_presentedGameLogo == picture) ClearGameLogo();
                         _recentGameLogos.RemoveAt(index);
                         picture.Dispose();
                     }
@@ -182,6 +182,7 @@ internal sealed partial class Launcher
             InvalidateEntry(game);
         await Task.WhenAll(cards);
         if (!_closed && _page is Page.Home or Page.Collections or Page.Game) Render();
+        else if (!_closed && icons.Count > 0) RenderSidebar();
     }
 
     private Control BuildStorage()
