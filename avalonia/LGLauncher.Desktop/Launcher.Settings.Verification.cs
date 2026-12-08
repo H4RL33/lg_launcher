@@ -507,6 +507,19 @@ internal sealed partial class Launcher
             await WaitFor(() => !menu.IsOpen, "The collection columns picker did not close.");
         }
 
+        await ChoosePreference(minimumWidth, "120 px");
+        Navigate(Page.Collections);
+        await Resize(sizes[0]);
+        var dense = PageBody.Children.OfType<CollectionBrowseGrid>().Single();
+        Require(dense.Children.OfType<Border>().Select(host => host.Child).OfType<CollectionCard>()
+            .All(card => card.Bounds.Width >= 119 && card.GetVisualDescendants().OfType<StackPanel>()
+                .Any(caption => caption.Name == "CollectionCaption" && caption.Bounds.Bottom < card.Bounds.Height)),
+            "The smallest Collection Tiles preset did not leave room for captions.");
+        Capture(Path.Combine(captures, "collection-minimum-width.png"));
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        columns = Picker("Collection tile columns");
+        minimumWidth = Picker("Collection tile minimum width");
         await ChoosePreference(columns, "3");
         await ChoosePreference(minimumWidth, "224 px");
         var saved = _store.Load().Preferences;

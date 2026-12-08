@@ -20,6 +20,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string SetupTransferId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferFolder { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferOutcome { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool? SetupTransferAutoTitle { get; set; }
         [DataMember(EmitDefaultValue = false)] public GameArchiveRecord Archive { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;

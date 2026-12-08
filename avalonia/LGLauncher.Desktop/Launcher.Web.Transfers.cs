@@ -440,8 +440,9 @@ internal sealed partial class Launcher
 
     private static string TransferSuggestedTitle(WebTransfer transfer) => Path.GetFileNameWithoutExtension(transfer.Snapshot.Name).Trim();
 
-    private bool UsesTransferTitle(Game game) => GameTransfer(game) is { } transfer &&
-        String.Equals(game.Title, TransferSuggestedTitle(transfer), StringComparison.Ordinal);
+    private bool UsesTransferTitle(Game game) => game.SetupTransferId != null &&
+        (game.SetupTransferAutoTitle ?? (GameTransfer(game) is { } transfer &&
+            String.Equals(game.Title, TransferSuggestedTitle(transfer), StringComparison.Ordinal)));
 
     private static string PublishedGameFolder(string? output, string fallback) =>
         output == null ? fallback : Directory.Exists(output) ? output : Path.GetDirectoryName(output) ?? fallback;

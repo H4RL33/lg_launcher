@@ -14,6 +14,7 @@ internal sealed partial class Launcher
 {
     private async Task VerifyGameMetadata(string preview)
     {
+        VerifyPendingSteamTitles();
         VerifyArtworkDecodeLimits(Path.GetDirectoryName(preview)!);
         await VerifySharedSteamHeaderCancellation();
         await VerifyGameMedia(preview);
@@ -158,6 +159,37 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"game-stats-{match}-{fitted.Width}.png"));
             }
+        }
+    }
+
+    private void VerifyPendingSteamTitles()
+    {
+        const int id = Int32.MaxValue - 1;
+        var pending = new Game
+        {
+            Title = "Game_ Ultimate", Path = "", SteamId = id, SetupTransferId = "pending-title",
+            SetupTransferAutoTitle = true, DetailsSteamId = id
+        };
+        var renamed = new Game
+        {
+            Title = "Custom game name", Path = "", SteamId = id, SetupTransferId = "custom-title",
+            SetupTransferAutoTitle = false
+        };
+        _library.Games.AddRange([pending, renamed]);
+        try
+        {
+            Require(GameTransfer(pending) == null && SaveGameDetails(id,
+                new SteamGameDetails([], [], null, "Steam Game"), refresh: false), "Pending Steam title backfill did not save.");
+            var saved = _store.Load().Games;
+            Require(saved.Single(game => game.Id == pending.Id) is { Title: "Steam Game", SetupTransferAutoTitle: false } &&
+                saved.Single(game => game.Id == renamed.Id).Title == renamed.Title,
+                "Steam title backfill lost an explicit title or needed a live transfer.");
+        }
+        finally
+        {
+            _library.Games.Remove(pending);
+            _library.Games.Remove(renamed);
+            Save();
         }
     }
 

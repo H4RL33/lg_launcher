@@ -123,7 +123,7 @@ Coordinates automatic Steam genre backfill, parses commas in genre entry fields,
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamTags.cs`
 
-Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
+Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The profile records whether the pending title is still a filename suggestion so backfill can finish after restart and preserve custom names. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
 
 - **Depends on** `SteamCatalog.GetStoreTags`, the profile tag fields and rule evaluation, the genre queue, launcher save/cancellation state, and the `StoreTags` layout host.
 - **Used by** the main window after startup or a game session, Edit game after saving, manual Steam refresh, game detail rendering, and the metadata smoke tests.

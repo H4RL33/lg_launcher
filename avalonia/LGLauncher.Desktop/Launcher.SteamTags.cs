@@ -53,7 +53,8 @@ internal sealed partial class Launcher
     private bool SaveGameDetails(int id, SteamGameDetails details, bool refresh)
     {
         var entries = _library.Games.Where(game => game.SteamId == id && (refresh || !game.HasSteamDetails || UsesTransferTitle(game)))
-            .Select(game => (Game: game, game.DetailsSteamId, game.Developers, game.Publishers, game.ReleaseDate, game.Title)).ToArray();
+            .Select(game => (Game: game, game.DetailsSteamId, game.Developers, game.Publishers, game.ReleaseDate, game.Title,
+                game.SetupTransferAutoTitle)).ToArray();
         if (entries.Length == 0) return true;
         var previouslyUnsaved = _saveFailed;
         foreach (var entry in entries)
@@ -61,7 +62,10 @@ internal sealed partial class Launcher
             (entry.Game.DetailsSteamId, entry.Game.Developers, entry.Game.Publishers, entry.Game.ReleaseDate) =
                 (id, details.Developers, details.Publishers, details.ReleaseDate);
             if (!String.IsNullOrWhiteSpace(details.Title) && UsesTransferTitle(entry.Game))
+            {
                 entry.Game.Title = details.Title;
+                entry.Game.SetupTransferAutoTitle = false;
+            }
         }
         if (Save())
         {
@@ -70,8 +74,9 @@ internal sealed partial class Launcher
             return true;
         }
         foreach (var entry in entries)
-            (entry.Game.DetailsSteamId, entry.Game.Developers, entry.Game.Publishers, entry.Game.ReleaseDate, entry.Game.Title) =
-                (entry.DetailsSteamId, entry.Developers, entry.Publishers, entry.ReleaseDate, entry.Title);
+            (entry.Game.DetailsSteamId, entry.Game.Developers, entry.Game.Publishers, entry.Game.ReleaseDate, entry.Game.Title,
+                entry.Game.SetupTransferAutoTitle) =
+                (entry.DetailsSteamId, entry.Developers, entry.Publishers, entry.ReleaseDate, entry.Title, entry.SetupTransferAutoTitle);
         _saveFailed = previouslyUnsaved;
         _attemptedGameDetails.Remove(id);
         return false;

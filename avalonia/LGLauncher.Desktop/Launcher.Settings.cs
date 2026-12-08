@@ -23,7 +23,8 @@ internal sealed partial class Launcher
     private const int DefaultCollectionTileMinimumWidth = 162;
     private static readonly int[] TileColumnChoices = Enumerable.Range(1, MaximumTileColumns).ToArray();
     private static readonly int[] TileWidthChoices = [32, 48, 64, 80, 96, 112, DefaultTileMinimumWidth, 128, 144, 160, 192, 224, 256];
-    private static readonly int[] CollectionTileWidthChoices = TileWidthChoices.Append(DefaultCollectionTileMinimumWidth).Order().ToArray();
+    private static readonly int[] CollectionTileWidthChoices = TileWidthChoices.Where(width => width >= 120)
+        .Append(DefaultCollectionTileMinimumWidth).Order().ToArray();
     private static readonly int[] RecentlyPlayedMonthChoices = Enumerable.Range(1, LauncherPreferences.MaximumRecentlyPlayedMonths).ToArray();
     private const string UsageDisclosure =
         "Loosey Launcher is for legally obtained games. Do not use it to launch pirated copies. Loosey Launcher does not condone video game piracy.";
