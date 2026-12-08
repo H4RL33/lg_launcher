@@ -10,7 +10,7 @@ The archive can contain empty directories and Unicode names. Paths are relative 
 
 Before creating staging files, the version 2 reader verifies the SHA-256 of the ACL map against the saved archive record. The map binds each canonical descriptor to its exact manifest path and file or directory type in manifest order. Restore applies the permissions from parents to children after verifying every entry and the archive trailer. Version 1 archives do not need an ACL digest.
 
-A single archive transaction runs at a time. Its hashing and verification phases report bytes checked. Compression reports completed frames as they are written. The archive transaction supplies the temporary paths and publishes the verified result.
+A single archive transaction runs at a time. Its hashing and verification phases report bytes checked. Compression reports completed frames as they are written. Creation returns the verified manifest and staged archive identity so the quarantined source can be hashed against the same manifest without a second archive decode. The archive transaction supplies the temporary paths and publishes the verified result.
 
 [Source](../../../avalonia/LGLauncher.Desktop/GameArchive.cs)
 

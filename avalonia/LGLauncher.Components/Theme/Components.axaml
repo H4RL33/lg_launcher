@@ -26,7 +26,7 @@
                                 <ScrollViewer Name="FooterFlyoutScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
                                               VerticalScrollBarVisibility="Auto">
                                     <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                      HorizontalContentAlignment="Stretch" Margin="0,0,8,0"/>
+                                                      HorizontalContentAlignment="Stretch"/>
                                 </ScrollViewer>
                             </Grid>
                         </Border>

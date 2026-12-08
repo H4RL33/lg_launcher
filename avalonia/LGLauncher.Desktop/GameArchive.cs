@@ -29,20 +29,23 @@ internal static class GameArchive
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
     };
 
-    private sealed record Entry(string Name, bool Directory, long Length, string? Digest,
+    internal sealed record Entry(string Name, bool Directory, long Length, string? Digest,
         long Created, long Modified, long Accessed, FileAttributes Attributes,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccessControl = null);
 
-    private sealed record Manifest(int Version, ArchiveAlgorithm Algorithm, string Executable, List<Entry> Entries);
+    internal sealed record Manifest(int Version, ArchiveAlgorithm Algorithm, string Executable, List<Entry> Entries);
 
-    public static async Task<(long OriginalSize, string? AccessControlDigest)> CreateAsync(
+    internal sealed record CreatedArchive(long OriginalSize, string? AccessControlDigest, Manifest VerifiedManifest,
+        GameArchiveIdentity Identity);
+
+    public static async Task<CreatedArchive> CreateAsync(
         string source, string executableRelative, string archivePath, ArchiveAlgorithm algorithm,
         ArchiveEffort effort, string? modData, IProgress<int>? progress, CancellationToken token,
         Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false,
         int memoryMiB = GameArchiveCompression.DefaultMemoryMiB,
         IProgress<(long Written, long EstimatedTotal)>? frames = null)
     {
-        (long OriginalSize, string? AccessControlDigest) result = default;
+        CreatedArchive? result = null;
         await RunAsync(async () =>
         {
             if (checkpoint != null) await checkpoint(token);
@@ -113,10 +116,12 @@ internal static class GameArchive
                 }
 
                 progress?.Report(74);
+                var identity = GameArchiveIdentity.Read(outputPath);
                 var verified = await ReadAsync(outputPath, null, progress, 74, token, checkpoint: checkpoint);
-                if (verified.Algorithm != algorithm || verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
+                if (GameArchiveIdentity.Read(outputPath) != identity || verified.Algorithm != algorithm ||
+                    verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
                     throw new InvalidDataException("The compressed archive does not match the installation that was read.");
-                result = (OriginalGameBytes(verified), accessDigest);
+                result = new(OriginalGameBytes(verified), accessDigest, verified, identity);
             }
             catch
             {
@@ -125,7 +130,7 @@ internal static class GameArchive
                 throw;
             }
         }, token);
-        return result;
+        return result!;
     }
 
     public static async Task<long> ReadOriginalSizeAsync(string path, CancellationToken token)
@@ -180,14 +185,20 @@ internal static class GameArchive
         RunAsync(async () =>
         {
             var manifest = await ReadAsync(archivePath, null, null, 0, token, checkpoint: checkpoint);
-            var roots = Roots(source, modData);
-            var entries = await HashSourcesAsync(roots, await ScanAsync(roots, token, checkpoint, allowGameOwnerReplacement),
-                null, token, checkpoint);
-            var expected = manifest.Entries.ToDictionary(entry => entry.Name, StringComparer.Ordinal);
-            if (entries.Count != expected.Count || entries.Any(entry =>
-                    !expected.TryGetValue(entry.Name, out var previous) || previous with { Accessed = entry.Accessed } != entry))
-                throw new InvalidDataException("The installation changed while the archive was being created.");
+            await VerifySourceAsync(manifest, source, modData, token, checkpoint, allowGameOwnerReplacement);
         }, token);
+
+    internal static async Task VerifySourceAsync(Manifest manifest, string source, string? modData, CancellationToken token,
+        Func<CancellationToken, Task>? checkpoint, bool allowGameOwnerReplacement)
+    {
+        var roots = Roots(source, modData);
+        var entries = await HashSourcesAsync(roots, await ScanAsync(roots, token, checkpoint, allowGameOwnerReplacement),
+            null, token, checkpoint);
+        var expected = manifest.Entries.ToDictionary(entry => entry.Name, StringComparer.Ordinal);
+        if (entries.Count != expected.Count || entries.Any(entry =>
+                !expected.TryGetValue(entry.Name, out var previous) || previous with { Accessed = entry.Accessed } != entry))
+            throw new InvalidDataException("The installation changed while the archive was being created.");
+    }
 
     private static async Task RunAsync(Func<Task> action, CancellationToken token)
     {
