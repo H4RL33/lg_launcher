@@ -280,7 +280,7 @@ internal sealed partial class Launcher
             Require(TextVisible("Loosey reviews") && !sidebar.GetVisualDescendants().OfType<HeaderedContentControl>()
                 .Any(section => section.Header is "Steam reviews" or "Loosey reviews"), "Reviews used nested cards.");
             var feed = grid.GetVisualDescendants().OfType<CommunityFeedPanel>().Single();
-            var galleryCard = feed.Children.OfType<Border>().Single(card => card.GetVisualDescendants().OfType<Image>()
+            var galleryCard = feed.Children.OfType<Button>().Single(card => card.GetVisualDescendants().OfType<Image>()
                 .Any(image => AutomationProperties.GetName(image) == "Post thumbnail"));
             var thumbnail = galleryCard.GetVisualDescendants().OfType<Image>().Single(image =>
                 AutomationProperties.GetName(image) == "Post thumbnail");
@@ -299,8 +299,17 @@ internal sealed partial class Launcher
             }
         }
 
-        PressPageButton(FindPageButton("Open A gallery of captures")!);
+        var gallery = FindPageButton("Open A gallery of captures")!;
+        Require(!gallery.GetVisualDescendants().OfType<Button>().Any(),
+            "The gallery card included a separate button.");
+        gallery.BringIntoView();
+        await WaitFor(() => HasAuthorAvatar(gallery), "The hub card did not load the author's avatar.");
+        PressPageButton(gallery);
         await WaitFor(() => TextVisible("Image 1 of 2") && TextVisible("Thanks for sharing these."), "The gallery detail did not display its image and comments.");
+        Require(PageTitle.Text == "A gallery of captures" && !TextVisible("A gallery of captures"),
+            "The gallery title did not replace the generic page title.");
+        var author = FindPageButton("Fixture Player")!;
+        await WaitFor(() => HasAuthorAvatar(author), "The gallery detail did not load the author's avatar.");
         PressPageButton(FindPageButton("Next image")!);
         await WaitFor(() => TextVisible("Image 2 of 2") && FindPageButton("Next image")?.IsEnabled == false,
             "The gallery did not advance to its final image.");
@@ -357,8 +366,44 @@ internal sealed partial class Launcher
         MoveInHistory(-1);
         await WaitFor(() => TextVisible("Image 1 of 2"), "Back from the profile did not restore the gallery.");
 
-        MoveInHistory(-1);
-        await WaitFor(() => FindPageButton("Open Which route?") != null, "Back did not restore the Hub.");
+        Require(CommunityPostBackHost.Content is Button { IsEffectivelyVisible: true } &&
+            AutomationProperties.GetName((Button)CommunityPostBackHost.Content) == "Back",
+            "The gallery did not show its header Back button.");
+        PressPageButton((Button)CommunityPostBackHost.Content!);
+        await WaitFor(() => FindPageButton("Open Which route?") != null, "The header Back button did not restore the Hub.");
+        PressPageButton(FindPageButton("Open A review from the fixture")!);
+        await WaitFor(() => TextVisible("Example GPU") && TextVisible("I enjoyed the game and would recommend it."),
+            "Review details did not show the current review and its system specs.");
+        Require(PageTitle.Text == "A review from the fixture" && !TextVisible("A review from the fixture") &&
+            TextVisible("Recommended"), "Review detail repeated the title or missed the verdict.");
+        var reviewLayout = PageBody.GetVisualDescendants().OfType<Grid>()
+            .Single(control => control.Name == "CommunityReviewLayout");
+        var reviewBody = PanelNamed("CommunityReviewBody");
+        var reviewDetails = PanelNamed("CommunityReviewDetails");
+        var reviewHistory = PanelNamed("CommunityReviewHistory");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The review page did not resize.");
+            UpdateLayout();
+            var sideBySide = reviewLayout.Bounds.Width >= 740;
+            Require(reviewLayout.ColumnDefinitions.Count == (sideBySide ? 2 : 1) &&
+                reviewDetails.TranslatePoint(default, reviewBody) is { } details &&
+                (sideBySide ? details.X >= reviewBody.Bounds.Width : details.Y >= reviewBody.Bounds.Height) &&
+                reviewHistory.TranslatePoint(default, reviewDetails) is { } history && history.Y >= reviewDetails.Bounds.Height,
+                $"The review panels were not in the expected order at {width} DIPs.");
+            Capture(Path.Combine(captures, $"community-review-{width}.png"));
+        }
+        PressPageButton(FindPageButton("Show revisions")!);
+        await WaitFor(() => reviewHistory.GetVisualDescendants().OfType<Button>().Any(control =>
+            control.Name == "CommunityReviewRevision"), "The review did not load its revision history.");
+        Require(!TextVisible("Older fixture text"), "The revision history showed the old review body before expansion.");
+        PressPageButton(reviewHistory.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "CommunityReviewRevision"));
+        Require(TextVisible("Older fixture text") && TextVisible("Older GPU") && TextVisible("Mixed"),
+            "The expanded revision did not preserve the previous text, specs, and verdict.");
+        Capture(Path.Combine(captures, "community-review-expanded-history.png"));
+        PressPageButton((Button)CommunityPostBackHost.Content!);
+        await WaitFor(() => FindPageButton("Open Which route?") != null, "Back from the review did not restore the Hub.");
         PressPageButton(FindPageButton("Open Which route?")!);
         await WaitFor(() => FindPageButton("The forest") != null, "The poll did not display its choices.");
         PressPageButton(FindPageButton("The forest")!);
@@ -433,7 +478,7 @@ internal sealed partial class Launcher
             "The composer discarded the active draft after a failed request.");
         fixture.RejectFullPagePublish = false;
         PressPageButton(FindPageButton("Publish post")!);
-        await WaitFor(() => TextVisible("A fixture post") && FindPageButton("Post comment") != null,
+        await WaitFor(() => PageTitle.Text == "A fixture post" && FindPageButton("Post comment") != null,
             "A successful composer retry did not open the published post.");
         await composer;
         Require(fixture.FullPageCreateRequests.Count == 2 && fixture.FullPageCreateRequests.Distinct().Count() == 1,
@@ -518,6 +563,12 @@ internal sealed partial class Launcher
                 File.Delete(logoPath);
             }
         }
+
+        Border PanelNamed(string name) => reviewLayout.GetVisualDescendants().OfType<Border>().Single(control => control.Name == name);
+
+        static bool HasAuthorAvatar(Control parent) => parent.GetVisualDescendants().OfType<SocialAvatarView>()
+            .Any(avatar => AutomationProperties.GetName(avatar) == "Fixture Player avatar" &&
+                avatar.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null));
 
         async Task SelectComposerMode(string mode, Func<bool> ready)
         {
@@ -695,6 +746,9 @@ internal sealed partial class Launcher
             if (path == "/v1/community/reviews")
             {
                 if (action == "own") return Json(new CommunityReviewResult(null));
+                if (action == "history") return Json(new CommunityReviewHistory(
+                    [new CommunityReviewRevision(Guid.NewGuid(), _created.AddDays(-1), "An earlier fixture review",
+                        "Older fixture text", "mixed", "Older GPU", "DRM-free", 900, 1200)]));
                 if (action == "list") return Json(nonSteam
                     ? new CommunityReviewList([], new CommunityReviewSummary(0, 0, 0), null)
                     : new CommunityReviewList([review], new CommunityReviewSummary(1, 0, 0), null));
@@ -727,7 +781,9 @@ internal sealed partial class Launcher
                                 false, null, null, null, null, null, null)));
                         }
                         return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Fixture Player", "A profile from the fixture.",
-                            null, false, null, null, null,
+                            new CommunityMedia("application/octet-stream", Convert.ToBase64String(
+                                Enumerable.Repeat((byte)210, SocialAccountsClient.AvatarPixelBytes).ToArray())),
+                            false, null, null, null,
                             [
                                 new CommunityPlayedGame(_gameId, "Fixture Community Game", _created, appId, 5400, _reviewId),
                                 new CommunityPlayedGame(_nonSteamGameId, NonSteamTitle, _created.AddDays(-1)),

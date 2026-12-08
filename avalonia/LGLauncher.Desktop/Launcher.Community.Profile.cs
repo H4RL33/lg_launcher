@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -396,6 +397,74 @@ internal sealed partial class Launcher
             var link = ActionButton(title, navigate, "quiet");
             link.HorizontalContentAlignment = HorizontalAlignment.Left;
             return link;
+        }
+    }
+
+    private Func<Guid, string, SocialAvatarView> CreateCommunityAuthorAvatars(
+        SocialAccountsClient client, SocialSession session, CancellationToken token)
+    {
+        var avatars = new Dictionary<Guid, Task<byte[]?>>();
+        var gate = new SemaphoreSlim(1);
+        var loadingPaused = false;
+        return Create;
+
+        SocialAvatarView Create(Guid id, string name)
+        {
+            var view = new SocialAvatarView(24);
+            AutomationProperties.SetName(view, name + " avatar");
+            if (id == Guid.Empty) return view;
+
+            WriteableBitmap? picture = null;
+            view.EffectiveViewportChanged += LoadVisibleAvatar;
+            view.DetachedFromVisualTree += (_, _) =>
+            {
+                view.Show(null);
+                picture?.Dispose();
+                picture = null;
+            };
+            return view;
+
+            async void LoadVisibleAvatar(object? sender, EffectiveViewportChangedEventArgs args)
+            {
+                if (token.IsCancellationRequested || !args.EffectiveViewport.Intersects(new Rect(view.Bounds.Size))) return;
+                view.EffectiveViewportChanged -= LoadVisibleAvatar;
+                if (!avatars.TryGetValue(id, out var load))
+                {
+                    load = LoadAvatar(id);
+                    if (avatars.Count < 64) avatars.Add(id, load);
+                }
+                if (await load is { } pixels && !token.IsCancellationRequested &&
+                    view.IsAttachedToVisualTree() && ReferenceEquals(session, _socialSession))
+                {
+                    picture = SocialAvatarImage.Render(pixels);
+                    view.Show(picture);
+                }
+            }
+        }
+
+        async Task<byte[]?> LoadAvatar(Guid id)
+        {
+            try
+            {
+                await gate.WaitAsync(token);
+                try
+                {
+                    if (loadingPaused || !ReferenceEquals(session, _socialSession)) return null;
+                    var result = await client.CommunityCommand<CommunityProfileResult>(session, "posts",
+                        new { action = "profile", profileId = id, includeBanner = false }, token);
+                    return DecodeProfileAvatar(result.Profile?.Avatar);
+                }
+                finally { gate.Release(); }
+            }
+            catch (SocialAccountException error) when (error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
+            {
+                loadingPaused = true;
+                return null;
+            }
+            catch (Exception error) when (IsCommunityError(error) || error is FormatException or OperationCanceledException)
+            {
+                return null;
+            }
         }
     }
 

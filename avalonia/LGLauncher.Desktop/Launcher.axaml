@@ -18,25 +18,23 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="ListBox.sidebar-list">
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
-                </ControlTemplate>
-            </Setter>
-        </Style>
-        <Style Selector="ListBox.sidebar-game-list">
             <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Template">
                 <ControlTemplate>
                     <ItemsPresenter Name="PART_ItemsPresenter">
                         <ItemsPresenter.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <local:SidebarGamePanel RowHeight="{StaticResource LG.SidebarRowHeight}"/>
+                                <local:SidebarRowPanel RowHeight="{StaticResource LG.SidebarRowHeight}"/>
                             </ItemsPanelTemplate>
                         </ItemsPresenter.ItemsPanel>
                     </ItemsPresenter>
                 </ControlTemplate>
             </Setter>
+        </Style>
+        <Style Selector="ListBox.sidebar-list ListBoxItem">
+            <Setter Property="ClipToBounds" Value="True"/>
+        </Style>
+        <Style Selector="ListBox.sidebar-game-list">
             <Setter Property="ItemTemplate">
                 <DataTemplate x:CompileBindings="False">
                     <StackPanel>
@@ -46,9 +44,6 @@
                     </StackPanel>
                 </DataTemplate>
             </Setter>
-        </Style>
-        <Style Selector="ListBox.sidebar-game-list ListBoxItem">
-            <Setter Property="ClipToBounds" Value="True"/>
         </Style>
         <Style Selector="TextBlock.sidebar-heading">
             <Setter Property="Foreground" Value="{DynamicResource LG.Muted}"/>
@@ -255,6 +250,7 @@
                 <ScrollViewer x:Name="ContentScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="27,20,27,25" Spacing="16">
                         <StackPanel Spacing="6">
+                            <ContentControl x:Name="CommunityPostBackHost" HorizontalAlignment="Left" Margin="0,0,0,4" IsVisible="False"/>
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="PageTitle" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold" TextWrapping="Wrap"/>
                                 <StackPanel x:Name="ProfilePageHeader" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="4" IsVisible="False">

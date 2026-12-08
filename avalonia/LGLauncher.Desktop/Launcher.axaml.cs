@@ -329,6 +329,8 @@ internal sealed partial class Launcher : Window
             PageTitle.IsVisible = true;
         }
         if (_page != Page.CommunityHub) CommunityCreateButton.IsVisible = false;
+        CommunityPostBackHost.IsVisible = false;
+        CommunityPostBackHost.Content = null;
         ApplyArtworkAccent();
         RefreshArtworkGlass();
         if (SearchDropdown.IsVisible) ShowSearchResults();

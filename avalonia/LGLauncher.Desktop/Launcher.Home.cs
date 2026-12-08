@@ -356,7 +356,7 @@ internal sealed partial class Launcher
     {
         if (PageBody.Children.OfType<ItemsControl>().FirstOrDefault(view => view.Name == "HomeLibraryGrid") is not { } library) return;
         var scroll = ContentScroll.Offset;
-        var positions = CanAnimate(library) ? CaptureCardPositions(library.GetVisualDescendants().OfType<GameCard>()) : null;
+        var positions = CanAnimate(library) ? CaptureCardPositions(HomeLibraryTiles(library)) : null;
         PopulateHomeLibrary(library, library.Bounds.Width > 0 ? FittingGameTileColumns(library.Bounds.Width) : GameTileColumns);
         if (fromSidebar && PageBody.Children.OfType<Grid>().FirstOrDefault(grid => grid.Name == "HomeLibraryHeader") is { } header)
             header.Children[1] = HomeLibrarySortPicker();
@@ -368,9 +368,12 @@ internal sealed partial class Launcher
         if (positions != null)
         {
             ContentScroll.UpdateLayout();
-            AnimateCardPositions(library.GetVisualDescendants().OfType<GameCard>(), positions);
+            AnimateCardPositions(HomeLibraryTiles(library), positions);
         }
     }
+
+    private static IEnumerable<Border> HomeLibraryTiles(ItemsControl library) =>
+        library.GetVisualDescendants().OfType<HomeLibraryRow>().SelectMany(row => row.Children.OfType<Border>());
 
     private void PopulateHomeLibrary(ItemsControl library, int columns)
     {
@@ -402,8 +405,10 @@ internal sealed partial class Launcher
             foreach (var game in row)
             {
                 var card = BuildGameCard(game);
-                card.Tag = game;
-                grid.Children.Add(card);
+                // Keep the movement and the card's hover transition on separate transforms.
+                var tile = new Border { Child = card, Tag = game };
+                tile.DetachedFromVisualTree += (_, _) => CancelMotion(tile);
+                grid.Children.Add(tile);
             }
             return grid;
         });
@@ -435,9 +440,9 @@ internal sealed partial class Launcher
         protected override Size MeasureOverride(Size availableSize)
         {
             var width = _tileWidth(availableSize.Width);
-            foreach (GameCard card in Children)
+            foreach (Border tile in Children)
             {
-                card.SizeArtworkForWidth(width);
+                ((GameCard)tile.Child!).SizeArtworkForWidth(width);
             }
             return base.MeasureOverride(availableSize);
         }

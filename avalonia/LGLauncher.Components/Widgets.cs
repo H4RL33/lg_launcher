@@ -45,6 +45,7 @@ public sealed class LibraryRow : TemplatedControl
 public sealed class GameCard : TemplatedControl
 {
     public const double PlaytimeCaptionHeight = 13;
+    public static Thickness PortraitInset { get; } = new(1);
 
     public static readonly StyledProperty<string> TitleProperty =
         AvaloniaProperty.Register<GameCard, string>(nameof(Title), "");
@@ -86,11 +87,13 @@ public sealed class GameCard : TemplatedControl
     public void SizeArtworkForWidth(double width)
     {
         if (!double.IsFinite(width) || width <= 2) return;
-        ArtworkHeight = PortraitHeight(width);
+        ArtworkHeight = ArtworkHeightForWidth(width);
         PseudoClasses.Set(":compact", width < 64);
     }
 
-    public static double PortraitHeight(double width) => Math.Max(0, (width - 2) * 1.5);
+    public static double PortraitHeight(double width) => ArtworkHeightForWidth(width) + PortraitInset.Top + PortraitInset.Bottom;
+
+    private static double ArtworkHeightForWidth(double width) => Math.Max(0, (width - PortraitInset.Left - PortraitInset.Right) * 1.5);
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
@@ -103,6 +106,8 @@ public sealed class GameCard : TemplatedControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == DisplayedArtworkProperty)
+            PseudoClasses.Set(":has-artwork", DisplayedArtwork != null);
         if (change.Property == DownloadProgressProperty)
             PseudoClasses.Set(":downloading", DownloadProgress.HasValue);
         if (change.Property != ArtworkProperty && change.Property != MonochromeArtworkProperty &&

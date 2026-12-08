@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using LGLauncher.Components;
 
 namespace LGLauncher;
 
@@ -40,6 +41,7 @@ internal sealed partial class Launcher
 
         WithCommunityPage(page, status, async (client, session, token) =>
         {
+            var authorAvatar = CreateCommunityAuthorAvatars(client, session, token);
             string? postCursor = null;
             string? reviewCursor = null;
             string? legacyCursor = null;
@@ -120,9 +122,14 @@ internal sealed partial class Launcher
                         foreach (var entry in posts.Posts)
                         {
                             var target = resolved with { PostId = entry.Id };
+                            var typeLabel = entry.Kind switch
+                            {
+                                "gallery" => Label("Gallery", muted: true),
+                                "poll" => Label("Poll", muted: true),
+                                _ => null
+                            };
                             cards.Add((entry.CreatedAt, CommunityFeedCard(entry.Title, entry.Body, entry.Username, entry.CreatedAt,
-                                entry.Kind switch { "gallery" => "Gallery", "poll" => "Poll", _ => null },
-                                () => OpenCommunityPost(target),
+                                typeLabel, () => OpenCommunityPost(target), authorAvatar(entry.AuthorId, entry.Username),
                                 entry.ImageCount > 0 ? BuildCommunityGallery(client, session, entry, token, thumbnailOnly: true) : null)));
                         }
                         postCursor = posts.NextBefore;
@@ -142,7 +149,8 @@ internal sealed partial class Launcher
                             var revision = entry.Revision;
                             var target = resolved with { PostId = entry.Id, Review = true };
                             cards.Add((revision.CreatedAt, CommunityFeedCard(revision.Title, revision.Body, entry.Username, revision.CreatedAt,
-                                ReviewVerdictLabel(revision.Verdict), () => OpenCommunityPost(target))));
+                                CommunityVerdictBadge(revision.Verdict), () => OpenCommunityPost(target),
+                                authorAvatar(entry.AuthorId, entry.Username))));
                         }
                         reviewCursor = entries.NextBefore;
                     }
@@ -214,7 +222,7 @@ internal sealed partial class Launcher
                 foreach (var item in legacy.Screenshots)
                 {
                     var target = ResolvedLocation() with { PostId = item.Id, LegacyScreenshot = item };
-                    cards.Add((item.CreatedAt, CommunityFeedCard("Screenshot", "", item.Username, item.CreatedAt, "Gallery",
+                    cards.Add((item.CreatedAt, CommunityFeedCard("Screenshot", "", item.Username, item.CreatedAt, Label("Gallery", muted: true),
                         () => OpenCommunityPost(target))));
                 }
             }
@@ -250,12 +258,12 @@ internal sealed partial class Launcher
         return resolved.Game;
     }
 
-    private Control CommunityFeedCard(string title, string body, string username, DateTimeOffset date, string? kind,
-        Action open, Control? artwork = null)
+    private Button CommunityFeedCard(string title, string body, string username, DateTimeOffset date, Control? typeLabel,
+        Action open, SocialAvatarView? avatar = null, Control? artwork = null)
     {
         var card = new StackPanel { Spacing = 8 };
         card.Children.Add(Heading(title));
-        if (kind != null) card.Children.Add(Label(kind, muted: true));
+        if (typeLabel != null) card.Children.Add(typeLabel);
         if (!string.IsNullOrWhiteSpace(body))
         {
             var excerpt = Label(body);
@@ -263,16 +271,89 @@ internal sealed partial class Launcher
             excerpt.TextTrimming = TextTrimming.CharacterEllipsis;
             card.Children.Add(excerpt);
         }
-        card.Children.Add(Label(CommunityByline(username, date), muted: true));
-        var button = ActionButton("Open post", open, "quiet");
-        AutomationProperties.SetName(button, $"Open {title}");
-        button.HorizontalAlignment = HorizontalAlignment.Left;
-        card.Children.Add(button);
-        if (artwork == null) return CommunitySurface(card);
+        var byline = Label(CommunityByline(username, date), muted: true);
+        if (avatar == null)
+        {
+            card.Children.Add(byline);
+        }
+        else
+        {
+            byline.VerticalAlignment = VerticalAlignment.Center;
+            avatar.VerticalAlignment = VerticalAlignment.Center;
+            avatar.Margin = new Thickness(0, 0, 8, 0);
+            card.Children.Add(new DockPanel { Children = { avatar, byline } });
+        }
 
         var bodyInset = new Border { Child = card };
         bodyInset.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
-        return CommunitySurface(new StackPanel { Children = { artwork, bodyInset } }, inset: false);
+        var button = new Button
+        {
+            Classes = { "lg" },
+            Content = artwork == null ? bodyInset : new StackPanel { Children = { artwork, bodyInset } },
+            FontWeight = FontWeight.Normal,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(0)
+        };
+        button.Bind(Button.BackgroundProperty, this.GetResourceObservable("LG.Surface"));
+        button.Bind(Button.CornerRadiusProperty, this.GetResourceObservable("LG.PanelRadius"));
+        if (artwork != null) ClipCommunitySurface(button, Button.CornerRadiusProperty);
+        AutomationProperties.SetName(button, $"Open {title}");
+        Click(button, open);
+        return button;
+    }
+
+    private Control CommunityVerdictBadge(string verdict)
+    {
+        (string? glyph, string color) = verdict switch
+        {
+            "recommended" => ("thumbs-up", "LG.Modified"),
+            "mixed" => ("audio-waveform", "LG.Warning"),
+            "not_recommended" => ("thumbs-down", "LG.Error"),
+            _ => (null, "LG.Muted")
+        };
+        var label = Label(ReviewVerdictLabel(verdict));
+        label.FontWeight = FontWeight.SemiBold;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Bind(TextBlock.FontSizeProperty, this.GetResourceObservable("LG.Font.12"));
+        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(color));
+
+        var contents = new DockPanel();
+        if (glyph != null)
+        {
+            var icon = new SymbolIcon
+            {
+                Data = LucideIconCatalog.Find(glyph)?.Geometry,
+                Width = 14,
+                Height = 14,
+                Margin = new Thickness(0, 0, 5, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            icon.Bind(SymbolIcon.ForegroundProperty, this.GetResourceObservable(color));
+            contents.Children.Add(icon);
+        }
+        contents.Children.Add(label);
+
+        var badge = new Border
+        {
+            Name = "CommunityReviewVerdictBadge",
+            Child = contents,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(8, 4),
+            BorderThickness = new Thickness(1)
+        };
+        if (glyph != null && this.FindResource(color) is ISolidColorBrush tint)
+        {
+            badge.Background = new SolidColorBrush(tint.Color, .13);
+            badge.BorderBrush = new SolidColorBrush(tint.Color, .55);
+        }
+        else
+        {
+            badge.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.SurfaceRaised"));
+            badge.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
+        }
+        badge.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ControlRadius"));
+        return badge;
     }
 
     private Border CommunitySurface(Control content, bool inset = true)
@@ -285,20 +366,22 @@ internal sealed partial class Launcher
         {
             panel.Bind(Border.PaddingProperty, this.GetResourceObservable("LG.PanelPadding"));
         }
-        else
-        {
-            panel.SizeChanged += (_, args) => UpdateClip(args.NewSize);
-            panel.PropertyChanged += (_, args) =>
-            {
-                if (args.Property == Border.CornerRadiusProperty) UpdateClip(panel.Bounds.Size);
-            };
-        }
+        else ClipCommunitySurface(panel, Border.CornerRadiusProperty);
         return panel;
+    }
+
+    private static void ClipCommunitySurface(Control surface, StyledProperty<CornerRadius> cornerRadius)
+    {
+        surface.SizeChanged += (_, args) => UpdateClip(args.NewSize);
+        surface.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == cornerRadius) UpdateClip(surface.Bounds.Size);
+        };
 
         void UpdateClip(Size size)
         {
-            var radius = panel.CornerRadius.TopLeft;
-            panel.Clip = new RectangleGeometry(new Rect(size), radius, radius);
+            var radius = surface.GetValue(cornerRadius).TopLeft;
+            surface.Clip = new RectangleGeometry(new Rect(size), radius, radius);
         }
     }
 

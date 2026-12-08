@@ -8,10 +8,10 @@ using Avalonia.VisualTree;
 
 namespace LGLauncher;
 
-internal sealed class SidebarGamePanel : VirtualizingPanel
+internal sealed class SidebarRowPanel : VirtualizingPanel
 {
     public static readonly StyledProperty<double> RowHeightProperty =
-        AvaloniaProperty.Register<SidebarGamePanel, double>(nameof(RowHeight));
+        AvaloniaProperty.Register<SidebarRowPanel, double>(nameof(RowHeight));
 
     private readonly SortedDictionary<int, Control> _realized = new();
     private readonly Stack<Control> _recycled = new();
@@ -22,7 +22,7 @@ internal sealed class SidebarGamePanel : VirtualizingPanel
     private Rect _viewport;
     private (int First, int End) _range;
 
-    public SidebarGamePanel()
+    public SidebarRowPanel()
     {
         EffectiveViewportChanged += (_, args) =>
         {
@@ -187,7 +187,7 @@ internal sealed class SidebarGamePanel : VirtualizingPanel
         if (_realized.ContainsKey(index))
             return;
 
-        // LibraryGames contains data items and uses the same generated container for every game.
+        // Each sidebar list contains data items and uses one generated container type.
         var item = Items[index];
         generator.NeedsContainer(item, index, out var recycleKey);
         var row = _recycled.TryPop(out var recycled) ? recycled : generator.CreateContainer(item, index, recycleKey);

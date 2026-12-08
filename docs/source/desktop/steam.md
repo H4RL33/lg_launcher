@@ -12,6 +12,8 @@ Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 3
 
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
+The card cache retains the last 32 decoded sources used by the game and collection cards. This keeps prepared artwork available when Home scrolls a virtualized row out of view and recreates it later. The cache releases the strong reference when an entry ages out or its Steam artwork is invalidated. Archived and download cards apply a prepared image directly when it is already cached. Decode, grayscale and blur work for new images still run off the UI thread.
+
 Archived game backdrops and logos render in grayscale. Accent sampling uses the original backdrop colours so the game retains its artwork-based accent. Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.

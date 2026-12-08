@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
@@ -91,8 +92,23 @@ internal sealed partial class Launcher
             return;
         }
         if (_communityLocation is not { } location) return;
+        if (_page == Page.CommunityPost)
+        {
+            var back = IconButton("Back", "LG.Icon.Back", () => LeaveCommunityPost(location), "primary");
+            back.Name = "CommunityPostBackButton";
+            AutomationProperties.SetName(back, "Back");
+            CommunityPostBackHost.Content = back;
+            CommunityPostBackHost.IsVisible = true;
+        }
         var content = _page == Page.CommunityHub ? BuildCommunityHub(location) : BuildCommunityPost(location);
         PageBody.Children.Add(content);
+    }
+
+    private void LeaveCommunityPost(CommunityHubLocation location)
+    {
+        var previous = _historyIndex;
+        NavigateHistoryButton(-1);
+        if (_historyIndex == previous && !DialogHost.HasModal) OpenHub(location);
     }
 
     private void RestoreCommunityScroll(Control page)

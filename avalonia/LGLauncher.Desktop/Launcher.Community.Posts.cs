@@ -13,17 +13,17 @@ internal sealed partial class Launcher
     private Control BuildCommunityPost(CommunityHubLocation location)
     {
         var hub = location with { PostId = null, Review = false, LegacyScreenshot = null };
-        var header = Actions(ActionButton("Community Hub", () => OpenHub(hub), "quiet"));
         var status = CommunityStatus("Loading post…");
         var content = new StackPanel { Spacing = 14 };
         var discussion = new StackPanel { Spacing = 12 };
         var page = new StackPanel
         {
-            Name = "CommunityPostPage", Spacing = 16, MaxWidth = 880,
-            Children = { header, status, content, discussion }
+            Name = "CommunityPostPage", Spacing = 16,
+            Children = { status, content, discussion }
         };
         WithCommunityPage(page, status, async (client, session, token) =>
         {
+            var authorAvatar = CreateCommunityAuthorAvatars(client, session, token);
             if (location.PostId is not { } postId)
             {
                 status.Text = "This post is unavailable.";
@@ -57,8 +57,8 @@ internal sealed partial class Launcher
 
             void ShowPost(CommunityPost post)
             {
-                content.Children.Add(Heading(post.Title));
-                content.Children.Add(PostByline(post.AuthorId, post.Username, post.CreatedAt, post.Visibility));
+                PageTitle.Text = post.Title;
+                content.Children.Add(PostByline(post.AuthorId, post.Username, post.CreatedAt, post.Visibility, authorAvatar));
                 if (!string.IsNullOrWhiteSpace(post.Body)) content.Children.Add(Label(post.Body));
                 if (post.ImageCount > 0) content.Children.Add(BuildCommunityGallery(client, session, post, token));
                 if (post.Options is { Length: > 0 } options)
@@ -97,7 +97,7 @@ internal sealed partial class Launcher
 
             void ShowLegacy(CommunityScreenshot screenshot)
             {
-                var title = Heading("Screenshot");
+                PageTitle.Text = "Screenshot";
                 var actions = Actions(ActionButton("View screenshot", () => _ = ViewScreenshot(client, session, screenshot, token), "primary"));
                 var subtitle = Label($"{CommunityByline(screenshot.Username, screenshot.CreatedAt)} · {VisibilityLabel(screenshot.Visibility)}", muted: true);
                 if (screenshot.CanManage)
@@ -107,7 +107,6 @@ internal sealed partial class Launcher
                     actions.Children.Add(ActionButton("Delete post", () => _ = UpdateLegacy(actions, screenshot, delete: true), "quiet"));
                 }
                 content.Children.Clear();
-                content.Children.Add(title);
                 content.Children.Add(subtitle);
                 content.Children.Add(BuildLegacyCommunityImage(client, session, screenshot, token));
                 content.Children.Add(actions);
@@ -140,17 +139,30 @@ internal sealed partial class Launcher
             void ShowReview(CommunityReview review)
             {
                 var revision = review.Revision;
-                content.Children.Add(Heading(revision.Title));
-                content.Children.Add(PostByline(review.AuthorId, review.Username, revision.CreatedAt, review.Visibility));
-                content.Children.Add(CommunitySurface(BuildReviewRevision(revision, includeDate: false, historical: false)));
+                PageTitle.Text = revision.Title;
+                var reviewBody = new StackPanel
+                {
+                    Spacing = 12,
+                    Children =
+                    {
+                        PostByline(review.AuthorId, review.Username, revision.CreatedAt, review.Visibility, authorAvatar),
+                        CommunityVerdictBadge(revision.Verdict),
+                        Label(revision.Body)
+                    }
+                };
+                var details = new StackPanel { Spacing = 10 };
+                AddReviewRevisionDetails(details, revision);
                 if (review.CurrentPlaySeconds is { } seconds)
                 {
-                    var updated = review.CurrentPlaytimeUpdatedAt is { } date ? $" · Updated {date.ToLocalTime():g}" : "";
-                    content.Children.Add(Label($"Current playtime tracked by Loosey Launcher · {CommunityPlaytime(seconds)}{updated}", muted: true));
+                    var updated = review.CurrentPlaytimeUpdatedAt is { } date ? $"\nUpdated {date.ToLocalTime():g}" : "";
+                    details.Children.Add(ReviewDetail("Current playtime", $"{CommunityPlaytime(seconds)}{updated}"));
                 }
-                var actions = Actions();
-                var showHistory = ActionButton("Review history", null, "quiet");
+                if (details.Children.Count == 0) details.Children.Add(Label("No specs or playtime shared.", muted: true));
+                details.Children.Insert(0, Heading("Specs & playtime"));
+
+                var showHistory = ActionButton("Show revisions", null, "quiet");
                 var history = new StackPanel { Spacing = 10 };
+                var historyPanel = new StackPanel { Spacing = 8, Children = { Heading("Revision history"), history, showHistory } };
                 string? historyCursor = null;
                 Click(showHistory, () => _ = LoadHistory(showHistory, history, historyCursor, cursor =>
                 {
@@ -158,15 +170,16 @@ internal sealed partial class Launcher
                     showHistory.Content = "Load older revisions";
                     showHistory.IsVisible = cursor != null;
                 }));
-                actions.Children.Add(showHistory);
                 if (review.CanManage)
                 {
-                    actions.Children.Add(ActionButton("Edit review", () => OpenCommunityComposer(location with { GameId = review.GameId, Review = true }), "quiet"));
-                    actions.Children.Add(ActionButton("History sharing", () => _ = RedactHistory(review), "quiet"));
+                    var actions = Actions();
+                    actions.Children.Add(ActionButton("Edit review",
+                        () => OpenCommunityComposer(location with { GameId = review.GameId, Review = true }), "quiet"));
                     actions.Children.Add(ActionButton("Delete review", () => _ = Delete(actions, review), "quiet"));
+                    reviewBody.Children.Add(actions);
+                    historyPanel.Children.Add(ActionButton("History sharing", () => _ = RedactHistory(review), "quiet"));
                 }
-                content.Children.Add(actions);
-                content.Children.Add(history);
+                content.Children.Add(BuildCommunityReviewLayout(reviewBody, details, historyPanel));
             }
 
             async Task LoadHistory(Button button, StackPanel history, string? before, Action<string?> completed)
@@ -178,7 +191,7 @@ internal sealed partial class Launcher
                     var result = await client.CommunityCommand<CommunityReviewHistory>(session, "reviews",
                         new { action = "history", reviewId = postId, before }, token);
                     token.ThrowIfCancellationRequested();
-                    foreach (var revision in result.Revisions) history.Children.Add(CommunitySurface(BuildReviewRevision(revision, includeDate: true, historical: true)));
+                    foreach (var revision in result.Revisions) history.Children.Add(BuildReviewHistoryEntry(revision));
                     if (history.Children.Count == 0) history.Children.Add(Label("No revisions are available.", muted: true));
                     completed(result.NextBefore);
                 }
@@ -286,15 +299,28 @@ internal sealed partial class Launcher
         return page;
     }
 
-    private Control PostByline(Guid authorId, string author, DateTimeOffset date, string visibility)
+    private Control PostByline(Guid authorId, string author, DateTimeOffset date, string visibility,
+        Func<Guid, string, SocialAvatarView> authorAvatar)
     {
         var details = Label($"{date.ToLocalTime():g} · {VisibilityLabel(visibility)}", muted: true);
         details.VerticalAlignment = VerticalAlignment.Center;
-        return Actions(AuthorLink(authorId, author), details);
+        return Actions(AuthorLink(authorId, author, authorAvatar(authorId, author)), details);
     }
 
-    private Button AuthorLink(Guid authorId, string author) => ActionButton(
-        string.IsNullOrWhiteSpace(author) ? "Loosey player" : author, () => OpenCommunityProfile(authorId), "quiet");
+    private Button AuthorLink(Guid authorId, string author, SocialAvatarView? avatar = null)
+    {
+        var name = string.IsNullOrWhiteSpace(author) ? "Loosey player" : author;
+        var button = ActionButton(name, () => OpenCommunityProfile(authorId), "quiet");
+        if (avatar == null) return button;
+        AutomationProperties.SetName(button, name);
+        var username = Label(name);
+        username.VerticalAlignment = VerticalAlignment.Center;
+        button.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Children = { avatar, username }
+        };
+        return button;
+    }
 
     private static string OtherVisibility(string visibility) => visibility == "public" ? "friends" : "public";
 
@@ -315,24 +341,86 @@ internal sealed partial class Launcher
 
     private static string CommunityPlaytime(long seconds) => $"{seconds / 3600:N0} h {seconds / 60 % 60:N0} min";
 
-    private static Control BuildReviewRevision(CommunityReviewRevision revision, bool includeDate, bool historical)
+    private Control BuildCommunityReviewLayout(Control review, Control details, Control history)
     {
-        var panel = new StackPanel { Spacing = 8 };
-        if (includeDate)
+        var reviewPanel = CommunitySurface(review);
+        reviewPanel.Name = "CommunityReviewBody";
+        reviewPanel.VerticalAlignment = VerticalAlignment.Top;
+        var detailsPanel = CommunitySurface(details);
+        detailsPanel.Name = "CommunityReviewDetails";
+        var historyPanel = CommunitySurface(history);
+        historyPanel.Name = "CommunityReviewHistory";
+        var sidebar = new StackPanel { Spacing = 14, Children = { detailsPanel, historyPanel } };
+        var layout = new Grid
         {
-            panel.Children.Add(Heading(revision.Title));
-            panel.Children.Add(Label($"{revision.CreatedAt.ToLocalTime():g}", muted: true));
+            Name = "CommunityReviewLayout", ColumnSpacing = 16, RowSpacing = 14,
+            Children = { reviewPanel, sidebar }
+        };
+        ArrangePanels(0);
+        layout.SizeChanged += (_, args) => ArrangePanels(args.NewSize.Width);
+        return layout;
+
+        void ArrangePanels(double width)
+        {
+            var sideBySide = width >= 740;
+            if (sideBySide == (layout.ColumnDefinitions.Count == 2) && layout.RowDefinitions.Count != 0) return;
+            layout.ColumnDefinitions = ColumnDefinitions.Parse(sideBySide ? "*,320" : "*");
+            layout.RowDefinitions = RowDefinitions.Parse(sideBySide ? "Auto" : "Auto,Auto");
+            Grid.SetColumn(sidebar, sideBySide ? 1 : 0);
+            Grid.SetRow(sidebar, sideBySide ? 0 : 1);
         }
-        panel.Children.Add(Heading(ReviewVerdictLabel(revision.Verdict)));
-        panel.Children.Add(Label(revision.Body));
-        if (!string.IsNullOrWhiteSpace(revision.Specs)) panel.Children.Add(Label($"System specs · {revision.Specs}", muted: true));
-        if (!string.IsNullOrWhiteSpace(revision.Source)) panel.Children.Add(Label($"Game source · {revision.Source}", muted: true));
-        if (revision.ReviewPlaySeconds is { } played)
-            panel.Children.Add(Label($"Playtime at review tracked by Loosey Launcher · {CommunityPlaytime(played)}", muted: true));
-        if (historical && revision.CurrentPlaySeconds is { } shared)
-            panel.Children.Add(Label($"Published current playtime at this revision · {CommunityPlaytime(shared)}", muted: true));
-        return panel;
     }
+
+    private Control BuildReviewHistoryEntry(CommunityReviewRevision revision)
+    {
+        var date = $"{revision.CreatedAt.ToLocalTime():g}";
+        var title = Label(revision.Title);
+        title.FontWeight = FontWeight.SemiBold;
+        var summary = new StackPanel { Spacing = 2, Children = { title, Label(date, muted: true) } };
+        var chevron = Symbol("LG.Icon.Chevron");
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        var collapsedIcon = chevron.Data;
+        var expandedIcon = Symbol("LG.Icon.ChevronDown").Data;
+        Grid.SetColumn(chevron, 1);
+        var button = ActionButton(revision.Title, null, "quiet");
+        button.Name = "CommunityReviewRevision";
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.Content = new Grid
+        {
+            ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"),
+            ColumnSpacing = 8, Children = { summary, chevron }
+        };
+        AutomationProperties.SetName(button, $"Show revision {revision.Title}, {date}");
+        var snapshot = new StackPanel
+        {
+            Spacing = 8, Margin = new Thickness(10, 0), IsVisible = false,
+            Children = { CommunityVerdictBadge(revision.Verdict), Label(revision.Body) }
+        };
+        AddReviewRevisionDetails(snapshot, revision);
+        if (revision.CurrentPlaySeconds is { } shared)
+            snapshot.Children.Add(ReviewDetail("Published current playtime at this revision", CommunityPlaytime(shared)));
+        Click(button, () =>
+        {
+            snapshot.IsVisible = !snapshot.IsVisible;
+            chevron.Data = snapshot.IsVisible ? expandedIcon : collapsedIcon;
+            AutomationProperties.SetName(button, $"{(snapshot.IsVisible ? "Hide" : "Show")} revision {revision.Title}, {date}");
+        });
+        return new StackPanel { Spacing = 6, Children = { button, snapshot } };
+    }
+
+    private static void AddReviewRevisionDetails(StackPanel panel, CommunityReviewRevision revision)
+    {
+        if (!string.IsNullOrWhiteSpace(revision.Specs)) panel.Children.Add(ReviewDetail("System specs", revision.Specs));
+        if (!string.IsNullOrWhiteSpace(revision.Source)) panel.Children.Add(ReviewDetail("Game source", revision.Source));
+        if (revision.ReviewPlaySeconds is { } played)
+            panel.Children.Add(ReviewDetail("Playtime at review", CommunityPlaytime(played)));
+    }
+
+    private static StackPanel ReviewDetail(string label, string value) => new()
+    {
+        Spacing = 2, Children = { Label(label, muted: true), Label(value) }
+    };
 
     private Control BuildCommunityGallery(SocialAccountsClient client, SocialSession session, CommunityPost post,
         CancellationToken pageToken, bool thumbnailOnly = false)

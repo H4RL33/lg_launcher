@@ -23,6 +23,7 @@ internal sealed partial class Launcher
     private const long MaximumArtworkPixels = 40_000_000;
     private const int PortraitBitmapWidth = 420;
     private const int PortraitBitmapHeight = 630;
+    private const int RecentCardImageLimit = 32;
     private readonly ArtworkLayer _artwork = new();
     private readonly ArtworkLayer _chromeArtwork = new();
     private readonly ArtworkLayer _searchArtwork = new() { Radius = 8 };
@@ -34,6 +35,7 @@ internal sealed partial class Launcher
     private readonly Dictionary<(int Id, bool Portrait), WeakReference<Bitmap>> _cardImages = [];
     private readonly Dictionary<string, WeakReference<Bitmap>> _customPortraits = [];
     private readonly Dictionary<string, Task<Bitmap?>> _customPortraitRequests = [];
+    private readonly List<Bitmap> _recentCardImages = new(RecentCardImageLimit);
     private readonly ConditionalWeakTable<Bitmap, Bitmap> _archivedPortraits = new();
     private ConditionalWeakTable<Bitmap, DownloadPortrait> _downloadPortraits = new();
     private readonly Dictionary<(int Id, bool Portrait), Task<Bitmap?>> _cardImageRequests = [];
@@ -592,7 +594,8 @@ internal sealed partial class Launcher
                 var prefs = _library.Preferences;
                 var strength = prefs.DisableDownloadArtworkBlur ? 0 : prefs.EffectiveDownloadBlurStrength;
                 var cache = _downloadPortraits;
-                var portrait = await Task.Run(() => cache.GetValue(picture, bitmap => PrepareDownloadPortrait(bitmap, strength)), token);
+                if (!cache.TryGetValue(picture, out var portrait))
+                    portrait = await Task.Run(() => cache.GetValue(picture, bitmap => PrepareDownloadPortrait(bitmap, strength)), token);
                 if (_closed || token.IsCancellationRequested) return;
                 card.MonochromeArtwork = portrait.Monochrome;
                 if (!_library.Preferences.DisableArtworkAccent && portrait.Accent is { } accent)
@@ -690,9 +693,17 @@ internal sealed partial class Launcher
 
         bool StillCurrent() => !_closed && !token.IsCancellationRequested && game.CustomPortraitId == customId && game.SteamId == steamId;
 
-        Task<Bitmap> DisplayPicture(Bitmap bitmap) => game.Archive != null
-            ? Task.Run(() => _archivedPortraits.GetValue(bitmap, DesaturateArtwork))
-            : Task.FromResult(bitmap);
+        Task<Bitmap> DisplayPicture(Bitmap bitmap)
+        {
+            // Virtualized rows release their cards. Archived cards also hold only the derived bitmap.
+            _recentCardImages.Remove(bitmap);
+            if (_recentCardImages.Count == RecentCardImageLimit) _recentCardImages.RemoveAt(0);
+            _recentCardImages.Add(bitmap);
+
+            if (game.Archive == null) return Task.FromResult(bitmap);
+            if (_archivedPortraits.TryGetValue(bitmap, out var grayscale)) return Task.FromResult(grayscale);
+            return Task.Run(() => _archivedPortraits.GetValue(bitmap, DesaturateArtwork));
+        }
     }
 
     private Task<Bitmap?> GetCustomPortrait(string id, CancellationToken token)
@@ -956,6 +967,7 @@ internal sealed partial class Launcher
         foreach (var entry in _entries.Values) entry.DisposeIcon();
         foreach (var weak in _cardImages.Values) if (weak.TryGetTarget(out var bitmap)) bitmap.Dispose();
         foreach (var weak in _customPortraits.Values) if (weak.TryGetTarget(out var bitmap)) bitmap.Dispose();
+        _recentCardImages.Clear();
     }
 
     internal sealed class LibraryEntry(Game game, Action<LibraryEntry> load) : INotifyPropertyChanged

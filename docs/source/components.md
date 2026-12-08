@@ -14,9 +14,11 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 ## `avalonia/LGLauncher.Components/Widgets.cs`
 
-`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width. The card and Home's virtualized row layout share the portrait height calculation and the caption's additional height.
+`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill fits within the card and overlaps the portrait's bottom edge. Home's virtualized rows use the complete portrait height, including its 1 DIP insets, and add the caption's reserved height when the row has a visible pill.
 
 `GameCard.IsArchived` and `LandscapeGameCard.IsArchived` display the archive box using the same badge styling. The desktop host supplies desaturated artwork and selects the applicable portrait badge.
+
+The portrait placeholder is visible while `GameCard.DisplayedArtwork` is empty, including during a download without artwork. The `:has-artwork` state hides it as soon as a portrait or download reveal is displayed.
 
 When `GameCard.DownloadProgress` has a value, the card draws its colour and monochrome artwork with `ArtworkColourReveal`. The desktop can soften the monochrome preview at the saved strength. The same proportional clip can render icons in the existing `LibraryRow` image slot. The portrait frame anchors the shared progress bar at the bottom with even insets, independent of the size or shape of the source artwork. Its default fill follows the theme accent and the host can supply an artwork accent with `DownloadProgressBrush`.
 

@@ -189,6 +189,7 @@ internal sealed partial class Launcher
         }
         await VerifyHomeOverflow(game, preview);
         await VerifyReadyToPlayFilter(preview);
+        await VerifyMixedLibraryScrolling(game, preview);
         Require(styledGameTip, $"The game tooltip did not use the launcher theme and selected font. Actual: {tipDescription}.");
         Require(SearchBox.VerticalContentAlignment == VerticalAlignment.Center, "The search field did not center its content.");
         SearchBox.Focus();
@@ -759,9 +760,11 @@ internal sealed partial class Launcher
             toggle.IsChecked = true;
             Require(Cards().All(game => game.Archive == null && game.SetupTransferId == null) &&
                 _store.Load().Preferences.HomeReadyToPlayOnly, "Ready to play did not filter or save.");
-            Require(library.GetVisualDescendants().OfType<GameCard>().Any(card => _viewMotion.ContainsKey(card)),
-                "Ready to play did not animate the remaining cards to their new positions.");
-            Capture(Path.Combine(Path.GetDirectoryName(preview)!, "home-ready-to-play-motion.png"));
+            await VerifyHomeLibraryMotion(library);
+            toggle.IsChecked = false;
+            await VerifyHomeLibraryMotion(library);
+            toggle.IsChecked = true;
+            await VerifyHomeLibraryMotion(library);
             _motion = false;
             CancelMotion();
             var reports = Path.GetDirectoryName(preview)!;
@@ -778,7 +781,7 @@ internal sealed partial class Launcher
             }
             toggle.IsChecked = false;
             Require(Cards().Contains(archived) && Cards().Contains(downloading), "Turning off Ready to play did not show all games.");
-            Require(library.GetVisualDescendants().OfType<GameCard>().All(card => !_viewMotion.ContainsKey(card)),
+            Require(HomeLibraryTiles(library).All(tile => !_viewMotion.ContainsKey(tile)),
                 "Ready to play animated cards with motion disabled.");
         }
         finally
@@ -790,6 +793,103 @@ internal sealed partial class Launcher
             _motion = originalMotion;
             Save();
             (Width, Height) = originalSize;
+            Render();
+        }
+    }
+
+    private async Task VerifyHomeLibraryMotion(ItemsControl library)
+    {
+        var tile = HomeLibraryTiles(library).FirstOrDefault(_viewMotion.ContainsKey);
+        Require(tile?.RenderTransform is TranslateTransform, "The library movement did not use an independent translation.");
+        var moving = tile!;
+        var distance = Distance();
+        Require(distance > 1, "The library movement began at its final position.");
+        var intermediateFrames = 0;
+        var finished = new TaskCompletionSource();
+        RequestAnimationFrame(Sample);
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(intermediateFrames >= 2 && moving.RenderTransform == null && HomeLibraryTiles(library).Contains(moving),
+            $"The library movement snapped before reaching its final position ({intermediateFrames} intermediate frames).");
+
+        double Distance() => moving.RenderTransform is TranslateTransform offset
+            ? new Vector(offset.X, offset.Y).Length : 0;
+
+        void Sample(TimeSpan _)
+        {
+            if (!_viewMotion.ContainsKey(moving))
+            {
+                finished.TrySetResult();
+                return;
+            }
+            var remaining = Distance();
+            if (remaining > .25 && remaining < distance - .25)
+            {
+                intermediateFrames++;
+                distance = remaining;
+            }
+            RequestAnimationFrame(Sample);
+        }
+    }
+
+    private async Task VerifyMixedLibraryScrolling(Game sample, string preview)
+    {
+        var originalSize = (Width, Height);
+        var originalColumns = _library.Preferences.TileColumns;
+        var originalSort = _librarySort;
+        var games = Enumerable.Range(1, 19 - _library.Games.Count).Select(index => new Game
+        {
+            Title = $"A scroll fixture {index:00}", SteamId = sample.SteamId, CustomPortraitId = sample.CustomPortraitId,
+            Archive = index is 1 or 3 or 7 ? new GameArchiveRecord() : null,
+            SetupTransferId = index == 2 ? "scroll-fixture" : null
+        }).ToArray();
+        _library.Games.AddRange(games);
+        try
+        {
+            (Width, Height) = FitVerificationWindow(730, 510);
+            _library.Preferences.TileColumns = 3;
+            _librarySort = 0;
+            Render();
+            var header = PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader");
+            var library = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
+            GetEntry(games[1]).SetTransferStatus("Downloading 42%", 42);
+            header.BringIntoView();
+            UpdateLayout();
+            var top = ContentScroll.Offset.Y;
+            await WaitFor(() => Card(games[0])?.Artwork != null &&
+                Card(games[1]) is { MonochromeArtwork: not null, DownloadProgress: 42 },
+                "The mixed library did not show archived artwork and the in-progress download.");
+            var archived = Card(games[0])!;
+            var downloading = Card(games[1])!;
+            var archivedPicture = archived.Artwork;
+            var monochrome = downloading.MonochromeArtwork;
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, "home-library-mixed-scroll.png"));
+
+            foreach (var fraction in new[] { .4, .7, 1d })
+            {
+                var bottom = ContentScroll.ScrollBarMaximum.Y;
+                ContentScroll.Offset = new Vector(0, top + (bottom - top) * fraction);
+                UpdateLayout();
+            }
+            await WaitFor(() => Card(games[0]) == null && Card(games[1]) == null,
+                "Distant archived and downloading cards stayed realized after scrolling.");
+            ContentScroll.Offset = new Vector(0, top);
+            UpdateLayout();
+            await WaitFor(() => Card(games[0])?.Artwork != null && Card(games[1])?.MonochromeArtwork != null,
+                "The mixed library cards did not load after scrolling back.");
+            Require(!ReferenceEquals(Card(games[0]), archived) && !ReferenceEquals(Card(games[1]), downloading) &&
+                ReferenceEquals(Card(games[0])!.Artwork, archivedPicture) &&
+                ReferenceEquals(Card(games[1])!.MonochromeArtwork, monochrome),
+                "Recreated cards did not reuse their archived or downloading portrait.");
+            Require(Card(games[1])!.DownloadProgress == 42, "Recreating the download card dropped its progress.");
+
+            GameCard? Card(Game item) => HomeLibraryTiles(library).FirstOrDefault(tile => tile.Tag == item)?.Child as GameCard;
+        }
+        finally
+        {
+            _library.Games.RemoveAll(games.Contains);
+            (Width, Height) = originalSize;
+            _library.Preferences.TileColumns = originalColumns;
+            _librarySort = originalSort;
             Render();
         }
     }
@@ -1026,9 +1126,8 @@ internal sealed partial class Launcher
         {
             ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y * position);
             UpdateLayout();
-            var realized = library.GetVisualDescendants().OfType<UniformGrid>()
-                .Where(row => row.Children.FirstOrDefault() is GameCard)
-                .ToDictionary(row => Array.FindIndex(rows, games => games[0].Title == ((GameCard)row.Children[0]).Title));
+            var realized = library.GetVisualDescendants().OfType<HomeLibraryRow>()
+                .ToDictionary(row => Array.FindIndex(rows, games => ReferenceEquals(games[0], row.Children[0].Tag)));
             var visible = realized.Where(entry => entry.Value.TranslatePoint(default, viewport) is { } origin &&
                 origin.Y < viewport.Bounds.Height && origin.Y + entry.Value.Bounds.Height > 0).Select(entry => entry.Key).ToArray();
             Require(visible.Length > 0 && visible.Min() > 0 && visible.Max() < rows.Length - 1,
@@ -1036,7 +1135,8 @@ internal sealed partial class Launcher
             Require(realized.TryGetValue(visible.Min() - 1, out var above) && realized.TryGetValue(visible.Max() + 1, out _) &&
                 realized.Count < rows.Length, "Home did not realize the adjacent rows on both sides of the viewport.");
             var below = realized[visible.Max() + 1];
-            await WaitFor(() => above!.Children.Concat(below.Children).OfType<GameCard>().All(card => card.Artwork is Bitmap),
+            await WaitFor(() => above!.Children.Concat(below.Children).OfType<Border>()
+                .All(tile => tile.Child is GameCard { Artwork: Bitmap }),
                 "An off-screen Home row did not preload its portraits.");
             Require(Math.Abs(ContentScroll.Extent.Height - extent) < 1, "Realizing Home rows moved the scroll extent.");
         }
@@ -1070,8 +1170,8 @@ internal sealed partial class Launcher
                         count == 1 || count * GameTileMinimumWidth + (count - 1) * GameTileColumnSpacing <= library.Bounds.Width);
                     Require(library.Items[0] is Game[] firstRow && firstRow.Length == columns,
                         $"Home did not use the largest column count that fit at {Width:0.##} DIP and {scale}% scale.");
-                    var row = library.GetVisualDescendants().OfType<UniformGrid>().First(grid =>
-                        grid.Children.Count == columns && grid.Children[0] is GameCard);
+                    var row = library.GetVisualDescendants().OfType<HomeLibraryRow>().First(grid =>
+                        grid.Children.Count == columns);
                     var lastCard = row.Children[^1];
                     var lastRight = lastCard.TranslatePoint(new Point(lastCard.Bounds.Width, 0), row)!.Value.X;
                     var viewportRight = lastCard.TranslatePoint(new Point(lastCard.Bounds.Width, 0), viewport)!.Value.X;
@@ -1080,8 +1180,7 @@ internal sealed partial class Launcher
                         $"Row {row.Bounds.Width:0.##}, card edge {lastRight:0.##}, viewport {viewport.Bounds.Width:0.##}, " +
                         $"card edge in viewport {viewportRight:0.##}.");
                 }
-                var firstRealizedRow = library.GetVisualDescendants().OfType<UniformGrid>().First(grid =>
-                    grid.Children.Count > 0 && grid.Children[0] is GameCard);
+                var firstRealizedRow = library.GetVisualDescendants().OfType<HomeLibraryRow>().First();
                 firstRealizedRow.BringIntoView();
                 UpdateLayout();
                 Capture(Path.Combine(previews, $"home-library-right-edge-{scale}.png"));
@@ -1505,6 +1604,30 @@ internal sealed partial class Launcher
                 Require(LibraryGames.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
                     row.Content is LibraryEntry entry && entry.Game == games[^1] && InsideViewport(row)),
                     "The last game was clipped out of the expanded Library.");
+
+                var collectionsTop = LibraryCollections.TranslatePoint(default, viewport)!.Value.Y + scroll.Offset.Y;
+                scroll.Offset = new Vector(0, collectionsTop - viewport.Bounds.Height - 16);
+                UpdateLayout();
+                var approachingCollections = LibraryCollections.GetRealizedContainers().OfType<ListBoxItem>().ToArray();
+                Require(approachingCollections.Length == 2 && approachingCollections.All(row =>
+                    row.TranslatePoint(default, viewport) is { } position && position.Y >= viewport.Bounds.Height &&
+                    row.Content is SidebarCollection { Icon: { } icon } && row.ContextMenu != null &&
+                    row.GetVisualDescendants().OfType<SymbolIcon>().Any(symbol => Equals(symbol.Data, icon)) &&
+                    ControlAutomationPeer.CreatePeerForElement(row).IsOffscreen()),
+                    $"The sidebar did not prepare the first two collection rows and icons below the viewport. Realized {approachingCollections.Length} rows.");
+                var collectionPoint = approachingCollections[0].TranslatePoint(new Point(12, 2), this)!.Value;
+                Require((this.InputHitTest(collectionPoint) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) != approachingCollections[0],
+                    "A buffered collection row received pointer input below the sidebar viewport.");
+                Capture(Path.Combine(previews, $"sidebar-overflow-before-collections-{size.Item1}.png"));
+
+                scroll.Offset += new Vector(0, 50);
+                UpdateLayout();
+                Require(InsideViewport(approachingCollections[0]) &&
+                    approachingCollections[1].TranslatePoint(default, viewport) is { } secondCollection &&
+                    secondCollection.Y < viewport.Bounds.Height &&
+                    approachingCollections.All(row => !ControlAutomationPeer.CreatePeerForElement(row).IsOffscreen()),
+                    "The next wheel step did not reveal the already prepared collection rows.");
+                Capture(Path.Combine(previews, $"sidebar-overflow-entering-collections-{size.Item1}.png"));
 
                 var archiveTop = ArchivedGames.TranslatePoint(default, viewport)!.Value.Y + scroll.Offset.Y;
                 scroll.Offset = new Vector(0, archiveTop - viewport.Bounds.Height - 16);

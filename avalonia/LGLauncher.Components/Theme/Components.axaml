@@ -220,7 +220,8 @@
                     <ControlTemplate>
                         <Grid RowDefinitions="Auto,Auto">
                             <Grid Name="PortraitFrame">
-                                <Border Classes="lg-artwork-clip" Background="{DynamicResource LG.Surface}">
+                                <Border Classes="lg-artwork-clip" Margin="{x:Static lg:GameCard.PortraitInset}"
+                                        Background="{DynamicResource LG.Surface}">
                                     <Button Classes="lg quiet" CornerRadius="0" Padding="0" BorderThickness="0"
                                             Height="{TemplateBinding ArtworkHeight}"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
@@ -272,6 +273,9 @@
                 </Style>
                 <Style Selector="^:downloading /template/ lg|SymbolIcon#PortraitPlaceholder">
                     <Setter Property="Foreground" Value="{DynamicResource LG.Muted}"/>
+                </Style>
+                <Style Selector="^:has-artwork /template/ lg|SymbolIcon#PortraitPlaceholder">
+                    <Setter Property="IsVisible" Value="False"/>
                 </Style>
                 <Style Selector="^:compact /template/ Border#PlaytimePill">
                     <Setter Property="MinWidth" Value="0"/>
