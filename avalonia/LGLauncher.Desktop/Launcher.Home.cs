@@ -204,7 +204,7 @@ internal sealed partial class Launcher
                 if (image != null && card.IsArchived)
                 {
                     using var original = image;
-                    image = DesaturateArtwork(original);
+                    image = DesaturateArtwork(original, dim: false);
                 }
                 SetImage(image, picture => card.Logo = picture);
             }

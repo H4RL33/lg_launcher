@@ -129,7 +129,7 @@ internal sealed partial class Launcher
     private void ShowGameLogo(Bitmap picture)
     {
         var previous = _archivedGameLogo;
-        _archivedGameLogo = _gameLogoArchived ? DesaturateArtwork(picture) : null;
+        _archivedGameLogo = _gameLogoArchived ? DesaturateArtwork(picture, dim: false) : null;
         _presentedGameLogo = picture;
         GameLogo.Source = _archivedGameLogo ?? picture;
         previous?.Dispose();

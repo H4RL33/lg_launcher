@@ -37,7 +37,7 @@ internal sealed partial class Launcher
             image.Erase(SKColors.Transparent);
             using var canvas = new SKCanvas(image);
             using var font = new SKFont(SKTypeface.Default, 15);
-            using var paint = new SKPaint { Color = SKColors.Red, IsAntialias = true };
+            using var paint = new SKPaint { Color = SKColors.LightCoral, IsAntialias = true };
             canvas.DrawText("LOGO FIXTURE", 3, 23, SKTextAlign.Left, font, paint);
             image.SetPixel(56, 14, SKColors.Red);
             image.SetPixel(63, 14, SKColors.Red);
