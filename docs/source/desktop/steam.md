@@ -80,7 +80,7 @@ Artwork imports use the same dimension limits as the desktop artwork decoder and
 
 The four image fields also offer on-demand SteamGridDB browsing. Choosing a result stages its address and attribution in the dialog. Saving downloads the complete image into the same launcher-managed artwork store as a local import and validates it before committing the metadata. Cancelling the dialog discards the pending choices.
 
-**Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
+Below the four image fields, **Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
 
 The game title sits at the right of the dialog heading and shows the full name on hover. Image recommendations are centred vertically beside their field labels when there is room on the same line.
 

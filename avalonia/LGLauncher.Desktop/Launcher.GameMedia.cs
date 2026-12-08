@@ -35,6 +35,8 @@ internal sealed partial class Launcher
         var portrait = FieldFor("Portrait artwork", imagesDefault, initial.Portrait, Images, "600 × 900 px recommended (2:3)", SteamGridDbKind.Portrait);
         var logo = FieldFor("Game logo", game.SteamId > 0 ? "Automatic Steam logo" : "Use the game title", initial.Logo, Images,
             "Wide transparent PNG recommended (e.g. 720 × 192 px)", SteamGridDbKind.Logo);
+        var icon = FieldFor("Game icon", "Automatic game icon", initial.Icon, IconFiles,
+            "256 × 256 px transparent PNG recommended", SteamGridDbKind.Icon);
         const string positionLabel = "Recently played logo position";
         var logoPosition = new NumericUpDown
         {
@@ -43,10 +45,8 @@ internal sealed partial class Launcher
         };
         AutomationProperties.SetName(logoPosition, positionLabel);
         var alignment = PreferenceRow(positionLabel, logoPosition, "0 at the top, 50 in the centre, 100 at the bottom.");
-        var icon = FieldFor("Game icon", "Automatic game icon", initial.Icon, IconFiles,
-            "256 × 256 px transparent PNG recommended", SteamGridDbKind.Icon);
         var music = FieldFor("Theme music", game.SteamId > 0 ? "Use an installed Steam soundtrack when matched" : "No theme music", initial.Music, AudioFiles);
-        var fields = new StackPanel { Spacing = 13, Children = { backdrop, portrait, logo, alignment, icon, music } };
+        var fields = new StackPanel { Spacing = 13, Children = { backdrop, portrait, logo, icon, alignment, music } };
         dialog.Body.Children.Add(fields);
         var message = Label("", muted: true);
         message.IsVisible = false;

@@ -296,6 +296,9 @@ internal sealed partial class Launcher
             "The image fields did not explain their recommended sizes or format.");
         var logoPosition = metadata.GetVisualDescendants().OfType<NumericUpDown>().SingleOrDefault();
         Require(logoPosition is { Value: 50 }, "Manage metadata did not default the Recently played logo position to centre.");
+        var iconField = uploads.Single(field => field.FileLabel == "Game icon");
+        Require(logoPosition!.TranslatePoint(default, iconField) is { Y: > 0 },
+            "The logo position control interrupted the image fields.");
         logoPosition!.Value = 25;
         metadata.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitFor(() => !metadata.IsAttachedToVisualTree(), "Saving the logo position did not close Manage metadata.");
