@@ -378,7 +378,7 @@ internal sealed partial class Launcher
         var target = menu.AddAction("Open target folder", () =>
         {
             if (!transfer.LocalTargetAvailable) return;
-            var folder = transfer.IsQbittorrent && !transfer.RemotePayloadComplete
+            var folder = transfer.HasDedicatedQbittorrentTarget && !transfer.RemotePayloadComplete
                 ? Path.GetDirectoryName(transfer.TargetDirectory) ?? transfer.TargetDirectory : transfer.TargetDirectory;
             ShowWebFiles(folder, fromTransfer: true);
         }, "LG.Icon.FolderOpen");
@@ -415,11 +415,14 @@ internal sealed partial class Launcher
             dialog.Body.Children.Add(Label($"Remove keeps partial data in {retained}.", muted: true));
         }
         _ = DialogActions(dialog, "Remove", () => dialog.Close(true), defaultAction: false);
-        dialog.Footer.Children.Add(ActionButton("Remove and delete files", () =>
+        if (transfer.CanDeleteFiles)
         {
-            deleteFiles = true;
-            dialog.Close(true);
-        }, "destructive"));
+            dialog.Footer.Children.Add(ActionButton("Remove and delete files", () =>
+            {
+                deleteFiles = true;
+                dialog.Close(true);
+            }, "destructive"));
+        }
         if (!await ShowModal(dialog) || _closed) return;
         if (deleteFiles && ArchiveProtectsPath(transfer.Snapshot.OutputPath ?? transfer.TargetDirectory))
         {

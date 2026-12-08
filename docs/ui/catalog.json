@@ -1696,12 +1696,13 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Transfers.cs",
-      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Add game, Open target folder, and Open in Files for completed downloads. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
+      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Add game, Open target folder, and Open in Files for completed downloads. The removal dialog keeps files for qBittorrent transfers in shared download folders. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
       "symbols": [
         "BuildWebTransfers",
         "WebMagnetInput",
         "WebAddMagnet",
-        "WebTransferList"
+        "WebTransferList",
+        "ConfirmWebTransferRemoval"
       ],
       "related": [
         "pattern.desktop.web-workspace",

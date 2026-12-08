@@ -24,7 +24,10 @@ internal sealed record QbittorrentServer(string Id, string Address, string Usern
 
 internal sealed record QbittorrentJob(string Id, string ServerId, string[] Hashes, string OwnershipTag, string Name,
     string LocalTarget, string ServerTarget, string? ContentPath, bool HeldForGameplay, bool Submitted = false,
-    string? TargetIdentity = null, bool PayloadComplete = false);
+    string? TargetIdentity = null, bool PayloadComplete = false)
+{
+    internal bool HasDedicatedTarget => String.Equals(Path.GetFileName(LocalTarget), "Loosey-" + Id, StringComparison.OrdinalIgnoreCase);
+}
 
 internal sealed record QbittorrentProfileData(bool Enabled, string? DefaultServer, QbittorrentServer[] Servers, QbittorrentJob[] Jobs);
 

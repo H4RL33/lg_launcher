@@ -587,7 +587,7 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 Capture(Path.Combine(captures, $"qbittorrent-settings-enabled-{width}.png"));
             }
-            await VerifyQbittorrentQueue(target, fixture);
+            await VerifyQbittorrentQueue(target, fixture, captures, sizes);
             useQbittorrent.IsChecked = false;
 
             TextBox FieldNamed(string name) => dialog.GetVisualDescendants().OfType<TextBox>()
@@ -602,7 +602,8 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task VerifyQbittorrentQueue(string target, QbittorrentFixture fixture)
+    private async Task VerifyQbittorrentQueue(string target, QbittorrentFixture fixture, string captures,
+        IEnumerable<(int Width, int Height)> sizes)
     {
         var profile = new QbittorrentProfile(WebDataDirectory);
         var server = profile.DefaultServer ?? throw new InvalidOperationException("The WebUI settings did not survive a reload.");
@@ -614,12 +615,30 @@ internal sealed partial class Launcher
             server.ToLocalPath("/downloads/../child/game.exe") == null,
             "qBittorrent failed to round-trip protected credentials or safely translate the mapped folders.");
         var queue = new WebTransfers(target, WebDataDirectory, qbittorrent: profile);
+        var existing = Path.Combine(target, "existing.exe");
+        await File.WriteAllTextAsync(existing, "Keep this game");
+        fixture.ContentPath = "/downloads";
         const string magnet = "magnet:?xt=urn:btih:" + QbittorrentFixture.Hash;
         await queue.AddMagnetAsync(magnet, target);
         var transfer = queue.Items.Single();
+        Require(transfer.TargetDirectory == target && Directory.GetDirectories(target).Length == 0 &&
+            !transfer.CanDeleteFiles &&
+            !queue.IsQbittorrentDownloadIncomplete(existing) && !queue.IsTorrentPayloadActive(existing),
+            "qBittorrent used a wrapper folder or protected unrelated files before it knew the magnet payload path.");
+        fixture.ContentPath = "/downloads/Torrent folder";
+        await queue.PollQbittorrentAsync(force: true);
+        Require(queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "Torrent folder", "game.exe")) &&
+            !queue.IsQbittorrentDownloadIncomplete(existing),
+            "qBittorrent did not protect the reported contents of a torrent subfolder.");
+        fixture.ContentPath = null;
+        await queue.PollQbittorrentAsync(force: true);
         Require(transfer.IsQbittorrent && transfer.RemoteCommandsAvailable && fixture.Adds == 1 &&
             transfer.Snapshot.Progress is { State: WebDownloadState.Active, Received: 1, Total: 2 } &&
-            queue.IsQbittorrentDownloadIncomplete(Path.Combine(transfer.TargetDirectory, "demo.bin")),
+            queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "demo.bin")) &&
+            queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "demo.bin.!qB")) &&
+            !queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "Torrent folder")) &&
+            !queue.IsQbittorrentDownloadIncomplete(target) && !queue.IsQbittorrentDownloadIncomplete(existing) &&
+            !queue.IsTorrentPayloadActive(existing),
             "The qBittorrent magnet did not report its launcher-owned state and progress.");
 
         try
@@ -643,6 +662,9 @@ internal sealed partial class Launcher
         profile.SaveServer(new("http://127.0.0.1:1/"), "another fixture", "another password", new Version(5, 3), "", "", "");
         queue = new WebTransfers(target, WebDataDirectory, qbittorrent: profile);
         queue.RestoreQbittorrentJobs();
+        Require(queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "demo.bin")) &&
+            !queue.IsQbittorrentDownloadIncomplete(existing),
+            "Restoring qBittorrent jobs did not keep protection scoped to the saved payload path.");
         await queue.PollQbittorrentAsync(force: true);
         var restored = queue.Items.Single();
         Require(restored.Id == transfer.Id && restored.RemoteCommandsAvailable && profile.DefaultServer?.Id != server.Id,
@@ -662,22 +684,65 @@ internal sealed partial class Launcher
         await queue.PollQbittorrentAsync(force: true);
         await WaitFor(() => restored.Snapshot.OutputPath == payload,
             "qBittorrent could not find the local file after the share became available.");
-        Require(!queue.IsQbittorrentDownloadIncomplete(payload) && queue.IsTorrentPayloadActive(restored.TargetDirectory),
+        Require(!queue.IsQbittorrentDownloadIncomplete(payload) && queue.IsTorrentPayloadActive(payload) &&
+            !queue.IsTorrentPayloadActive(existing),
             "A completed seed stayed hidden from local file actions or was not protected from archiving.");
 
-        fixture.ContentPath = fixture.SavePath + "/changed.bin";
+        var confirmation = ConfirmWebTransferRemoval(restored);
+        try
+        {
+            var dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The removal dialog window did not resize.");
+                UpdateLayout();
+                var actions = dialog.Footer.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+                Require(actions.Any(button => Equals(button.Content, "Remove")) &&
+                    actions.All(button => !Equals(button.Content, "Remove and delete files")) &&
+                    dialog.Bounds.Width <= ClientSize.Width && dialog.Bounds.Height <= ClientSize.Height,
+                    "The shared qBittorrent removal options did not fit or offered permanent deletion.");
+                Capture(Path.Combine(captures, $"qbittorrent-remove-shared-{width}.png"));
+            }
+        }
+        finally
+        {
+            ClickWebDialogAction("Cancel");
+            await confirmation;
+        }
+
         try
         {
             await queue.RemoveAsync(restored, deleteFiles: true);
-            Require(false, "qBittorrent accepted file deletion after the payload path changed.");
+            Require(false, "qBittorrent accepted file deletion from the shared destination.");
         }
         catch (IOException)
         {
             Require(fixture.Removals == 0, "A request to delete files escaped ownership validation.");
         }
+        var completedJob = profile.Jobs.Single();
         await queue.RemoveAsync(restored, deleteFiles: false);
-        Require(fixture.Removals == 1 && File.Exists(payload) && profile.Jobs.Count == 0,
+        Require(fixture.Removals == 1 && File.Exists(payload) && File.Exists(existing) && profile.Jobs.Count == 0,
             "Remove did not preserve the qBittorrent payload and retire the saved job.");
+
+        var legacyFolder = "Loosey-" + completedJob.Id;
+        var legacyTarget = Directory.CreateDirectory(Path.Combine(target, legacyFolder)).FullName;
+        var legacyJob = completedJob with
+        {
+            LocalTarget = legacyTarget,
+            ServerTarget = $"/downloads/{legacyFolder}",
+            ContentPath = $"/downloads/{legacyFolder}/demo.bin",
+            PayloadComplete = false,
+        };
+        profile.Put(legacyJob);
+        fixture.Restore(legacyJob);
+        queue.RestoreQbittorrentJobs();
+        await queue.PollQbittorrentAsync(force: true);
+        var legacyTransfer = queue.Items.Single();
+        Require(legacyTransfer.TargetDirectory == legacyTarget && legacyTransfer.CanDeleteFiles && legacyTransfer.RemoteCommandsAvailable &&
+            queue.IsQbittorrentDownloadIncomplete(legacyTarget) && !queue.IsQbittorrentDownloadIncomplete(existing),
+            "A saved qBittorrent job with a dedicated folder lost its original path, controls or protection.");
+        await queue.RemoveAsync(legacyTransfer, deleteFiles: false);
         await queue.StopAsync();
     }
 
@@ -2154,6 +2219,14 @@ internal sealed partial class Launcher
         internal int Stops { get; private set; }
         internal int Removals { get; private set; }
 
+        internal void Restore(QbittorrentJob job)
+        {
+            SavePath = job.ServerTarget;
+            ContentPath = job.ContentPath;
+            Complete = job.PayloadComplete;
+            _tag = job.OwnershipTag;
+        }
+
         internal async Task<string> Respond(string path, StreamReader request, int contentLength, CancellationToken token)
         {
             if (path.StartsWith("/qbt/api/v2/torrents/info?hashes=", StringComparison.Ordinal))
@@ -2180,9 +2253,10 @@ internal sealed partial class Launcher
                 var parts = body.Split("\r\n");
                 var tagIndex = Array.FindIndex(parts, part => part.EndsWith("name=tags", StringComparison.Ordinal));
                 var pathIndex = Array.FindIndex(parts, part => part.EndsWith("name=savepath", StringComparison.Ordinal));
-                Require(tagIndex >= 0 && pathIndex >= 0 && parts[pathIndex + 2].StartsWith("/downloads/Loosey-", StringComparison.Ordinal) &&
-                    body.Contains("name=category\r\n\r\nLoosey Launcher", StringComparison.Ordinal),
-                    "The qBittorrent fixture submission did not use the explicit mapping and existing category.");
+                Require(tagIndex >= 0 && pathIndex >= 0 && parts[pathIndex + 2] == "/downloads" &&
+                    body.Contains("name=category\r\n\r\nLoosey Launcher", StringComparison.Ordinal) &&
+                    body.Contains("name=contentLayout\r\n\r\nOriginal", StringComparison.Ordinal),
+                    "The qBittorrent fixture submission did not use the selected folder, original layout and existing category.");
                 SavePath = parts[pathIndex + 2];
                 _tag = parts[tagIndex + 2];
                 Adds++;

@@ -37,6 +37,8 @@ Implemented using the Microsoft Edge WebView2 runtime, performance is good, and 
 
 Open downloads from the browser in the built-in transfer manager to track progress, an ETA, and even open torrent files and magnet links to use either Loosey Launcher's built-in experimental torrent client, or connect to an external qBittorrent instance!
 
+New qBittorrent transfers download into the folder you choose and retain the torrent's original layout. Removing these transfers from Loosey keeps their files in place.
+
 You can mark a transfer as a game download to add it to your library. As it downloads, colour fills the game tile and its sidebar icon from left to right. The tile's bottom progress bar uses the artwork's accent colour when artwork accents are enabled.
 
 ### Archiving
