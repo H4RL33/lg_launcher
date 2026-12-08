@@ -1318,7 +1318,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Groups playtime recording and clearing, independent game and collection tile sizing, game tile visibility, date format, game metadata and music, the Recently played window, and recent RSS.",
+      "summary": "Groups playtime recording and clearing, game and collection tile sizing, game tile visibility, unfinished download blur and strength, date format, game metadata and music, the Recently played window, and recent RSS.",
       "symbols": [
         "BuildLibrarySettings",
         "GameTileColumns",

@@ -18,6 +18,8 @@ The optional `UsePreviewUpdates` preference records the Next preview opt-in. Fre
 
 The optional `CollectionTileColumns` and `CollectionTileMinimumWidth` preferences store the same two values for the Collections overview independently. Desktop defaults to ten columns and 162 px when those fields are absent.
 
+`DisableDownloadArtworkBlur` stores the opt-out for downloading portraits. `DownloadArtworkBlurStrength` accepts 25, 50, 75, or 100 percent. Missing or unsupported values use 50 percent, and disabling the effect retains the saved strength.
+
 The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the browser’s confirmation opt-in. Optional Web preferences provide defaults for older profiles, including enabled uBO Lite, pop-up blocking, a visible single tab, IPv4 DHT, a stop ratio of 1.0, hidden files, and filename extensions. The RSS internal-browser and internal-download-manager preferences both default to off. [Web settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
 
 Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.

@@ -246,6 +246,16 @@ internal sealed partial class Launcher
                 value => prefs.RecentlyPlayedMonths = value, null));
         recentlyPlayed.MinWidth = 112;
         recentlyPlayed.HorizontalAlignment = HorizontalAlignment.Right;
+        var blurStrength = BuildChoicePicker("Download blur strength", LauncherPreferences.DownloadBlurStrengthChoices,
+            prefs.EffectiveDownloadBlurStrength, value => $"{value}%",
+            value => SavePreference(prefs.DownloadArtworkBlurStrength,
+                value == LauncherPreferences.DefaultDownloadBlurStrength ? null : (int?)value,
+                strength => prefs.DownloadArtworkBlurStrength = strength, ResetDownloadPortraits));
+        blurStrength.Width = 100;
+        blurStrength.HorizontalAlignment = HorizontalAlignment.Right;
+        var blurStrengthRow = PreferenceRow("Download blur strength", blurStrength);
+        BindPreferenceAvailability(blurStrengthRow, blurStrengthRow,
+            () => prefs.DisableDownloadArtworkBlur ? "Turn on Blur unfinished downloads to adjust the strength." : null);
         return new StackPanel
         {
             Spacing = 14,
@@ -286,6 +296,9 @@ internal sealed partial class Launcher
                         PreferenceToggle("Show playtime caption", "Show tracked time below game artwork.",
                             !prefs.HideTilePlaytime, value => prefs.HideTilePlaytime = !value,
                             overrideReason: () => TrackPlaytime ? null : "Turn on Track playtime to show captions."),
+                        PreferenceToggle("Blur unfinished downloads", "Soften the grayscale part of a downloading game cover.",
+                            !prefs.DisableDownloadArtworkBlur, value => prefs.DisableDownloadArtworkBlur = !value, ResetDownloadPortraits),
+                        blurStrengthRow,
                         PreferenceChoice("Columns", TileColumnChoices, GameTileColumns, "",
                             value => SavePreference(prefs.TileColumns, value == DefaultTileColumns ? (int?)null : value,
                                 count => prefs.TileColumns = count, null)),

@@ -273,6 +273,8 @@ namespace LGLauncher
     {
         internal const int DefaultRecentlyPlayedMonths = 3;
         internal const int MaximumRecentlyPlayedMonths = 12;
+        internal const int DefaultDownloadBlurStrength = 50;
+        internal static readonly int[] DownloadBlurStrengthChoices = [25, 50, 75, 100];
 
         [DataMember(EmitDefaultValue = false)] public bool OptimizeFetchedArtwork { get; set; }
         [DataMember] public string InterfaceFont { get; set; }
@@ -293,6 +295,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool HideTilePlaytime { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HomeReadyToPlayOnly { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTileModIndicator { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableDownloadArtworkBlur { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? DownloadArtworkBlurStrength { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileColumns { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileMinimumWidth { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? CollectionTileColumns { get; set; }
@@ -345,6 +349,10 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public List<RssSubscription> RssFeeds { get; set; }
 
         public LauncherPreferences() { UseGameLogos = ShowStoreTags = ShowRecentRss = true; }
+
+        internal int EffectiveDownloadBlurStrength =>
+            DownloadArtworkBlurStrength is { } strength && DownloadBlurStrengthChoices.Contains(strength)
+                ? strength : DefaultDownloadBlurStrength;
 
         internal int RecentlyPlayedWindow =>
             RecentlyPlayedMonths is >= 1 and <= MaximumRecentlyPlayedMonths ? RecentlyPlayedMonths.Value : DefaultRecentlyPlayedMonths;

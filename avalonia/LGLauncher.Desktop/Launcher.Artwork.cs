@@ -35,7 +35,7 @@ internal sealed partial class Launcher
     private readonly Dictionary<string, WeakReference<Bitmap>> _customPortraits = [];
     private readonly Dictionary<string, Task<Bitmap?>> _customPortraitRequests = [];
     private readonly ConditionalWeakTable<Bitmap, Bitmap> _archivedPortraits = new();
-    private readonly ConditionalWeakTable<Bitmap, DownloadPortrait> _downloadPortraits = new();
+    private ConditionalWeakTable<Bitmap, DownloadPortrait> _downloadPortraits = new();
     private readonly Dictionary<(int Id, bool Portrait), Task<Bitmap?>> _cardImageRequests = [];
     private readonly HashSet<(int Id, bool Portrait)> _attemptedCardImages = [];
     private readonly HashSet<int> _attemptedBackdrops = [];
@@ -589,7 +589,10 @@ internal sealed partial class Launcher
             if (picture == null || _closed || token.IsCancellationRequested) return;
             if (game.SetupTransferId != null && game.Archive == null)
             {
-                var portrait = await Task.Run(() => _downloadPortraits.GetValue(picture, PrepareDownloadPortrait), token);
+                var prefs = _library.Preferences;
+                var strength = prefs.DisableDownloadArtworkBlur ? 0 : prefs.EffectiveDownloadBlurStrength;
+                var cache = _downloadPortraits;
+                var portrait = await Task.Run(() => cache.GetValue(picture, bitmap => PrepareDownloadPortrait(bitmap, strength)), token);
                 if (_closed || token.IsCancellationRequested) return;
                 card.MonochromeArtwork = portrait.Monochrome;
                 if (!_library.Preferences.DisableArtworkAccent && portrait.Accent is { } accent)
@@ -604,7 +607,9 @@ internal sealed partial class Launcher
 
     private sealed record DownloadPortrait(Bitmap Monochrome, Color? Accent);
 
-    private static unsafe DownloadPortrait PrepareDownloadPortrait(Bitmap source)
+    private void ResetDownloadPortraits() => _downloadPortraits = new();
+
+    private static unsafe DownloadPortrait PrepareDownloadPortrait(Bitmap source, int strength)
     {
         const int sampleSide = 32;
         var sourceSize = source.PixelSize;
@@ -618,10 +623,11 @@ internal sealed partial class Launcher
         var sample = new byte[stride * sampleSize.Height];
         for (var y = 0; y < sampleSize.Height; y++)
             new ReadOnlySpan<byte>((byte*)pixels.Address + y * pixels.RowBytes, stride).CopyTo(sample.AsSpan(y * stride, stride));
-        return new DownloadPortrait(BlurDownloadArtwork(source), ArtworkAccent.FromPixels(sample));
+        var monochrome = strength == 0 ? DesaturateArtwork(source, dim: false) : BlurDownloadArtwork(source, strength);
+        return new DownloadPortrait(monochrome, ArtworkAccent.FromPixels(sample));
     }
 
-    private static Bitmap BlurDownloadArtwork(Bitmap source)
+    private static Bitmap BlurDownloadArtwork(Bitmap source, int strength)
     {
         using var monochrome = DesaturateArtwork(source, dim: false);
         using var pixels = monochrome.Lock();
@@ -630,7 +636,7 @@ internal sealed partial class Launcher
         if (!input.InstallPixels(info, pixels.Address, pixels.RowBytes)) return DesaturateArtwork(source, dim: false);
         using var result = new SKBitmap(info);
         using var canvas = new SKCanvas(result);
-        var radius = Math.Clamp(Math.Max(info.Width, info.Height) / 45f, 1.5f, 12f);
+        var radius = Math.Clamp(Math.Max(info.Width, info.Height) / 45f, 1.5f, 12f) * strength / 100;
         using var blur = SKImageFilter.CreateBlur(radius, radius, SKShaderTileMode.Clamp);
         using var paint = new SKPaint { ImageFilter = blur };
         canvas.Clear(SKColors.Transparent);

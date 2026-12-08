@@ -1401,6 +1401,38 @@ internal sealed partial class Launcher
         WriteTransferArtwork("portraits", 180, 180);
         WriteTransferArtwork("icons", 32, 32);
         InvalidateEntry(pendingGame);
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        var blurSwitch = PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(toggle => AutomationProperties.GetName(toggle) == "Blur unfinished downloads");
+        var blurStrength = PageBody.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Download blur strength");
+        Require(blurSwitch.IsChecked == true && AutomationProperties.GetHelpText(blurStrength) == "Current value 50%",
+            "Download blur did not default to the softer strength.");
+        blurSwitch.IsChecked = false;
+        Require(!blurStrength.IsEffectivelyEnabled, "Turning off download blur left its strength picker enabled.");
+        blurStrength.BringIntoView();
+        UpdateLayout();
+        Capture(Path.Combine(captures, "download-blur-disabled.png"));
+        blurSwitch.IsChecked = true;
+        Require(blurStrength.IsEffectivelyEnabled, "Turning on download blur did not enable its strength picker.");
+        var settingsSize = (Width, Height);
+        foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => FitVerificationWindow(size.Item1, size.Item2)).Distinct())
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The download blur settings did not resize.");
+            blurStrength.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"download-blur-settings-{width}.png"));
+        }
+        (Width, Height) = settingsSize;
+        UpdateLayout();
+        await ChoosePreference(blurStrength, "100%");
+        blurSwitch.IsChecked = false;
+        blurSwitch.IsChecked = true;
+        Require(AutomationProperties.GetHelpText(blurStrength) == "Current value 100%",
+            "Toggling download blur discarded the selected strength.");
         Navigate(Page.Home);
         var homeLibrary = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
         var initialSize = ClientSize;
@@ -1454,6 +1486,22 @@ internal sealed partial class Launcher
             "The portrait did not keep an empty progress bar while the transfer size was unknown.");
         knownSize = true;
         received = 256;
+
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(toggle => AutomationProperties.GetName(toggle) == "Blur unfinished downloads").IsChecked = false;
+        var savedBlur = _store.Load().Preferences;
+        Require(savedBlur.DisableDownloadArtworkBlur && savedBlur.DownloadArtworkBlurStrength == 100,
+            "The disabled blur state and selected strength did not persist together.");
+        Navigate(Page.Home);
+        homeLibrary = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
+        homeLibrary.BringIntoView();
+        await WaitFor(() => homeLibrary.GetVisualDescendants().OfType<GameCard>().Any(card =>
+            card.Title == pendingGame.Title && card.MonochromeArtwork != null && card.DownloadProgress == 25),
+            "The unblurred download portrait did not load after changing the setting.");
+        var unblurredCard = homeLibrary.GetVisualDescendants().OfType<GameCard>().Single(card => card.Title == pendingGame.Title);
+        VerifyTransferArtwork(unblurredCard, "transfer-portrait-blur-off.png", blurEnabled: false);
 
         var archived = new Game { Title = "Archived artwork fixture", SteamId = pendingGame.SteamId, Archive = new GameArchiveRecord() };
         var archivedEntry = GetEntry(archived);
@@ -1571,7 +1619,7 @@ internal sealed partial class Launcher
             jpeg.SaveTo(file);
         }
 
-        void VerifyTransferArtwork(Control control, string fileName, int colourEighth = 1, int grayEighth = 3)
+        void VerifyTransferArtwork(Control control, string fileName, int colourEighth = 1, int grayEighth = 3, bool blurEnabled = true)
         {
             var capture = Path.Combine(captures, fileName);
             CaptureControl(control, capture);
@@ -1584,8 +1632,8 @@ internal sealed partial class Launcher
             {
                 var sharpContrast = StripeContrast(image.Width * colourEighth / 8);
                 var blurredContrast = StripeContrast(image.Width * grayEighth / 8);
-                Require(sharpContrast > 100 && blurredContrast < 25,
-                    $"The unfinished half was not softened while the revealed portrait stayed sharp. Sharp {sharpContrast}, blurred {blurredContrast}.");
+                Require(sharpContrast > 100 && (blurEnabled ? blurredContrast < 25 : blurredContrast > 35),
+                    $"Portrait detail did not match the blur setting. Sharp {sharpContrast}, grayscale {blurredContrast}.");
             }
 
             int StripeContrast(int x)
