@@ -14,33 +14,50 @@ internal sealed partial class Launcher
 {
     private async Task VerifyGameMetadata(string preview)
     {
+        VerifyPendingSteamTitles();
         VerifyArtworkDecodeLimits(Path.GetDirectoryName(preview)!);
         await VerifySharedSteamHeaderCancellation();
         await VerifyGameMedia(preview);
         var preferences = _library.Preferences;
         var restoreLogos = preferences.UseGameLogos;
         var restoreStoreTags = preferences.ShowStoreTags;
+        var restoreArtworkAccent = preferences.DisableArtworkAccent;
         var restoreSize = new Size(Width, Height);
         var view = new HistoryEntry(new ViewLocation(_page, _collection, _game, _rssOpenArticle), _offset, ContentScroll.Offset);
         var game = new Game { Title = "Logo verification", SteamId = Int32.MaxValue, Genres = ["Action", "Adventure", "Racing", "Simulation"] };
         game.TagSteamId = game.SteamId;
         game.SteamTags = ["Story Rich", "Sci-fi"];
         var cache = Path.Combine(_store.ArtworkDirectory, "logos", game.SteamId.ToString(CultureInfo.InvariantCulture) + ".png");
+        var backdrop = Path.Combine(_store.ArtworkDirectory, "backdrops", game.SteamId.ToString(CultureInfo.InvariantCulture) + ".jpg");
         Require(!File.Exists(cache), "The reserved logo fixture file already exists.");
         Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(backdrop)!);
         using (var image = new SKBitmap(120, 30, SKColorType.Bgra8888, SKAlphaType.Premul))
         {
             image.Erase(SKColors.Transparent);
-            image.SetPixel(60, 15, SKColors.White);
+            using var canvas = new SKCanvas(image);
+            using var font = new SKFont(SKTypeface.Default, 15);
+            using var paint = new SKPaint { Color = SKColors.LightCoral, IsAntialias = true };
+            canvas.DrawText("LOGO FIXTURE", 3, 23, SKTextAlign.Left, font, paint);
+            image.SetPixel(56, 14, SKColors.Red);
+            image.SetPixel(63, 14, SKColors.Red);
             using var png = image.Encode(SKEncodedImageFormat.Png, 100);
             using var file = File.Create(cache);
             png.SaveTo(file);
+        }
+        using (var image = new SKBitmap(640, 360))
+        {
+            image.Erase(SKColors.Crimson);
+            using var jpeg = image.Encode(SKEncodedImageFormat.Jpeg, 95);
+            using var file = File.Create(backdrop);
+            jpeg.SaveTo(file);
         }
 
         try
         {
             preferences.UseGameLogos = false;
             preferences.ShowStoreTags = true;
+            preferences.DisableArtworkAccent = false;
             ShowHistoryEntry(new HistoryEntry(new ViewLocation(Page.Game, Game: game)), animate: false);
             Require(GameTitle.IsVisible && !GameLogo.IsVisible && _gameLogoRequest == null,
                 "Disabling game logos did not display the text title without a lookup.");
@@ -94,6 +111,19 @@ internal sealed partial class Launcher
                 "Re-enabling store tags did not show them again.");
             await CaptureStats("matched");
 
+            await WaitFor(() => _detailsRequest == null && _artworkAccent.HasValue, "The game artwork accent did not load.");
+            var accent = _artworkAccent;
+            Require(cachedLogo is Bitmap originalLogo && !IsGrayscale(originalLogo), "The fixture logo did not contain colour.");
+            game.Archive = new GameArchiveRecord();
+            Render();
+            await WaitFor(() => _detailsRequest == null && _gameLogoRequest == null && _artworkArchived &&
+                GameLogo.Source is Bitmap logo && IsGrayscale(logo), "The archived game logo did not desaturate.");
+            Require(_artworkAccent == accent, "The archived game lost its original artwork accent.");
+            await CaptureStats("archived");
+            game.Archive = null;
+            Render();
+            Require(ReferenceEquals(GameLogo.Source, cachedLogo), "Restoring the game did not reuse its colour logo.");
+
             game.GenreSteamId = game.SteamId;
             Require(NeedsSteamGenres(game), "A previously capped Steam record did not qualify for a backfill.");
             game.SteamGenresComplete = true;
@@ -115,10 +145,12 @@ internal sealed partial class Launcher
         {
             preferences.UseGameLogos = restoreLogos;
             preferences.ShowStoreTags = restoreStoreTags;
+            preferences.DisableArtworkAccent = restoreArtworkAccent;
             Width = restoreSize.Width;
             Height = restoreSize.Height;
             ShowHistoryEntry(view, animate: false);
             File.Delete(cache);
+            File.Delete(backdrop);
         }
 
         async Task CaptureStats(string match)
@@ -131,6 +163,37 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"game-stats-{match}-{fitted.Width}.png"));
             }
+        }
+    }
+
+    private void VerifyPendingSteamTitles()
+    {
+        const int id = Int32.MaxValue - 1;
+        var pending = new Game
+        {
+            Title = "Game_ Ultimate", Path = "", SteamId = id, SetupTransferId = "pending-title",
+            SetupTransferAutoTitle = true, DetailsSteamId = id
+        };
+        var renamed = new Game
+        {
+            Title = "Custom game name", Path = "", SteamId = id, SetupTransferId = "custom-title",
+            SetupTransferAutoTitle = false
+        };
+        _library.Games.AddRange([pending, renamed]);
+        try
+        {
+            Require(GameTransfer(pending) == null && SaveGameDetails(id,
+                new SteamGameDetails([], [], null, "Steam Game"), refresh: false), "Pending Steam title backfill did not save.");
+            var saved = _store.Load().Games;
+            Require(saved.Single(game => game.Id == pending.Id) is { Title: "Steam Game", SetupTransferAutoTitle: false } &&
+                saved.Single(game => game.Id == renamed.Id).Title == renamed.Title,
+                "Steam title backfill lost an explicit title or needed a live transfer.");
+        }
+        finally
+        {
+            _library.Games.Remove(pending);
+            _library.Games.Remove(renamed);
+            Save();
         }
     }
 

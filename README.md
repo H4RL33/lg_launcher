@@ -35,11 +35,13 @@ Implemented using the Microsoft Edge WebView2 runtime, performance is good, and 
 
 Open downloads from the browser in the built-in transfer manager to track progress, an ETA, and even open torrent files and magnet links to use either Loosey Launcher's built-in experimental torrent client, or connect to an external qBittorrent instance!
 
-You can also mark a transfer as a game download, in which case it'll be added to your library, and download progress shown there too.
+You can mark a transfer as a game download to add it to your library. As it downloads, colour fills the game tile and its sidebar icon from left to right. The tile's bottom progress bar uses the artwork's accent colour when artwork accents are enabled.
 
 ### Archiving
 
 Archive games you want to keep without leaving them installed. Store the lossless archive beside the game folder or in a separate folder, such as on a bulk-storage drive. Set your defaults in **Settings → Storage**, then choose the location, algorithm and effort for each game when you select **Archive**.
+
+Storage shows how much space game archives use on the profile drive and on each other drive with a recorded archive.
 
 Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory. Set a preset or custom compression memory budget in Storage or in the Archive dialog, or use system memory with a 4 GiB reserve.
 
@@ -49,11 +51,13 @@ On Windows, enable **Use my Windows account as owner on restore** in **Settings 
 
 Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.
 
-The sidebar groups archived titles under **Archived**, below **Collections**.
+The sidebar groups archived titles under **Archived**, below **Collections**, and shows their icons in grayscale.
 
 Request Archive on more games while an archive is running to add them to **Operations**. Drag the handles to change the queued order or use Up and Down on a focused handle.
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
+
+In **Settings → Storage → Artwork**, **Optimize fetched artwork** reduces the size of downloaded Steam images. Use the trash button to clear optimized downloads. Steam can fetch them again as you browse, and imported artwork stays in your library.
 
 Use the folder-watch indicator in the footer to manage or rescan the watched library folder. **Operations** shows progress and lets you cancel a scan. **Items for review** opens Discoveries.
 
@@ -97,6 +101,8 @@ Mods are downloaded once via the launcher's mods settings menu, and deployed as 
 For those with extensive game libraries, Loosey Launcher supports organising your library into as many collections as you wish!
 
 Create manual collections to manually add or remove games, or create dynamic collections to include games based on a configurable set of rules such as genre, tags, developer, or scale!
+
+In **Settings → Library → Collection Tiles**, set the maximum columns and minimum tile width for the Collections overview. The overview uses fewer columns as the window narrows and keeps the cards at a 5:4 ratio. Game tiles have their own layout settings.
 
 ## Install on Windows
 

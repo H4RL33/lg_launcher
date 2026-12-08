@@ -277,6 +277,8 @@ internal sealed partial class Launcher
         Field(body, "Game title", title);
         var executable = ModalTextField(game.Path, "Executable");
         var selectedTransfer = game.SetupTransferId == null ? null : GameTransfer(game);
+        var automaticTransferTitle = UsesTransferTitle(game) ? title.Text?.Trim() : null;
+        var transferTitleFromSteam = false;
         var browse = ActionButton("Browse", async () =>
         {
             string? start;
@@ -296,10 +298,12 @@ internal sealed partial class Launcher
                     null, item => item?.Snapshot.Name ?? "Installed executable", item =>
                     {
                         selectedTransfer = item;
+                        transferTitleFromSteam = false;
                         pathField.IsEnabled = item == null;
                         if (item != null)
                         {
-                            title.Text = Path.GetFileNameWithoutExtension(item.Snapshot.Name);
+                            automaticTransferTitle = TransferSuggestedTitle(item);
+                            title.Text = automaticTransferTitle;
                             executable.Clear();
                         }
                         return true;
@@ -344,7 +348,15 @@ internal sealed partial class Launcher
             body.Children.Add(playtimeError);
         }
         var app = ModalTextField(game.SteamId > 0 ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null, "Steam App ID");
-        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token);
+        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token,
+            match =>
+            {
+                if (selectedTransfer == null && game.SetupTransferId == null || automaticTransferTitle == null ||
+                    title.Text?.Trim() != automaticTransferTitle || String.IsNullOrWhiteSpace(match.Title)) return;
+                automaticTransferTitle = match.Title;
+                transferTitleFromSteam = true;
+                title.Text = automaticTransferTitle;
+            });
         var savedGenreText = String.Join(", ", game.GenreNames);
         var genreField = ModalTextField(savedGenreText, "Genres");
         genreField.PlaceholderText = "Genres, separated by commas";
@@ -463,7 +475,7 @@ internal sealed partial class Launcher
                 return;
             }
             var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
-            var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome);
+            var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
             var previousClassification = (game.Scale, game.AddedUtc);
@@ -498,6 +510,7 @@ internal sealed partial class Launcher
             game.SetupTransferId = pending ? transferId : null;
             game.SetupTransferFolder = pending ? game.SetupTransferFolder ?? selectedTransfer?.TargetDirectory : null;
             game.SetupTransferOutcome = pending ? game.SetupTransferOutcome : null;
+            game.SetupTransferAutoTitle = pending ? !transferTitleFromSteam && name == automaticTransferTitle : null;
             if (pending && selectedTransfer is { Snapshot: { } snapshot })
             {
                 if (snapshot.OutputPath != null)
@@ -540,7 +553,7 @@ internal sealed partial class Launcher
             if (!Save())
             {
                 (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
-                (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome) = previousSetup;
+                (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle) = previousSetup;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
                 (game.Scale, game.AddedUtc) = previousClassification;
@@ -559,8 +572,8 @@ internal sealed partial class Launcher
             if (steamIdChanged)
             {
                 _attemptedTags.Remove(id);
-                _attemptedGameDetails.Remove(id);
             }
+            if (steamIdChanged || pending && UsesTransferTitle(game)) _attemptedGameDetails.Remove(id);
             Status(adding ? "Added " + name + " to your library." : "Game updated.");
             InvalidateEntry(game);
             dialog.Close(true);
@@ -612,7 +625,7 @@ internal sealed partial class Launcher
     }
 
     private void WireSteamAppSearch(StackPanel body, TextBox app, TextBox title,
-        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime)
+        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime, Action<SteamMatch> selected)
     {
         app.MaxLength = 150;
         app.PlaceholderText = "App ID or game title";
@@ -643,6 +656,7 @@ internal sealed partial class Launcher
         matches.SelectionChanged += (_, _) =>
         {
             if (matches.SelectedItem is not SteamMatch match) return;
+            selected(match);
             app.Text = match.Id.ToString(CultureInfo.InvariantCulture);
             app.Focus();
         };

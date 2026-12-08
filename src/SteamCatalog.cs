@@ -29,7 +29,7 @@ namespace LGLauncher
         }
     }
 
-    internal sealed record SteamGameDetails(List<string> Developers, List<string> Publishers, DateTime? ReleaseDate);
+    internal sealed record SteamGameDetails(List<string> Developers, List<string> Publishers, DateTime? ReleaseDate, string Title);
 
     internal sealed class SteamCatalog
     {
@@ -312,7 +312,7 @@ namespace LGLauncher
                 DateTime.TryParseExact(date, new[] { "d MMM, yyyy", "MMM d, yyyy", "d MMM yyyy", "MMM d yyyy" },
                     CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var parsed))
                 releaseDate = DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
-            return new SteamGameDetails(Names("developers"), Names("publishers"), releaseDate);
+            return new SteamGameDetails(Names("developers"), Names("publishers"), releaseDate, (Get(data, "name") as string)?.Trim());
 
             List<string> Names(string key) => (Get(data, key) as object[] ?? Array.Empty<object>()).OfType<string>()
                 .Select(value => value.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

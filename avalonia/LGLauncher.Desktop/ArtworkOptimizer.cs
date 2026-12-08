@@ -22,6 +22,7 @@ internal sealed class ArtworkOptimizer(string artworkDirectory, object publishLo
     {
         public double Percent => Original == 0 ? 0 : 100d * Reclaimed / Original;
     }
+    internal sealed record Removal(IReadOnlyList<string> Paths, bool IsPartial);
 
     internal static bool IsFileError(Exception error) =>
         error is IOException or UnauthorizedAccessException or InvalidDataException;
@@ -63,6 +64,14 @@ internal sealed class ArtworkOptimizer(string artworkDirectory, object publishLo
         catch (JsonException) { return null; }
     }
 
+    private static Receipt? MatchingReceipt(string artworkPath, string receiptPath)
+    {
+        var receipt = ReadReceipt(receiptPath);
+        return receipt?.Stored != null && receipt.Original >= receipt.Stored.Size && receipt.Stored == Stamp.Read(artworkPath)
+            ? receipt
+            : null;
+    }
+
     internal Reduction Savings()
     {
         long original = 0;
@@ -72,14 +81,42 @@ internal sealed class ArtworkOptimizer(string artworkDirectory, object publishLo
         {
             try
             {
-                var receipt = ReadReceipt(ReceiptPath(path)!);
-                if (receipt?.Stored == null || receipt.Stored != Stamp.Read(path) || receipt.Original < receipt.Stored.Size) continue;
+                var receipt = MatchingReceipt(path, ReceiptPath(path)!);
+                if (receipt == null) continue;
                 original += receipt.Original;
                 reclaimed += receipt.Original - receipt.Stored.Size;
             }
             catch (Exception error) when (IsFileError(error)) { }
         }
         return new(original, reclaimed);
+    }
+
+    internal Removal DeleteOptimized()
+    {
+        var removed = new List<string>();
+        var partial = false;
+        if (!RegularDirectory(_receipts)) return new(removed, partial);
+        try
+        {
+            foreach (var path in FetchedFiles())
+            {
+                try
+                {
+                    var receiptPath = ReceiptPath(path)!;
+                    lock (publishLock)
+                    {
+                        if (MatchingReceipt(path, receiptPath) is not { } receipt || receipt.Original == receipt.Stored.Size)
+                            continue;
+                        File.Delete(path);
+                        removed.Add(path);
+                        File.Delete(receiptPath);
+                    }
+                }
+                catch (Exception error) when (IsFileError(error)) { partial = true; }
+            }
+        }
+        catch (Exception error) when (IsFileError(error)) { partial = true; }
+        return new(removed, partial);
     }
 
     internal void Process(string path, CancellationToken token)
