@@ -114,7 +114,7 @@ Exercises Edit game against an injected Steam genre lookup. It checks that the m
 
 Playtime coverage checks that untouched fields retain the exact saved seconds. It also checks invalid minute input, rollback while the profile file is locked, and a successful retry with the original launch timestamp. The Windows return-from-play fixture tracks a process after changing its total in the editor and verifies that the session adds to the saved duration.
 
-The fixture opens Manage metadata from Edit game and captures its four file controls at 730, 1230, and 1600 pixels wide. At each width it checks the game title’s alignment with the modal heading and the vertical centring of the recommendations beside their field labels. It checks that pending Edit game fields survive dismissal.
+The fixture opens Manage metadata from Edit game and captures its five file controls at 730, 1230, and 1600 pixels wide. At each width it checks the game title’s alignment with the modal heading and the vertical centring of the recommendations beside their field labels. At 730 pixels it captures the lower fields after vertical scrolling. It checks that pending Edit game fields survive dismissal.
 
 The game save fixture locks the profile’s temporary save file to exercise a failed Add game and Edit game. It checks the draft, the stored and in-memory library, discovery and Steam retry state, and the successful Edit game retry after release of the lock. It captures the error at all three widths.
 
@@ -155,9 +155,11 @@ Uses a generated logo and a test game to verify cache reuse, title fallback, met
 
 Generated artwork checks verify height-limited thumbnails, the resolution of a 2:3 portrait, and rejection of a source over the dimension limit. The Steam cache validator accepts the generated image and rejects truncated and oversized inputs. An isolated shared-header fixture cancels the Game Details wait while a card is waiting and verifies that the card receives the image.
 
-The import fixture uses generated images and WAV, MP3, Ogg Vorbis, and Opus files. It checks the recommended image sizes, filename persistence after reopening, that compressed imports preserve the track length, and that a failed import removes staged files from read-only sources. The unmatched game’s custom portrait refreshes both manual and dynamic collection mosaics on Home. Clearing the portrait restores their normal fallbacks. A local Steam album fixture checks duplicate library paths and exact and ambiguous track matches.
+The import fixture uses generated images and WAV, MP3, Ogg Vorbis, and Opus files. It checks the recommended image sizes, filename persistence after reopening, that compressed imports preserve the track length, and that a failed import removes staged files from read-only sources. The unmatched game’s custom portrait refreshes both manual and dynamic collection mosaics on Home. Its ICO updates an already-bound Library row and clearing it restores the automatic icon. Clearing the portrait restores the mosaics' normal fallbacks. A local Steam album fixture checks duplicate library paths and exact and ambiguous track matches.
 
 The theme playback fixture uses a silent WAV to check the selection delay, intermediate fade volumes in both directions, and cancellation when the user skips a game or playback stops before the delay elapses.
+
+The SteamGridDB fixture opens the picker from Manage metadata using generated artwork and an injected transport. It checks highest-score selection, three- and four-column reflow, pagination, and the managed import of a portrait and game icon when metadata is saved. It also checks automatic exact title selection and keyboard selection from fuzzy title suggestions. It captures the portrait and icon grids at 730, 1230, and 1600 window units wide and the open suggestions dropdown at 1230.
 
 - **Depends on** `Launcher.GameLogos.cs`, genre and tag helpers, the game detail controls and menu builder, profile fixtures, SkiaSharp image creation, and verifier helpers.
 - **Used by** the main migration verifier to protect metadata rendering and the refresh affordance.

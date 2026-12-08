@@ -383,7 +383,7 @@ internal sealed partial class WebTransfers
         torrents.FirstOrDefault(torrent => MatchesHash(job, torrent) && torrent.HasTag(job.OwnershipTag));
 
     private static Task<QbittorrentTransferSession> ConnectQbittorrentAsync(QbittorrentServer server, CancellationToken token) =>
-        QbittorrentTransferSession.ConnectAsync(server.Endpoint, server.Username, QbittorrentPassword.Unprotect(server.PasswordBlob), token);
+        QbittorrentTransferSession.ConnectAsync(server.Endpoint, server.Username, WindowsProtectedSecret.Unprotect(server.PasswordBlob), token);
 
     private async Task RunQbittorrentCommand(Func<CancellationToken, Task> command)
     {

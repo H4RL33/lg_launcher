@@ -265,7 +265,7 @@ internal sealed partial class Launcher
             Require(gameTitlePosition.X >= headingPosition.X + heading.Bounds.Width &&
                 Math.Abs(metadata.Bounds.Width - gameTitlePosition.X - gameTitle.Bounds.Width - headingPosition.X) < 1 &&
                 VerticallyCentred(heading, gameTitle, metadata), "The game title was not aligned at the right of the metadata heading.");
-            foreach (var field in uploads.Take(3))
+            foreach (var field in uploads.Where(field => field.FileLabel != "Theme music"))
             {
                 var fieldLabels = field.GetVisualDescendants().OfType<TextBlock>().ToArray();
                 var fieldHeading = fieldLabels.Single(text => text.Text == field.FileLabel);
@@ -274,15 +274,31 @@ internal sealed partial class Launcher
                     $"The recommendation for {field.FileLabel} was not centred beside its heading.");
             }
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"manage-metadata-{size.Item1}.png"));
+            if (size.Item1 == 730)
+            {
+                var mediaScroll = metadata.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Single(control => ReferenceEquals(control.Content, metadata.Body));
+                Require(mediaScroll.Extent.Height > mediaScroll.Viewport.Height && mediaScroll.Extent.Width <= mediaScroll.Viewport.Width + 1,
+                    "The narrow metadata body did not scroll vertically within the modal.");
+                mediaScroll.Offset = new Vector(0, mediaScroll.Extent.Height - mediaScroll.Viewport.Height);
+                await Task.Delay(85);
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, "manage-metadata-730-scrolled.png"));
+                mediaScroll.Offset = default;
+            }
         }
-        Require(uploads.Select(field => field.FileLabel).SequenceEqual(["Backdrop artwork", "Portrait artwork", "Game logo", "Theme music"]),
+        Require(uploads.Select(field => field.FileLabel)
+            .SequenceEqual(["Backdrop artwork", "Portrait artwork", "Game logo", "Game icon", "Theme music"]),
             "Manage metadata did not show upload controls for all supported media.");
-        var advice = uploads.Take(3).Select(field => field.GetVisualDescendants().OfType<TextBlock>()
+        var advice = uploads.Take(4).Select(field => field.GetVisualDescendants().OfType<TextBlock>()
             .Single(text => text.Text?.Contains("recommended", StringComparison.Ordinal) == true).Text).ToArray();
         Require(advice[0]!.Contains("16:9", StringComparison.Ordinal) && advice[1]!.Contains("2:3", StringComparison.Ordinal) &&
-            advice[2]!.Contains("transparent PNG", StringComparison.Ordinal), "The image fields did not explain their recommended sizes or format.");
+            advice[2]!.Contains("transparent PNG", StringComparison.Ordinal) && advice[3]!.Contains("256 × 256", StringComparison.Ordinal),
+            "The image fields did not explain their recommended sizes or format.");
         var logoPosition = metadata.GetVisualDescendants().OfType<NumericUpDown>().SingleOrDefault();
         Require(logoPosition is { Value: 50 }, "Manage metadata did not default the Recently played logo position to centre.");
+        var iconField = uploads.Single(field => field.FileLabel == "Game icon");
+        Require(logoPosition!.TranslatePoint(default, iconField) is { Y: > 0 },
+            "The logo position control interrupted the image fields.");
         logoPosition!.Value = 25;
         metadata.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitFor(() => !metadata.IsAttachedToVisualTree(), "Saving the logo position did not close Manage metadata.");

@@ -28,7 +28,7 @@ Optional game properties store the added date, manual tags, scale, and Steam rel
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
-Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
+Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
@@ -148,3 +148,9 @@ RSS matching normalizes Unicode and punctuation, matches whole phrases case-inse
 Social entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates game starts, incoming friend requests, and request acceptances by kind, recipient, and event ID.
 
 [Source](../../src/LauncherNotifications.cs)
+
+## `src/SteamGridDbClient.cs`
+
+[Source](../../src/SteamGridDbClient.cs) · [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
+
+Queries the authenticated SteamGridDB API for game title matches and static artwork by Steam App ID or SteamGridDB game ID. It uses the icons endpoint for square game icons. Results are sorted by score or pixel area. The client limits request time and response size, accepts exact SteamGridDB image hosts including the current `cdn2.steamgriddb.com`, and fetches images without the API key. The Windows desktop client blocks redirects for these requests. Core fixtures use an injected HTTP transport.

@@ -37,6 +37,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string CustomPortraitFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoFileName { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string CustomIconId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string CustomIconFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? RecentLogoPosition { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFile { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFileName { get; set; }
@@ -277,6 +279,7 @@ namespace LGLauncher
         internal static readonly int[] DownloadBlurStrengthChoices = [25, 50, 75, 100];
 
         [DataMember(EmitDefaultValue = false)] public bool OptimizeFetchedArtwork { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SteamGridDbKeyBlob { get; set; }
         [DataMember] public string InterfaceFont { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }

@@ -12,6 +12,8 @@ Manage each game's artworks, logos, tags, genres, and more through intuitive int
 
 Loosey Launcher stores manually entered metadata and copies of imported artwork and theme music in your Windows profile at `%LOCALAPPDATA%\LG Launcher`. After saving, you can move or delete the original media files.
 
+Use **Browse SteamGridDB** in **Manage metadata** to choose a community portrait, backdrop, logo, or game icon. Configure your personal SteamGridDB API key from **Settings → Storage → Artwork** or the first time you browse. Selected artwork is stored locally when you save the metadata. The **Game icon** field also accepts a local ICO, PNG, JPEG, or BMP file. Clear it to restore the automatic icon.
+
 ### Playtime Tracking, Last Played Date, and Recently Played
 
 Automatically add game-time to each game when finished with your session, and edit game-time anytime to keep your records up-to-date.

@@ -18,6 +18,77 @@ internal static class CoreTests
         Console.WriteLine("PASS " + message);
     }
 
+    private static async Task VerifySteamGridDb()
+    {
+        var handler = new SteamGridDbFixture();
+        using var transport = new HttpClient(handler);
+        var service = new SteamGridDbClient(transport);
+        var matches = await service.SearchAsync("Fixture / Edition", "fixture-key", CancellationToken.None);
+        Check(matches.Single().Name == "Fixture", "SteamGridDB resolves a title for manual confirmation");
+        var artwork = await service.ArtworkAsync(SteamGridDbKind.Portrait, 620, true, "fixture-key", CancellationToken.None);
+        Check(artwork.Select(item => item.Id).SequenceEqual(new[] { 2, 1 }),
+            "SteamGridDB puts the highest score first and excludes landscapes and untrusted image URLs");
+        Check(SteamGridDbClient.OrderArtwork(artwork, largest: true).First().Id == 1,
+            "SteamGridDB can sort the same results by resolution");
+        foreach (var (id, useSteamId) in new[] { (620, true), (12, false) })
+        {
+            var icons = await service.ArtworkAsync(SteamGridDbKind.Icon, id, useSteamId, "fixture-key", CancellationToken.None);
+            Check(icons.Select(item => item.Id).SequenceEqual(new[] { 6, 5 }),
+                $"SteamGridDB lists square icons by {(useSteamId ? "Steam App ID" : "title match")}");
+        }
+        await using var image = new MemoryStream();
+        await service.CopyImageAsync(artwork[0].Image, image, 4, CancellationToken.None);
+        Check(image.Length == 4 && handler.ImageRequests == 1, "SteamGridDB fetches images without forwarding the API key");
+        try
+        {
+            await service.CopyImageAsync(artwork[0].Image, Stream.Null, 3, CancellationToken.None);
+            Check(false, "An oversized SteamGridDB image must be rejected");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "SteamGridDB enforces the encoded image size limit");
+        }
+    }
+
+    private sealed class SteamGridDbFixture : HttpMessageHandler
+    {
+        public int ImageRequests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Missing request URI.");
+            if (uri.Host is "cdn.steamgriddb.com" or "cdn2.steamgriddb.com")
+            {
+                if (request.Headers.Authorization != null) throw new InvalidOperationException("The API key reached the image CDN.");
+                ImageRequests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("test") });
+            }
+            if (!Equals(request.Headers.Authorization, new AuthenticationHeaderValue("Bearer", "fixture-key")))
+                throw new InvalidOperationException("The API request did not carry the SteamGridDB key.");
+            var json = uri.AbsolutePath switch
+            {
+                "/api/v2/search/autocomplete/Fixture%20%2F%20Edition" => """{"success":true,"data":[{"id":12,"name":"Fixture"}]}""",
+                "/api/v2/grids/steam/620" => """
+                    {"success":true,"data":[
+                      {"id":1,"score":4,"width":600,"height":900,"url":"https://cdn.steamgriddb.com/grid/one.png","thumb":"https://cdn.steamgriddb.com/thumb/one.png"},
+                      {"id":2,"score":8,"width":400,"height":600,"url":"https://cdn2.steamgriddb.com/grid/two.png","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
+                      {"id":3,"score":99,"width":920,"height":430,"url":"https://cdn.steamgriddb.com/grid/wide.png","thumb":"https://cdn.steamgriddb.com/thumb/wide.png"},
+                      {"id":4,"score":88,"width":600,"height":900,"url":"https://cdn2.steamgriddb.com.example.com/untrusted.png","thumb":"https://cdn2.steamgriddb.com/thumb/bad.png"}
+                    ]}
+                    """,
+                "/api/v2/icons/steam/620" or "/api/v2/icons/game/12" => """
+                    {"success":true,"data":[
+                      {"id":5,"score":3,"width":256,"height":256,"url":"https://cdn2.steamgriddb.com/icon/one.png","thumb":"https://cdn2.steamgriddb.com/thumb/one.png"},
+                      {"id":6,"score":7,"width":128,"height":128,"url":"https://cdn2.steamgriddb.com/icon/two.ico","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
+                      {"id":7,"score":99,"width":640,"height":360,"url":"https://cdn2.steamgriddb.com/icon/wide.png","thumb":"https://cdn2.steamgriddb.com/thumb/wide.png"}
+                    ]}
+                    """,
+                _ => throw new InvalidOperationException("Unexpected SteamGridDB request URI.")
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
+    }
+
     private static void VerifyArchiveProfile(string root)
     {
         var directory = Directory.CreateDirectory(Path.Combine(root, "archive-profile")).FullName;
@@ -269,6 +340,7 @@ internal static class CoreTests
         try
         {
             QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
+            VerifySteamGridDb().GetAwaiter().GetResult();
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
             CommunityClientTests.Run(Check).GetAwaiter().GetResult();
             ReviewSystemSpecsTests.Run(Check).GetAwaiter().GetResult();
