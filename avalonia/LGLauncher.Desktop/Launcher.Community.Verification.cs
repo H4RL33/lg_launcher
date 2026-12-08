@@ -134,8 +134,21 @@ internal sealed partial class Launcher
             await hub;
 
             fixture.FullPageMedia = await Task.Run(() => EncodeCommunityAttachment(originalPath, CancellationToken.None));
+            var logoPath = Path.Combine(folder, "catalogue-logo.png");
+            using (var logo = new SKBitmap(290, 62, SKColorType.Bgra8888, SKAlphaType.Premul))
+            {
+                logo.Erase(SKColors.Transparent);
+                using var canvas = new SKCanvas(logo);
+                using var font = new SKFont(SKTypeface.Default, 39);
+                using var paint = new SKPaint { Color = SKColors.LightGoldenrodYellow, IsAntialias = true };
+                canvas.DrawText("CATALOGUE", 6, 48, SKTextAlign.Left, font, paint);
+                using var png = logo.Encode(SKEncodedImageFormat.Png, 100);
+                using var file = File.Create(logoPath);
+                png.SaveTo(file);
+            }
+            fixture.FullPageLogo = await Task.Run(() => EncodeCatalogueArtwork(logoPath, 900, CancellationToken.None));
             await VerifyCommunityPages(game, fixture, captures, sizes);
-            await VerifyOwnProfilePlaytime(game, fixture, captures, sizes);
+            await VerifyOwnProfilePlaytime(game, fixture, captures, sizes, originalPath, logoPath);
         }
         finally
         {
@@ -163,18 +176,35 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task VerifyOwnProfilePlaytime(Game game, CommunityFixture fixture, string captures, (int Width, int Height)[] sizes)
+    private async Task VerifyOwnProfilePlaytime(Game game, CommunityFixture fixture, string captures,
+        (int Width, int Height)[] sizes, string heroFile, string logoFile)
     {
         var now = DateTime.UtcNow;
-        var legacy = new Game { Title = "Legacy playtime", PlaySeconds = 7200, LastPlayedUtc = now.AddHours(-1) };
+        var legacy = new Game
+        {
+            Title = "Legacy playtime", PlaySeconds = 7200, LastPlayedUtc = now.AddHours(-1),
+            CustomArtworkId = Guid.NewGuid().ToString("N"), CustomLogoId = Guid.NewGuid().ToString("N")
+        };
         var expired = new Game { Title = "Expired playtime", LastPlayedUtc = now.AddDays(-15) };
         expired.RecordTrackedPlaytime(1800, now.AddDays(-15));
         _library.Games.AddRange([legacy, expired]);
         fixture.ShowOwnProfile = true;
+        var previousLogos = _library.Preferences.UseGameLogos;
+        var heroPath = _store.CustomArtworkPath(legacy.CustomArtworkId)!;
+        var logoPath = _store.CustomArtworkPath(legacy.CustomLogoId)!;
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(heroPath)!);
+            File.Copy(heroFile, heroPath);
+            File.Copy(logoFile, logoPath);
+            _library.Preferences.UseGameLogos = true;
+            Navigate(Page.Home);
+            await WaitFor(ShowsLocalLayers, "The Home shelf did not layer the local non-Steam hero and logo.");
+            Capture(Path.Combine(captures, "community-home-local-banner.png"));
+
             OpenCommunityProfile();
             await WaitFor(() => GamePlaytime(game.Title) != null, "The owner profile's Recently played did not load.");
+            await WaitFor(ShowsLocalLayers, "The owner profile did not layer the local non-Steam hero and logo.");
             Require(GamePlaytime(game.Title) == "Playtime last two weeks: 1 h 30 min",
                 "The owner profile discarded its published playtime when the local title had only legacy totals.");
             Require(GamePlaytime(legacy.Title) == "Playtime last two weeks: No session history yet",
@@ -193,9 +223,15 @@ internal sealed partial class Launcher
         finally
         {
             fixture.ShowOwnProfile = false;
+            _library.Preferences.UseGameLogos = previousLogos;
             _library.Games.Remove(legacy);
             _library.Games.Remove(expired);
+            File.Delete(heroPath);
+            File.Delete(logoPath);
         }
+
+        bool ShowsLocalLayers() => PageBody.GetVisualDescendants().OfType<LandscapeGameCard>().Any(card =>
+            card.Title == legacy.Title && card is { Artwork: not null, Logo: not null });
 
         string? GamePlaytime(string title) => PageBody.GetVisualDescendants().OfType<StackPanel>()
             .FirstOrDefault(panel => panel.Children.OfType<TextBlock>().Any(label => label.Text == title))?
@@ -277,6 +313,10 @@ internal sealed partial class Launcher
             FindPageButton("Fourth fixture game") == null, "Recently played did not show its two-week time, review, and three-game limit.");
         Require(PageBody.GetVisualDescendants().OfType<LandscapeGameCard>().Count(card => card.Width == 176 && !card.IsArchived) == 3,
             "Recently played did not render three large, full-colour cards.");
+        var catalogueCard = PageBody.GetVisualDescendants().OfType<LandscapeGameCard>()
+            .Single(card => card.Title == CommunityFixture.NonSteamTitle);
+        await WaitFor(() => catalogueCard is { Artwork: not null, Logo: not null },
+            "The peer profile did not layer the approved non-Steam hero and logo.");
         var friends = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(section => Equals(section.Header, "Friends"));
         var friendAvatar = friends.GetVisualDescendants().OfType<SocialAvatarView>().Single(avatar =>
             AutomationProperties.GetName(avatar) == "Fixture Friend avatar");
@@ -299,6 +339,21 @@ internal sealed partial class Launcher
                 ContentScroll.Offset = default;
             }
         }
+        PressPageButton(catalogueCard);
+        await WaitFor(() =>
+        {
+            var banner = PageBody.GetVisualDescendants().OfType<Border>().FirstOrDefault(control => control.Name == "CommunityGameBanner");
+            return banner?.GetVisualDescendants().OfType<Image>().Count(image => image.Source != null) == 2;
+        }, "The non-Steam Hub did not display a hero and a logo in the same banner.");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The non-Steam Hub did not resize.");
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"community-page-catalogue-banner-{width}.png"));
+        }
+        MoveInHistory(-1);
+        await WaitFor(() => TextVisible("A profile from the fixture."), "Back from the non-Steam Hub did not restore the profile.");
         MoveInHistory(-1);
         await WaitFor(() => TextVisible("Image 1 of 2"), "Back from the profile did not restore the gallery.");
 
@@ -510,10 +565,12 @@ internal sealed partial class Launcher
     private sealed class CommunityFixture(uint appId) : HttpMessageHandler
     {
         internal const int ProfileBytes = 65_560;
+        internal const string NonSteamTitle = "Fixture catalogue game";
         private CommunityScreenshot? _post;
         internal bool RejectUploadForQuota { get; set; }
         internal byte[]? Uploaded { get; private set; }
         internal CommunityMedia? FullPageMedia { get; set; }
+        internal CommunityMedia? FullPageLogo { get; set; }
         internal bool RejectFullPagePublish { get; set; }
         internal List<Guid> FullPageCreateRequests { get; } = [];
         internal int FullPageFeedLoads { get; private set; }
@@ -521,6 +578,7 @@ internal sealed partial class Launcher
         internal bool ShowOwnProfile { get; set; }
         internal JsonElement? CatalogueOffer { get; private set; }
         private readonly Guid _gameId = Guid.NewGuid();
+        private readonly Guid _nonSteamGameId = Guid.NewGuid();
         private readonly Guid _authorId = Guid.NewGuid();
         private readonly Guid _friendId = Guid.NewGuid();
         private readonly Guid _galleryId = Guid.NewGuid();
@@ -609,6 +667,8 @@ internal sealed partial class Launcher
         private HttpResponseMessage CommunityResponse(string path, JsonElement body)
         {
             var action = body.GetProperty("action").GetString();
+            var nonSteam = body.TryGetProperty("gameId", out var gameId) && gameId.ValueKind == JsonValueKind.String &&
+                gameId.GetGuid() == _nonSteamGameId;
             var gallery = new CommunityPost(_galleryId, _gameId, _authorId, "Fixture Player", "gallery", "A gallery of captures",
                 "A few favorite places from the game.", "public", _created, true, 2, null, null);
             var poll = new CommunityPost(_pollId, _gameId, _authorId, "Fixture Player", "poll", "Which route?",
@@ -619,8 +679,13 @@ internal sealed partial class Launcher
                     "I enjoyed the game and would recommend it.", "recommended", "Example GPU", "Steam", 3600, null), null, null);
 
             if (path == "/v1/community/catalogue" && action == "resolve")
-                return Json(new CommunityGameResult(new CommunityGame(_gameId, appId, "Fixture Community Game",
-                    "Explore the handcrafted world and share your discoveries with the community.", new DateOnly(2025, 8, 6), "Windows")));
+                return Json(new CommunityGameResult(nonSteam
+                    ? new CommunityGame(_nonSteamGameId, null, NonSteamTitle, "A non-Steam title from the fixture.", null, null,
+                        HasBanner: true, HasLogo: true)
+                    : new CommunityGame(_gameId, appId, "Fixture Community Game",
+                        "Explore the handcrafted world and share your discoveries with the community.", new DateOnly(2025, 8, 6), "Windows")));
+            if (path == "/v1/community/catalogue" && action == "artwork" && nonSteam)
+                return Json(body.GetProperty("kind").GetString() == "logo" ? FullPageLogo! : FullPageMedia!);
             if (path == "/v1/community/catalogue" && action == "search") return Json(new CommunityGameList([]));
             if (path == "/v1/community/catalogue" && action == "submit")
             {
@@ -630,7 +695,9 @@ internal sealed partial class Launcher
             if (path == "/v1/community/reviews")
             {
                 if (action == "own") return Json(new CommunityReviewResult(null));
-                if (action == "list") return Json(new CommunityReviewList([review], new CommunityReviewSummary(1, 0, 0), null));
+                if (action == "list") return Json(nonSteam
+                    ? new CommunityReviewList([], new CommunityReviewSummary(0, 0, 0), null)
+                    : new CommunityReviewList([review], new CommunityReviewSummary(1, 0, 0), null));
             }
             if (path == "/v1/community/posts")
             {
@@ -638,7 +705,8 @@ internal sealed partial class Launcher
                 {
                     case "list":
                         FullPageFeedLoads++;
-                        return Json(new CommunityPostList(_createdPost is { } created ? [created, gallery, poll] : [gallery, poll], null));
+                        return Json(new CommunityPostList(nonSteam ? [] :
+                            _createdPost is { } created ? [created, gallery, poll] : [gallery, poll], null));
                     case "media":
                         return Json(FullPageMedia!);
                     case "profile":
@@ -662,7 +730,7 @@ internal sealed partial class Launcher
                             null, false, null, null, null,
                             [
                                 new CommunityPlayedGame(_gameId, "Fixture Community Game", _created, appId, 5400, _reviewId),
-                                new CommunityPlayedGame(Guid.NewGuid(), "Second fixture game", _created.AddDays(-1)),
+                                new CommunityPlayedGame(_nonSteamGameId, NonSteamTitle, _created.AddDays(-1)),
                                 new CommunityPlayedGame(Guid.NewGuid(), "Third fixture game", _created.AddDays(-2)),
                                 new CommunityPlayedGame(Guid.NewGuid(), "Fourth fixture game", _created.AddDays(-3))
                             ],

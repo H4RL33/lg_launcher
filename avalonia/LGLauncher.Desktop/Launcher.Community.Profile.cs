@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using LGLauncher.Components;
 
 namespace LGLauncher;
@@ -184,7 +185,7 @@ internal sealed partial class Launcher
             AutomationProperties.SetName(picture, title);
             Click(picture, navigate);
             picture.DetachedFromVisualTree += (_, _) => ReleaseRecentlyPlayedMedia(picture);
-            _ = LoadRecentlyPlayedMedia(picture, steamId, local?.CustomArtworkId, local?.CustomLogoId, token, profileLogos: true);
+            _ = LoadProfileArtwork();
             var gameTitle = Label(title);
             gameTitle.FontWeight = FontWeight.SemiBold;
             var duration = seconds switch
@@ -207,6 +208,36 @@ internal sealed partial class Launcher
             var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 10, Children = { picture, labels } };
             Grid.SetColumn(labels, 1);
             return row;
+
+            async Task LoadProfileArtwork()
+            {
+                await LoadRecentlyPlayedMedia(picture, steamId, local?.CustomArtworkId, local?.CustomLogoId, token, profileLogos: true);
+                if (steamId > 0 || gameId is not { } id || token.IsCancellationRequested ||
+                    (picture.Artwork != null && picture.Logo != null)) return;
+                try
+                {
+                    var result = await client.CommunityCommand<CommunityGameResult>(session, "catalogue",
+                        new { action = "resolve", gameId = id }, token);
+                    if (result.Game is not { SteamAppId: null } game || token.IsCancellationRequested) return;
+                    var hero = LoadLayer(picture.Artwork == null && game.HasBanner, "banner");
+                    var logo = LoadLayer(picture.Logo == null && game.HasLogo, "logo");
+                    await Task.WhenAll(hero, logo);
+                    var heroImage = await hero;
+                    var logoImage = await logo;
+                    if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession))
+                    {
+                        heroImage?.Dispose();
+                        logoImage?.Dispose();
+                        return;
+                    }
+                    if (heroImage != null) picture.Artwork = heroImage;
+                    if (logoImage != null) picture.Logo = logoImage;
+
+                    Task<Bitmap?> LoadLayer(bool missing, string kind) => missing
+                        ? ReadCommunityArtwork(client, session, id, kind, token) : Task.FromResult<Bitmap?>(null);
+                }
+                catch (Exception error) when (IsCommunityError(error)) { }
+            }
 
             void AddReviewLink(Guid targetGameId, Guid postId)
             {

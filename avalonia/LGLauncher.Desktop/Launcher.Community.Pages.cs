@@ -305,19 +305,40 @@ internal sealed partial class Launcher
     private Control CommunityGameArtwork(int appId, Game? local, string title, CancellationToken pageToken,
         SocialAccountsClient client, SocialSession session, CommunityGame? game)
     {
-        var banner = new Image { Height = 142, Stretch = Stretch.UniformToFill, ClipToBounds = true };
+        var banner = appId > 0
+            ? new Image { Height = 142, Stretch = Stretch.UniformToFill, ClipToBounds = true }
+            : new CommunityThumbnail { Stretch = Stretch.UniformToFill };
         AutomationProperties.SetName(banner, $"{title} artwork");
         var frame = new Border
         {
-            Name = "CommunityGameBanner", IsVisible = false, BorderThickness = new Thickness(0, 0, 0, 1), Child = banner
+            Name = "CommunityGameBanner", IsVisible = false, BorderThickness = new Thickness(0, 0, 0, 1)
         };
         frame.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
-        frame.SizeChanged += (_, args) =>
+        Image? logo = null;
+        if (appId > 0)
         {
-            if (args.WidthChanged && args.NewSize.Width > 0)
-                banner.Height = args.NewSize.Width * 215 / 460;
-        };
+            frame.Child = banner;
+            frame.SizeChanged += (_, args) =>
+            {
+                if (args.WidthChanged && args.NewSize.Width > 0)
+                    banner.Height = args.NewSize.Width * 215 / 460;
+            };
+        }
+        else
+        {
+            logo = new Image
+            {
+                Name = "CommunityGameBannerLogo", Stretch = Stretch.Uniform, MaxHeight = 76,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+            };
+            var logoSlot = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("3*,2*"), Margin = new Thickness(16, 0), Children = { logo }
+            };
+            frame.Child = new Grid { Children = { banner, logoSlot } };
+        }
         Bitmap? ownedBanner = null;
+        Bitmap? ownedLogo = null;
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(pageToken);
         var token = lifetime.Token;
         frame.AttachedToVisualTree += (_, _) => _ = Load();
@@ -328,6 +349,9 @@ internal sealed partial class Launcher
             banner.Source = null;
             ownedBanner?.Dispose();
             ownedBanner = null;
+            if (logo != null) logo.Source = null;
+            ownedLogo?.Dispose();
+            ownedLogo = null;
         };
         return frame;
 
@@ -335,7 +359,8 @@ internal sealed partial class Launcher
         {
             try
             {
-                if (game is { HasBanner: true }) ownedBanner = await ReadOfferedArtwork(game.Id, "banner");
+                if (game is { HasBanner: true })
+                    ownedBanner = await ReadCommunityArtwork(client, session, game.Id, "banner", token);
                 // Steam's store header usually includes the title, unlike the library hero.
                 var steamHeader = ownedBanner == null && appId > 0 ? await EnsureHeader(appId, token) : null;
                 if (ownedBanner == null && steamHeader == null && local?.CustomArtworkId is { } custom &&
@@ -351,26 +376,37 @@ internal sealed partial class Launcher
                 }
                 banner.Source = ownedBanner ?? steamHeader;
                 frame.IsVisible = banner.Source != null;
+                if (logo == null || !frame.IsVisible) return;
+                var picture = game is { HasLogo: true }
+                    ? await ReadCommunityArtwork(client, session, game.Id, "logo", token) : null;
+                picture ??= await DecodeRecentlyPlayedBitmap(_store.CustomArtworkPath(local?.CustomLogoId), 500, 150, false, token);
+                if (token.IsCancellationRequested)
+                {
+                    picture?.Dispose();
+                    return;
+                }
+                logo.Source = ownedLogo = picture;
             }
             catch (Exception error) when (IsCommunityError(error) || IsArtworkError(error)) { }
         }
+    }
 
-        async Task<Bitmap?> ReadOfferedArtwork(Guid id, string kind)
+    private static async Task<Bitmap?> ReadCommunityArtwork(SocialAccountsClient client, SocialSession session, Guid id,
+        string kind, CancellationToken token)
+    {
+        try
         {
-            try
+            var media = await client.CommunityCommand<CommunityMedia>(session, "catalogue", new { action = "artwork", gameId = id, kind }, token);
+            if (media.MediaType != SocialAccountsClient.AvifMediaType || media.Data.Length > 1_335_000) return null;
+            return await Task.Run(() =>
             {
-                var media = await client.CommunityCommand<CommunityMedia>(session, "catalogue", new { action = "artwork", gameId = id, kind }, token);
-                if (media.MediaType != SocialAccountsClient.AvifMediaType || media.Data.Length > 1_335_000) return null;
-                return await Task.Run(() =>
-                {
-                    using var png = new MemoryStream(CommunityScreenshotImage.AvifPreview(Convert.FromBase64String(media.Data)));
-                    return new Bitmap(png);
-                }, token);
-            }
-            catch (Exception error) when (IsCommunityError(error) || IsArtworkError(error) || error is FormatException)
-            {
-                return null;
-            }
+                using var png = new MemoryStream(CommunityScreenshotImage.AvifPreview(Convert.FromBase64String(media.Data)));
+                return new Bitmap(png);
+            }, token);
+        }
+        catch (Exception error) when (IsCommunityError(error) || IsArtworkError(error) || error is FormatException)
+        {
+            return null;
         }
     }
 

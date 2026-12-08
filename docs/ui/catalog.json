@@ -1241,7 +1241,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Shows all games in the saved month window, newest first, and manages artwork and logos near the shelf viewport.",
+      "summary": "Shows all games in the saved month window, newest first, and manages artwork and logos near the shelf viewport. Non-Steam cards can layer a saved logo over a saved hero.",
       "symbols": ["AddRecentlyPlayedShelf", "RecentlyPlayedRow", "LoadRecentlyPlayedMedia"],
       "related": ["component.landscape-game-card", "pattern.desktop.home-shelves", "pattern.desktop.library-settings"]
     },
@@ -1390,7 +1390,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
-      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, community activity, and friends with avatars or placeholders aligned to the Friends heading. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, community activity, and friends with avatars or placeholders aligned to the Friends heading. Non-Steam cards can layer approved catalogue heroes and logos. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
       "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage"],
       "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
     },
@@ -1435,7 +1435,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs",
-      "summary": "Shows a responsive feed of up to three columns with full-width image previews and a 500-DIP maximum card width. The game information has a full-width banner, a divider, and inline review summaries. The page title offers Create and F5 refreshes the feed.",
+      "summary": "Shows a responsive feed of up to three columns with full-width image previews and a 500-DIP maximum card width. The game panel has a full-width banner, a divider, and inline review summaries. A non-Steam banner layers a logo over the hero. The page title offers Create and F5 refreshes the feed.",
       "symbols": ["BuildCommunityHub", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout", "CommunityGameBanner"],
       "related": ["pattern.desktop.game-details", "style.section", "token.surface", "pattern.desktop.capture-manager", "pattern.desktop.community-post", "pattern.desktop.community-composer", "pattern.desktop.community-catalogue"]
     },

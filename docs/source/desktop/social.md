@@ -57,6 +57,8 @@ The owner's profile shows saved and currently tracked playtime from this device 
 
 Under Social settings, the profile sharing panel saves the audience for recently played games, activity, and friends. Each supports Only me, Friends only, and Signed-in players. Review playtime sharing is configured separately in each review.
 
+For a non-Steam entry, the profile layers the game's saved logo over its saved hero. If either layer is missing locally, the profile can fill it with approved catalogue artwork for that game. This also supplies both layers on peer profiles for games the viewer has not added to their library.
+
 [Profile page and sharing settings](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Activity.cs`
