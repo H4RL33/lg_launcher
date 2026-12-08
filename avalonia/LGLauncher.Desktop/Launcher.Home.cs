@@ -59,8 +59,12 @@ internal sealed partial class Launcher
             title.VerticalAlignment = VerticalAlignment.Center;
             PageBody.Children.Add(new Grid
             {
-                Name = "HomeLibraryHeader", ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 12,
-                Children = { title, HomeLibrarySortPicker() }
+                Name = "HomeLibraryHeader", ColumnDefinitions = ColumnDefinitions.Parse("Auto,Auto,*"), ColumnSpacing = 12,
+                Children = { title, HomeLibrarySortPicker(), ReadyToPlayToggle() }
+            });
+            PageBody.Children.Add(new ContentControl
+            {
+                Name = "HomeLibraryReadyEmpty", Content = Label("No games ready to play.", muted: true)
             });
             PageBody.Children.Add(HomeLibraryGrid());
         }
@@ -197,6 +201,11 @@ internal sealed partial class Launcher
                         if (image == null) _unavailableGameLogos.Add(steamId);
                     }
                 }
+                if (image != null && card.IsArchived)
+                {
+                    using var original = image;
+                    image = DesaturateArtwork(original);
+                }
                 SetImage(image, picture => card.Logo = picture);
             }
             catch (Exception error) when (IsArtworkError(error)) { }
@@ -294,6 +303,29 @@ internal sealed partial class Launcher
         return picker;
     }
 
+    private ToggleSwitch ReadyToPlayToggle()
+    {
+        const string label = "Ready to play";
+        var prefs = _library.Preferences;
+        var toggle = new ToggleSwitch
+        {
+            IsChecked = prefs.HomeReadyToPlayOnly, OnContent = label, OffContent = label,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left
+        };
+        AutomationProperties.SetName(toggle, label);
+        ToolTip.SetTip(toggle, "Hide archived games and games waiting for download or setup.");
+        Grid.SetColumn(toggle, 2);
+        toggle.IsCheckedChanged += (_, _) =>
+        {
+            var requested = toggle.IsChecked == true;
+            var previous = prefs.HomeReadyToPlayOnly;
+            if (requested != previous && !SavePreference(previous, requested, value => prefs.HomeReadyToPlayOnly = value,
+                () => RefreshHomeLibrarySort(fromSidebar: false)))
+                toggle.IsChecked = previous;
+        };
+        return toggle;
+    }
+
     private void RefreshHomeLibrarySort(bool fromSidebar)
     {
         if (PageBody.Children.OfType<ItemsControl>().FirstOrDefault(view => view.Name == "HomeLibraryGrid") is not { } library) return;
@@ -308,8 +340,17 @@ internal sealed partial class Launcher
         ContentScroll.Offset = scroll;
     }
 
-    private void PopulateHomeLibrary(ItemsControl library, int columns) =>
-        library.ItemsSource = SortedGames(_library.Games, _librarySort).Chunk(columns).ToArray();
+    private void PopulateHomeLibrary(ItemsControl library, int columns)
+    {
+        var games = _library.Preferences.HomeReadyToPlayOnly
+            ? _library.Games.Where(game => game.Archive == null && game.SetupTransferId == null)
+            : _library.Games;
+        var rows = SortedGames(games, _librarySort).Chunk(columns).ToArray();
+        library.ItemsSource = rows;
+        library.IsVisible = rows.Length > 0;
+        if (PageBody.Children.OfType<ContentControl>().FirstOrDefault(label => label.Name == "HomeLibraryReadyEmpty") is { } empty)
+            empty.IsVisible = rows.Length == 0;
+    }
 
     private ItemsControl HomeLibraryGrid()
     {

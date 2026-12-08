@@ -26,7 +26,7 @@ internal sealed partial class Launcher
         {
             while (CanFetch)
             {
-                var id = _library.Games.Where(game => game.SteamId > 0 && !game.HasSteamDetails)
+                var id = _library.Games.Where(game => game.SteamId > 0 && (!game.HasSteamDetails || UsesTransferTitle(game)))
                     .Select(game => game.SteamId).FirstOrDefault(id => !_attemptedGameDetails.Contains(id) && !_steamRefreshes.Contains(id));
                 if (id == 0) break;
                 _attemptedGameDetails.Add(id);
@@ -40,8 +40,10 @@ internal sealed partial class Launcher
                     break;
                 }
                 if (details == null || !CanFetch || _steamRefreshes.Contains(id)) continue;
+                var selectedTitle = _game?.Title;
                 if (!SaveGameDetails(id, details, refresh: false)) break;
-                if (_page is Page.Home or Page.Collections || SearchDropdown.IsVisible) Render();
+                if (_page is Page.Home or Page.Collections || SearchDropdown.IsVisible ||
+                    _page == Page.Game && _game?.Title != selectedTitle) Render();
                 else RenderSidebar();
             }
         }
@@ -50,17 +52,26 @@ internal sealed partial class Launcher
 
     private bool SaveGameDetails(int id, SteamGameDetails details, bool refresh)
     {
-        var entries = _library.Games.Where(game => game.SteamId == id && (refresh || !game.HasSteamDetails))
-            .Select(game => (Game: game, game.DetailsSteamId, game.Developers, game.Publishers, game.ReleaseDate)).ToArray();
+        var entries = _library.Games.Where(game => game.SteamId == id && (refresh || !game.HasSteamDetails || UsesTransferTitle(game)))
+            .Select(game => (Game: game, game.DetailsSteamId, game.Developers, game.Publishers, game.ReleaseDate, game.Title)).ToArray();
         if (entries.Length == 0) return true;
         var previouslyUnsaved = _saveFailed;
         foreach (var entry in entries)
+        {
             (entry.Game.DetailsSteamId, entry.Game.Developers, entry.Game.Publishers, entry.Game.ReleaseDate) =
                 (id, details.Developers, details.Publishers, details.ReleaseDate);
-        if (Save()) return true;
+            if (!String.IsNullOrWhiteSpace(details.Title) && UsesTransferTitle(entry.Game))
+                entry.Game.Title = details.Title;
+        }
+        if (Save())
+        {
+            foreach (var entry in entries.Where(entry => entry.Game.Title != entry.Title))
+                InvalidateEntry(entry.Game);
+            return true;
+        }
         foreach (var entry in entries)
-            (entry.Game.DetailsSteamId, entry.Game.Developers, entry.Game.Publishers, entry.Game.ReleaseDate) =
-                (entry.DetailsSteamId, entry.Developers, entry.Publishers, entry.ReleaseDate);
+            (entry.Game.DetailsSteamId, entry.Game.Developers, entry.Game.Publishers, entry.Game.ReleaseDate, entry.Game.Title) =
+                (entry.DetailsSteamId, entry.Developers, entry.Publishers, entry.ReleaseDate, entry.Title);
         _saveFailed = previouslyUnsaved;
         _attemptedGameDetails.Remove(id);
         return false;

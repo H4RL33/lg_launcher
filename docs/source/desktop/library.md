@@ -17,7 +17,7 @@ Opening an RSS article through navigation or history updates its unread notifica
 
 Recently played landscape cards and library portrait cards use grayscale artwork and the archived badge for archived games. The same cards still open their Game Details. [Game archives](archives.md)
 
-Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
+Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Its saved Ready to play toggle hides archived games and download-linked games still awaiting setup in the Home Library grid. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
 
 The Home library starts loading portraits for one additional row above and below the visible rows, where available. It also prepares the first row as the Library approaches the bottom of the Home viewport.
 

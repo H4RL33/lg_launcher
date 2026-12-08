@@ -233,6 +233,9 @@ internal static class CoreTests
             var matches = new[] { new SteamMatch(41, "Star Voyage 2", null), new SteamMatch(19, "STAR: VOYAGE", null) };
             Check(SteamCatalog.ExactMatch("Star Voyage", matches).Id == 19, "Only normalized exact titles auto-match");
             Check(SteamCatalog.ExactMatch("Aurora", matches) == null, "Similar titles are left unmatched");
+            const string steamDetails = """{"19":{"success":true,"data":{"name":" Star Voyage "}}}""";
+            Check(SteamCatalog.ParseGameDetails(19, steamDetails)?.Title == "Star Voyage" &&
+                SteamCatalog.ParseGameDetails(31, steamDetails) == null, "Pending game titles come from the matched Steam App ID");
             Check(SteamCatalog.ExactMatch("Star Voyage", new[] { matches[1], new SteamMatch(31, "Star Voyage", null) }) == null, "Ambiguous exact titles require manual confirmation");
             var json = "{\"items\":[{\"id\":620,\"name\":\"Portal 2\",\"type\":\"app\",\"tiny_image\":\"https://shared.fastly.steamstatic.com/portal.jpg\"},{\"id\":1,\"name\":\"Bundle\",\"type\":\"bundle\"}]}";
             Check(SteamCatalog.ParseSearch(json).Single().Id == 620, "Store search reads app IDs and skips bundles");

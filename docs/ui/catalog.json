@@ -1198,7 +1198,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Preloads one additional row of portraits on each side of the viewport where available. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position.",
+      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Preloads one additional row of portraits on each side of the viewport where available. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position. The Ready to play switch filters archives and games awaiting setup.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",

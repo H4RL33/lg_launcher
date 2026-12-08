@@ -231,6 +231,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool DisableSocialTools { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableSocialActivitySharing { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTilePlaytime { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool HomeReadyToPlayOnly { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTileModIndicator { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileColumns { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileMinimumWidth { get; set; }

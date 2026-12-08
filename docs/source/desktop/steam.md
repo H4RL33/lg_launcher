@@ -12,7 +12,7 @@ Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 3
 
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
-Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
+Archived game backdrops and logos render in grayscale. Accent sampling uses the original backdrop colours so the game retains its artwork-based accent. Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
 
@@ -123,7 +123,7 @@ Coordinates automatic Steam genre backfill, parses commas in genre entry fields,
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamTags.cs`
 
-Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
+Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
 
 - **Depends on** `SteamCatalog.GetStoreTags`, the profile tag fields and rule evaluation, the genre queue, launcher save/cancellation state, and the `StoreTags` layout host.
 - **Used by** the main window after startup or a game session, Edit game after saving, manual Steam refresh, game detail rendering, and the metadata smoke tests.

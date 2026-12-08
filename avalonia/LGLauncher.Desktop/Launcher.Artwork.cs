@@ -564,7 +564,7 @@ internal sealed partial class Launcher
                 using (picture)
                 using (sample.Glass)
                     return (DesaturateArtwork(picture), sample.Framing,
-                        sample.Glass == null ? null : DesaturateArtwork(sample.Glass), (Color?)null);
+                        sample.Glass == null ? null : DesaturateArtwork(sample.Glass), sample.Accent);
             }, token);
             if (token.IsCancellationRequested || _closed || _page != Page.Game || _game != game || _editingArtwork)
             {

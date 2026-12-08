@@ -299,7 +299,7 @@ internal sealed partial class Launcher
                         pathField.IsEnabled = item == null;
                         if (item != null)
                         {
-                            title.Text = Path.GetFileNameWithoutExtension(item.Snapshot.Name);
+                            title.Text = TransferSuggestedTitle(item);
                             executable.Clear();
                         }
                         return true;
@@ -344,7 +344,13 @@ internal sealed partial class Launcher
             body.Children.Add(playtimeError);
         }
         var app = ModalTextField(game.SteamId > 0 ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null, "Steam App ID");
-        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token);
+        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token,
+            match =>
+            {
+                if (selectedTransfer is { } transfer && title.Text?.Trim() == TransferSuggestedTitle(transfer) &&
+                    !String.IsNullOrWhiteSpace(match.Title))
+                    title.Text = match.Title;
+            });
         var savedGenreText = String.Join(", ", game.GenreNames);
         var genreField = ModalTextField(savedGenreText, "Genres");
         genreField.PlaceholderText = "Genres, separated by commas";
@@ -559,8 +565,8 @@ internal sealed partial class Launcher
             if (steamIdChanged)
             {
                 _attemptedTags.Remove(id);
-                _attemptedGameDetails.Remove(id);
             }
+            if (steamIdChanged || pending && UsesTransferTitle(game)) _attemptedGameDetails.Remove(id);
             Status(adding ? "Added " + name + " to your library." : "Game updated.");
             InvalidateEntry(game);
             dialog.Close(true);
@@ -612,7 +618,7 @@ internal sealed partial class Launcher
     }
 
     private void WireSteamAppSearch(StackPanel body, TextBox app, TextBox title,
-        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime)
+        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime, Action<SteamMatch> selected)
     {
         app.MaxLength = 150;
         app.PlaceholderText = "App ID or game title";
@@ -643,6 +649,7 @@ internal sealed partial class Launcher
         matches.SelectionChanged += (_, _) =>
         {
             if (matches.SelectedItem is not SteamMatch match) return;
+            selected(match);
             app.Text = match.Id.ToString(CultureInfo.InvariantCulture);
             app.Focus();
         };

@@ -370,7 +370,7 @@ internal sealed partial class Launcher
         menu.AddSeparator();
         var addGame = menu.AddAction("Add game", () => EditGame(new Game
         {
-            Title = Path.GetFileNameWithoutExtension(transfer.Snapshot.Name),
+            Title = TransferSuggestedTitle(transfer),
             Path = "",
             SetupTransferId = transfer.Id,
             SetupTransferFolder = transfer.TargetDirectory,
@@ -437,6 +437,11 @@ internal sealed partial class Launcher
     }
 
     private WebTransfer? GameTransfer(Game game) => _webTransfers?.Items.FirstOrDefault(item => item.Id == game.SetupTransferId);
+
+    private static string TransferSuggestedTitle(WebTransfer transfer) => Path.GetFileNameWithoutExtension(transfer.Snapshot.Name).Trim();
+
+    private bool UsesTransferTitle(Game game) => GameTransfer(game) is { } transfer &&
+        String.Equals(game.Title, TransferSuggestedTitle(transfer), StringComparison.Ordinal);
 
     private static string PublishedGameFolder(string? output, string fallback) =>
         output == null ? fallback : Directory.Exists(output) ? output : Path.GetDirectoryName(output) ?? fallback;

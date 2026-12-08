@@ -187,6 +187,7 @@ internal sealed partial class Launcher
                 "The collection picker did not save the new membership.");
         }
         await VerifyHomeOverflow(game, preview);
+        await VerifyReadyToPlayFilter(preview);
         Require(styledGameTip, $"The game tooltip did not use the launcher theme and selected font. Actual: {tipDescription}.");
         Require(SearchBox.VerticalContentAlignment == VerticalAlignment.Center, "The search field did not center its content.");
         SearchBox.Focus();
@@ -732,6 +733,49 @@ internal sealed partial class Launcher
         Require(gaps.All(gap => Math.Abs(gap - inset) < 1),
             $"The menu insets were not uniform. Expected {inset}, measured {string.Join(", ", gaps)}.");
         CaptureControl(menu, preview);
+    }
+
+    private async Task VerifyReadyToPlayFilter(string preview)
+    {
+        var archived = new Game { Title = "Archived filter fixture", Archive = new GameArchiveRecord() };
+        var downloading = new Game { Title = "Downloading filter fixture", SetupTransferId = "ready-filter-fixture" };
+        var originalSize = (Width, Height);
+        _library.Games.AddRange([archived, downloading]);
+        try
+        {
+            Navigate(Page.Home);
+            var header = PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader");
+            var toggle = header.Children.OfType<ToggleSwitch>().Single();
+            var library = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
+            IEnumerable<Game> Cards() => library.Items.Cast<Game[]>().SelectMany(row => row);
+            Require(Cards().Contains(archived) && Cards().Contains(downloading), "Home filtered games with Ready to play off.");
+            toggle.IsChecked = true;
+            Require(Cards().All(game => game.Archive == null && game.SetupTransferId == null) &&
+                _store.Load().Preferences.HomeReadyToPlayOnly, "Ready to play did not filter or save.");
+            var reports = Path.GetDirectoryName(preview)!;
+            foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
+            {
+                var fitted = FitVerificationWindow(width, height);
+                (Width, Height) = fitted;
+                await WaitFor(() => Math.Abs(ClientSize.Width - fitted.Width) < 3, "Ready to play did not resize.");
+                header.BringIntoView();
+                UpdateLayout();
+                Require(toggle.Bounds.Width > 0 && toggle.Bounds.Right <= header.Bounds.Width + 1,
+                    "Ready to play overflowed the Library header.");
+                Capture(Path.Combine(reports, $"home-ready-to-play-{width}.png"));
+            }
+            toggle.IsChecked = false;
+            Require(Cards().Contains(archived) && Cards().Contains(downloading), "Turning off Ready to play did not show all games.");
+        }
+        finally
+        {
+            _library.Games.Remove(archived);
+            _library.Games.Remove(downloading);
+            _library.Preferences.HomeReadyToPlayOnly = false;
+            Save();
+            (Width, Height) = originalSize;
+            Render();
+        }
     }
 
     private async Task VerifyHomeOverflow(Game game, string preview)

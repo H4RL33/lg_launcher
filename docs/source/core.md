@@ -54,7 +54,7 @@ The scan skips links and other volumes, and counts overlapping installed folders
 - **Depends on** — `HttpClient`, `System.Text.Json`, filesystem APIs, Steam Store, Community, and asset endpoints, and the Desktop artwork decode validator.
 - **Used by** — Desktop’s search/matching, game editor, artwork, logos, tags, genres, and refresh partials. `tests/CoreTests.cs` checks local parser fixtures, matching, asset selection, and transactional artwork refresh with injected responses.
 
-Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match.
+Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match. Full Steam details include the title from the matched App ID.
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 
