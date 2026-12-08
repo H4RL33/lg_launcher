@@ -4,6 +4,8 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Navigation.cs`
 
+History entries also store community game, post, composer, and profile destinations. Unavailable signed-out community entries are skipped when traversing history.
+
 Keeps up to 64 in-process view entries for games, collections, and RSS articles. It drops the oldest entry when adding a view at the limit. It records the outer page scroll position and pagination offset, discards forward history on a new route, skips removed entries, and restores focus-related UI state by closing search and cancelling artwork edits or animation as appropriate. Opening game details from an article detaches the reader so its image requests and decoded bitmaps are released. The history entry keeps the article data for a return visit. Navigation refreshes the selected game's [mod status](mods.md). When Browser or Files is active, the same mouse handler directs Back and Forward to the current tab’s or folder view’s history. The folder view also records jumps from Downloads, so Back returns to the transfer list and Forward reopens the destination. [Web navigation](web.md)
 
 Opening an RSS article through navigation or history updates its unread notification after the reader renders.
@@ -17,11 +19,13 @@ Opening an RSS article through navigation or history updates its unread notifica
 
 Recently played landscape cards and library portrait cards use grayscale artwork and the archived badge for archived games. The same cards still open their Game Details. [Game archives](archives.md)
 
-Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Changing the sort from either picker updates the virtualized library rows in place and preserves the Home scroll position. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
+Builds Home from profile data. It places the optional RSS shelf ahead of Recently played, the collections shelf, and the sorted library. The Library heading uses the shared sort picker and synchronizes its order with the sidebar. Its saved Ready to play toggle hides archived games and download-linked games still awaiting setup. Sorting and filtering update the virtualized library rows in place, preserve the Home scroll position, and move visible cards with the shared card transition when motion is enabled. Each portrait row applies movement to a tile wrapper so the card's hover transform can run independently. The number of columns uses the row's available width, including gaps, up to the saved limit. The row retains fractional layout coordinates so rounding each portrait's width cannot push the last portrait beyond the row.
 
-The Home library starts loading portraits for one additional row above and below the visible rows, where available. It also prepares the first row as the Library approaches the bottom of the Home viewport.
+The Home library starts loading portraits for one additional row above and below the visible rows, where available. Archive eligibility checks the executable on disk when the game menu opens, keeping that check out of tile realization. It also prepares the first row as the Library approaches the bottom of the Home viewport.
 
-Recently played lists every game whose launch timestamp falls within the saved month window, newest first. Its 16:9 cards use up to 268 DIP of the available width and show the artwork at full brightness. The left-aligned logo honours Use Game Logos and the position saved in Manage metadata. The fallback title stays centred vertically. The shelf requests and retains bounded artwork near the horizontal viewport, cancels requests when a card leaves that range, and releases artwork when the shelf closes. All three shelves hide horizontal scrollbars and support scrolling with accessible arrows or a horizontal input gesture when a row overflows. RSS supplies header settings and refresh actions.
+Recently played lists every game whose launch timestamp falls within the saved month window, newest first. Its 16:9 cards use up to 268 DIP of the available width and show the artwork at full brightness. For non-Steam games, the card layers the saved logo over the saved backdrop. The left-aligned logo honours Use Game Logos and the position saved in Manage metadata. The fallback title stays centred vertically. The shelf requests and retains bounded artwork near the horizontal viewport, cancels requests when a card leaves that range, and releases artwork when the shelf closes. All three shelves hide horizontal scrollbars and support scrolling with accessible arrows or a horizontal input gesture when a row overflows. RSS supplies header settings and refresh actions.
+
+The Profile recent-games rows reuse the bounded artwork and logo loaders on compact landscape cards. Only Home supplies archived styling to the shared loader. [Profile recent games](social.md#avalonialglauncherdesktoplaunchercommunityprofilecs)
 
 - **Depends on** the main window's page body, card factory and UI helpers, the recent RSS and collection card builders, the shared `LandscapeGameCard` and `SmoothScroll`, and the bounded artwork and logo decoders.
 - **Used by** the main view dispatcher, the RSS partial for its Home shelf, and the smoke tests for overflow, row sizing, and scroll behaviour.
@@ -41,11 +45,11 @@ Virtualizes Home's portrait rows inside the shared page scroller. It calculates 
 
 Builds collection cards and artwork mosaics and implements the searchable picker for manual membership. The picker edits a working selection and changes game memberships only after confirmation. Dynamic cards derive their members from collection rules and expose the rule summary in their tooltips.
 
-The Collections overview chooses its columns from the available page width and fits each complete row across the page. Cards keep a 5:4 aspect ratio and retain their column width in the final row. Fractional cell widths keep the rightmost edge aligned while resizing.
+The Collections overview fits as many columns as the available page width and the saved **Collection Tiles** minimum width allow, up to the saved column limit. Cards keep a 5:4 aspect ratio and retain their column width in the final row. Fractional cell widths keep the rightmost edge aligned while resizing. Home's collection shelf and the manual membership picker use their own layouts. Collection member pages use **Game Tiles** settings.
 
 Home and the collection browser draw up to four mosaic tiles from the collection’s current games. Games with custom portraits take priority. Each tile uses the same custom portrait, Steam portrait, and Steam header fallback as its game card. Saving or clearing a portrait refreshes visible mosaics and applies to later visits.
 
-- **Depends on** `GameCollection.Includes` and `Game.CollectionIds`, the collection rule editor, shared card and context menu controls, the modal helpers, and artwork loading for the mosaics.
+- **Depends on** `GameCollection.Includes` and `Game.CollectionIds`, the collection layout preferences and shared tile-fitting calculation, the collection rule editor, shared card and context menu controls, the modal helpers, and artwork loading for the mosaics.
 - **Used by** the collection browser, `Launcher.Home.cs`, the game context menu, and smoke verification for membership, filtering, and artwork mosaics.
 
 [Collection view source](../../../avalonia/LGLauncher.Desktop/Launcher.Collections.cs) · [Preferences and dialogs](settings.md) · [Steam and artwork](steam.md)
@@ -56,16 +60,16 @@ The sidebar headings use the same semibold title style and a smaller, light-weig
 
 With motion enabled, games on a collection member page that were also visible on the previous page move from their former positions. Changing the sort order still returns to page one. Reduce Motion applies the new order immediately.
 
-## `avalonia/LGLauncher.Desktop/SidebarGamePanel.cs`
+## `avalonia/LGLauncher.Desktop/SidebarRowPanel.cs`
 
-Realizes the sidebar game rows that intersect the shared viewport and one adjacent row on either side where available. Preparing an adjacent row starts the game icon request before the row scrolls into view. The panel keeps a focused row available during scrolling and reuses other containers as they leave the buffer.
+Realizes game and collection rows that intersect the shared sidebar viewport, one adjacent row above where available, and rows up to two standard row heights below. It always prepares at least one adjacent row below a visible row, including when a wrapped transfer row spans the bottom buffer. This lets a usual 50-DIP wheel step reveal prepared rows and starts game icon requests before the rows enter view. Collection rows prepare their bound icon and context menu when realized. The buffer also covers the first rows of an approaching section that is still entirely below the viewport. The panel keeps a focused row available during scrolling and reuses other containers as they leave the buffer.
 
-The panel estimates row positions with the shared standard row height and uses the measured heights of realized rows to account for wrapped transfer status. It stores those measurements for the current list order and available width. Visible rows can anchor the scroll position, and the sidebar’s existing clip controls what is drawn during section transitions.
+The panel estimates row positions with the shared standard row height and uses the measured heights of realized rows to account for wrapped transfer status. It stores those measurements for the current list order and available width. Visible rows can anchor the scroll position. Each list uses the shared scroll clip, so the panel can measure its distance from the viewport before the list enters it. The shared viewport clips drawing and pointer input, and rows clip their own bounds so their automation peers report when they are offscreen. Each section also clips its content while opening or closing.
 
 - **Depends on** Avalonia’s item container generator, focus tracking, and effective viewport, and the standard sidebar row-height resource supplied by `Launcher.axaml`.
-- **Used by** the `LibraryGames` and `ArchivedGames` lists. The unified sidebar fixture checks buffered realization, wrapped transfer status, and access to each section in the shared scroll area.
+- **Used by** the `LibraryGames`, `LibraryCollections`, and `ArchivedGames` lists. The unified sidebar fixture checks buffered realization, wrapped transfer status, and access to each section in the shared scroll area.
 
-[Game row panel](../../../avalonia/LGLauncher.Desktop/SidebarGamePanel.cs) · [Sidebar template](app.md#avalonialglauncherdesktoplauncheraxaml) · [Verification](verification.md#avalonialglauncherdesktoplauncherverificationcs)
+[Sidebar row panel](../../../avalonia/LGLauncher.Desktop/SidebarRowPanel.cs) · [Sidebar template](app.md#avalonialglauncherdesktoplauncheraxaml) · [Verification](verification.md#avalonialglauncherdesktoplauncherverificationcs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.CollectionIcons.cs`
 

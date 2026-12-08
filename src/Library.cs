@@ -20,11 +20,16 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string SetupTransferId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferFolder { get; set; }
         [DataMember(EmitDefaultValue = false)] public string SetupTransferOutcome { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool? SetupTransferAutoTitle { get; set; }
         [DataMember(EmitDefaultValue = false)] public GameArchiveRecord Archive { get; set; }
         [DataMember] public string Arguments = "";
         [DataMember] public int SteamId;
+        [DataMember(EmitDefaultValue = false)] public Guid? CommunityGameId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int CommunityGameSteamId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string ReviewPlaytimeSharingAccount { get; set; }
         [DataMember] public long PlaySeconds;
         [DataMember] public DateTime? LastPlayedUtc;
+        [DataMember(EmitDefaultValue = false)] public GamePlaySegment[] RecentPlaySegments { get; internal set; }
         [DataMember] public List<string> CollectionIds = new List<string>();
         [DataMember(EmitDefaultValue = false)] public string CustomArtworkId;
         [DataMember(EmitDefaultValue = false)] public string CustomArtworkFileName { get; set; }
@@ -32,6 +37,8 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string CustomPortraitFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoId { get; set; }
         [DataMember(EmitDefaultValue = false)] public string CustomLogoFileName { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string CustomIconId { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string CustomIconFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? RecentLogoPosition { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFile { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFileName { get; set; }
@@ -51,12 +58,60 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public GameScale Scale { get; set; }
 
         internal bool IsModded { get; set; }
+        internal Guid? CurrentCommunityGameId => CommunityGameSteamId == SteamId ? CommunityGameId : null;
         internal int EffectiveRecentLogoPosition => Math.Clamp(RecentLogoPosition ?? CenteredLogoPosition, 0, 100);
         internal void RecordPlaytime(long seconds)
         {
             if (seconds <= 0) return;
             PlaySeconds = PlaySeconds > Int64.MaxValue - seconds ? Int64.MaxValue : PlaySeconds + seconds;
         }
+
+        internal void RecordTrackedPlaytime(long seconds, DateTime endedUtc)
+        {
+            if (seconds <= 0) return;
+            RecordPlaytime(seconds);
+            if (CreateRecentPlaySegment(seconds, endedUtc) is not { } segment) return;
+            RecentPlaySegments = GetRecentPlaySegments(endedUtc).Append(segment)
+                .OrderBy(item => item.EndUtc).TakeLast(GamePlaySegment.MaximumCount).ToArray();
+        }
+
+        internal GamePlaySegment[] GetRecentPlaySegments(DateTime nowUtc)
+        {
+            var cutoff = GetRecentPlayCutoff(nowUtc);
+            return (RecentPlaySegments ?? Array.Empty<GamePlaySegment>())
+                .Where(item => item != null && item.EndUtc > cutoff && item.StartUtc < item.EndUtc &&
+                    item.EndUtc <= nowUtc)
+                .Select(item => item.StartUtc < cutoff ? item with { StartUtc = cutoff } : item)
+                .ToArray();
+        }
+
+        internal long? RecentPlaySeconds(DateTime nowUtc, long currentSessionSeconds = 0)
+        {
+            var currentSegment = CreateRecentPlaySegment(currentSessionSeconds, nowUtc);
+            if (RecentPlaySegments == null && currentSegment == null) return null;
+            IEnumerable<GamePlaySegment> segments = GetRecentPlaySegments(nowUtc);
+            if (currentSegment != null) segments = segments.Append(currentSegment);
+            var time = TimeSpan.Zero;
+            var countedThrough = GetRecentPlayCutoff(nowUtc);
+            foreach (var segment in segments.OrderBy(item => item.StartUtc))
+            {
+                if (segment.EndUtc <= countedThrough) continue;
+                var start = segment.StartUtc > countedThrough ? segment.StartUtc : countedThrough;
+                time += segment.EndUtc - start;
+                countedThrough = segment.EndUtc;
+            }
+            return (long)time.TotalSeconds;
+        }
+
+        private static GamePlaySegment CreateRecentPlaySegment(long seconds, DateTime endedUtc)
+        {
+            var cutoff = GetRecentPlayCutoff(endedUtc);
+            var secondsWithinWindow = Math.Min(seconds, (long)(endedUtc - cutoff).TotalSeconds);
+            return secondsWithinWindow > 0 ? new GamePlaySegment(endedUtc.AddSeconds(-secondsWithinWindow), endedUtc) : null;
+        }
+
+        private static DateTime GetRecentPlayCutoff(DateTime nowUtc) =>
+            nowUtc.Ticks <= GamePlaySegment.Window.Ticks ? DateTime.MinValue : nowUtc - GamePlaySegment.Window;
 
         internal static bool TryParsePlaytime(string hoursText, string minutesText, out long seconds)
         {
@@ -86,6 +141,13 @@ namespace LGLauncher
         {
             return HasSteamTags ? SteamTags : Enumerable.Empty<string>();
         }
+    }
+
+    [DataContract]
+    internal sealed record GamePlaySegment([property: DataMember] DateTime StartUtc, [property: DataMember] DateTime EndUtc)
+    {
+        internal const int MaximumCount = 4096;
+        internal static readonly TimeSpan Window = TimeSpan.FromDays(14);
     }
 
     internal enum GameScale { Unspecified, Indie, AA, AAA }
@@ -213,8 +275,11 @@ namespace LGLauncher
     {
         internal const int DefaultRecentlyPlayedMonths = 3;
         internal const int MaximumRecentlyPlayedMonths = 12;
+        internal const int DefaultDownloadBlurStrength = 50;
+        internal static readonly int[] DownloadBlurStrengthChoices = [25, 50, 75, 100];
 
         [DataMember(EmitDefaultValue = false)] public bool OptimizeFetchedArtwork { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string SteamGridDbKeyBlob { get; set; }
         [DataMember] public string InterfaceFont { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceFontSize { get; set; }
         [DataMember(EmitDefaultValue = false)] public int InterfaceScalePercent { get; set; }
@@ -231,9 +296,14 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool DisableSocialTools { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableSocialActivitySharing { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTilePlaytime { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool HomeReadyToPlayOnly { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTileModIndicator { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool DisableDownloadArtworkBlur { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? DownloadArtworkBlurStrength { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileColumns { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileMinimumWidth { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? CollectionTileColumns { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? CollectionTileMinimumWidth { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool FriendlyLaunchDates { get; set; }
         [DataMember(EmitDefaultValue = false)] public string Colourway { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? WidgetRadius { get; set; }
@@ -282,6 +352,10 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public List<RssSubscription> RssFeeds { get; set; }
 
         public LauncherPreferences() { UseGameLogos = ShowStoreTags = ShowRecentRss = true; }
+
+        internal int EffectiveDownloadBlurStrength =>
+            DownloadArtworkBlurStrength is { } strength && DownloadBlurStrengthChoices.Contains(strength)
+                ? strength : DefaultDownloadBlurStrength;
 
         internal int RecentlyPlayedWindow =>
             RecentlyPlayedMonths is >= 1 and <= MaximumRecentlyPlayedMonths ? RecentlyPlayedMonths.Value : DefaultRecentlyPlayedMonths;

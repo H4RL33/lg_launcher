@@ -26,7 +26,7 @@ internal sealed partial class Launcher
     {
         Click(CommunityHubButton, () =>
         {
-            if (_page == Page.Game && _game is { SteamId: > 0 } game && _gameActivitySession != null)
+            if (_page == Page.Game && _game is { } game && HasCommunitySession)
             {
                 OpenGameCommunityHub(game);
             }
@@ -67,7 +67,7 @@ internal sealed partial class Launcher
 
         var session = !_closed && SocialEnabled && _socialSession is { ExpiresAt: var expires } &&
             expires > DateTimeOffset.UtcNow && game.SteamId > 0 ? _socialSession : null;
-        CommunityHubButton.IsVisible = session != null;
+        CommunityHubButton.IsVisible = HasCommunitySession;
         if (ReferenceEquals(_gameActivitySession, session) && (session == null || _gameActivityAppId == game.SteamId))
         {
             return;

@@ -215,19 +215,21 @@
 
             <ControlTheme x:Key="{x:Type lg:GameCard}" TargetType="lg:GameCard">
                 <Setter Property="ArtworkBackground" Value="{DynamicResource LG.ArtworkFallback}"/>
+                <Setter Property="DownloadProgressBrush" Value="{DynamicResource LG.Accent}"/>
                 <Setter Property="Template">
                     <ControlTemplate>
                         <Grid RowDefinitions="Auto,Auto">
                             <Grid Name="PortraitFrame">
-                                <Border Classes="lg-artwork-clip" Background="{DynamicResource LG.Surface}">
+                                <Border Classes="lg-artwork-clip" Margin="{x:Static lg:GameCard.PortraitInset}"
+                                        Background="{DynamicResource LG.Surface}">
                                     <Button Classes="lg quiet" CornerRadius="0" Padding="0" BorderThickness="0"
                                             Height="{TemplateBinding ArtworkHeight}"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                             Command="{TemplateBinding OpenCommand}" AutomationProperties.Name="{TemplateBinding Title}">
                                         <Grid Background="{TemplateBinding ArtworkBackground}" ClipToBounds="True">
-                                            <lg:SymbolIcon Data="{DynamicResource LG.Icon.Game}" Foreground="{DynamicResource LG.Accent}"
+                                            <lg:SymbolIcon Name="PortraitPlaceholder" Data="{DynamicResource LG.Icon.Game}" Foreground="{DynamicResource LG.Accent}"
                                                       Width="25" Height="25" Opacity=".72" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            <Image Source="{TemplateBinding Artwork}" Stretch="{TemplateBinding ArtworkStretch}"/>
+                                            <Image Source="{TemplateBinding DisplayedArtwork}" Stretch="{TemplateBinding ArtworkStretch}"/>
                                             <Border Name="ModdedBadge" Width="26" Height="26" Margin="7" HorizontalAlignment="Right"
                                                     VerticalAlignment="Top" Background="{DynamicResource LG.SurfaceRaised}"
                                                     BorderBrush="{DynamicResource LG.Line}" BorderThickness="1"
@@ -247,6 +249,10 @@
                                         </Grid>
                                     </Button>
                                 </Border>
+                                <ProgressBar Name="DownloadProgressBar" Classes="lg-progress lg-card-progress" IsVisible="False"
+                                             VerticalAlignment="Bottom" Margin="5,0,5,5" IsHitTestVisible="False"
+                                             AutomationProperties.Name="Download progress" Foreground="{TemplateBinding DownloadProgressBrush}"
+                                             Value="{Binding DownloadProgress, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=0}"/>
                                 <Border Classes="lg-artwork-outline"/>
                             </Grid>
                             <Border Grid.Row="1" Height="{x:Static lg:GameCard.PlaytimeCaptionHeight}" IsVisible="{TemplateBinding ShowPlaytime}"/>
@@ -262,6 +268,15 @@
                         </Grid>
                     </ControlTemplate>
                 </Setter>
+                <Style Selector="^:downloading /template/ ProgressBar#DownloadProgressBar">
+                    <Setter Property="IsVisible" Value="True"/>
+                </Style>
+                <Style Selector="^:downloading /template/ lg|SymbolIcon#PortraitPlaceholder">
+                    <Setter Property="Foreground" Value="{DynamicResource LG.Muted}"/>
+                </Style>
+                <Style Selector="^:has-artwork /template/ lg|SymbolIcon#PortraitPlaceholder">
+                    <Setter Property="IsVisible" Value="False"/>
+                </Style>
                 <Style Selector="^:compact /template/ Border#PlaytimePill">
                     <Setter Property="MinWidth" Value="0"/>
                     <Setter Property="Padding" Value="4,0"/>

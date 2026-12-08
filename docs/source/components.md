@@ -14,9 +14,13 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 ## `avalonia/LGLauncher.Components/Widgets.cs`
 
-`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width. The card and Home's virtualized row layout share the portrait height calculation and the caption's additional height.
+`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill fits within the card and overlaps the portrait's bottom edge. Home's virtualized rows use the complete portrait height, including its 1 DIP insets, and add the caption's reserved height when the row has a visible pill.
 
 `GameCard.IsArchived` and `LandscapeGameCard.IsArchived` display the archive box using the same badge styling. The desktop host supplies desaturated artwork and selects the applicable portrait badge.
+
+The portrait placeholder is visible while `GameCard.DisplayedArtwork` is empty, including during a download without artwork. The `:has-artwork` state hides it as soon as a portrait or download reveal is displayed.
+
+When `GameCard.DownloadProgress` has a value, the card draws its colour and monochrome artwork with `ArtworkColourReveal`. The desktop can soften the monochrome preview at the saved strength. The same proportional clip can render icons in the existing `LibraryRow` image slot. The portrait frame anchors the shared progress bar at the bottom with even insets, independent of the size or shape of the source artwork. Its default fill follows the theme accent and the host can supply an artwork accent with `DownloadProgressBrush`.
 
 `LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. `LogoVerticalPosition` distributes the free space above and below the left-aligned logo on a 0–100 scale. When a logo is unavailable, the title stays vertically centred with a small dark backing for contrast on bright artwork. The title supplies the accessible action label in both display states. The host owns the media and command.
 
@@ -44,7 +48,9 @@ The status-bar fly-out is a headered content control with an optional Close comm
 
 - **Purpose** — Displays a named file selection, optional file guidance, a browse button, and a clear action. Guidance is vertically centred alongside the field label when both fit on one line. It shows the saved filename when available and exposes the pending file or reset for the enclosing form to validate and save.
 - **Depends on** — Shared button and muted text styles. The caller supplies the file picker, saved filename, and fallback label.
-- **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, and music.
+- **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, game icon, and music.
+
+An artwork field can include a second source action and a display label for its pending selection. The actions wrap together in narrow dialogs. Callers that supply a local picker alone retain the inline filename and buttons.
 
 ## `avalonia/LGLauncher.Components/SymbolIcon.cs`
 
@@ -141,6 +147,8 @@ Shared single-line text fields center text and placeholders vertically. Shared t
 ## `avalonia/LGLauncher.Components/Theme/Inputs.axaml`
 
 [Source](../../avalonia/LGLauncher.Components/Theme/Inputs.axaml)
+
+The `lg-card-progress` variant keeps the shared `lg-progress` sizing and motion and lets the card provide the fill brush.
 
 - **Purpose** — Defines themed text fields, combo boxes, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. Progress and search result transitions run when the host enables motion.
 - **Depends on** — Fluent control templates and named parts, `FrostedContextMenu.cs`, `SymbolIcon.cs`, and the sibling tokens and icons. Desktop supplies runtime font and motion values.

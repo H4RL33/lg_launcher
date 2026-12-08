@@ -18,6 +18,77 @@ internal static class CoreTests
         Console.WriteLine("PASS " + message);
     }
 
+    private static async Task VerifySteamGridDb()
+    {
+        var handler = new SteamGridDbFixture();
+        using var transport = new HttpClient(handler);
+        var service = new SteamGridDbClient(transport);
+        var matches = await service.SearchAsync("Fixture / Edition", "fixture-key", CancellationToken.None);
+        Check(matches.Single().Name == "Fixture", "SteamGridDB resolves a title for manual confirmation");
+        var artwork = await service.ArtworkAsync(SteamGridDbKind.Portrait, 620, true, "fixture-key", CancellationToken.None);
+        Check(artwork.Select(item => item.Id).SequenceEqual(new[] { 2, 1 }),
+            "SteamGridDB puts the highest score first and excludes landscapes and untrusted image URLs");
+        Check(SteamGridDbClient.OrderArtwork(artwork, largest: true).First().Id == 1,
+            "SteamGridDB can sort the same results by resolution");
+        foreach (var (id, useSteamId) in new[] { (620, true), (12, false) })
+        {
+            var icons = await service.ArtworkAsync(SteamGridDbKind.Icon, id, useSteamId, "fixture-key", CancellationToken.None);
+            Check(icons.Select(item => item.Id).SequenceEqual(new[] { 6, 5 }),
+                $"SteamGridDB lists square icons by {(useSteamId ? "Steam App ID" : "title match")}");
+        }
+        await using var image = new MemoryStream();
+        await service.CopyImageAsync(artwork[0].Image, image, 4, CancellationToken.None);
+        Check(image.Length == 4 && handler.ImageRequests == 1, "SteamGridDB fetches images without forwarding the API key");
+        try
+        {
+            await service.CopyImageAsync(artwork[0].Image, Stream.Null, 3, CancellationToken.None);
+            Check(false, "An oversized SteamGridDB image must be rejected");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "SteamGridDB enforces the encoded image size limit");
+        }
+    }
+
+    private sealed class SteamGridDbFixture : HttpMessageHandler
+    {
+        public int ImageRequests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Missing request URI.");
+            if (uri.Host is "cdn.steamgriddb.com" or "cdn2.steamgriddb.com")
+            {
+                if (request.Headers.Authorization != null) throw new InvalidOperationException("The API key reached the image CDN.");
+                ImageRequests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("test") });
+            }
+            if (!Equals(request.Headers.Authorization, new AuthenticationHeaderValue("Bearer", "fixture-key")))
+                throw new InvalidOperationException("The API request did not carry the SteamGridDB key.");
+            var json = uri.AbsolutePath switch
+            {
+                "/api/v2/search/autocomplete/Fixture%20%2F%20Edition" => """{"success":true,"data":[{"id":12,"name":"Fixture"}]}""",
+                "/api/v2/grids/steam/620" => """
+                    {"success":true,"data":[
+                      {"id":1,"score":4,"width":600,"height":900,"url":"https://cdn.steamgriddb.com/grid/one.png","thumb":"https://cdn.steamgriddb.com/thumb/one.png"},
+                      {"id":2,"score":8,"width":400,"height":600,"url":"https://cdn2.steamgriddb.com/grid/two.png","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
+                      {"id":3,"score":99,"width":920,"height":430,"url":"https://cdn.steamgriddb.com/grid/wide.png","thumb":"https://cdn.steamgriddb.com/thumb/wide.png"},
+                      {"id":4,"score":88,"width":600,"height":900,"url":"https://cdn2.steamgriddb.com.example.com/untrusted.png","thumb":"https://cdn2.steamgriddb.com/thumb/bad.png"}
+                    ]}
+                    """,
+                "/api/v2/icons/steam/620" or "/api/v2/icons/game/12" => """
+                    {"success":true,"data":[
+                      {"id":5,"score":3,"width":256,"height":256,"url":"https://cdn2.steamgriddb.com/icon/one.png","thumb":"https://cdn2.steamgriddb.com/thumb/one.png"},
+                      {"id":6,"score":7,"width":128,"height":128,"url":"https://cdn2.steamgriddb.com/icon/two.ico","thumb":"https://cdn2.steamgriddb.com/thumb/two.png"},
+                      {"id":7,"score":99,"width":640,"height":360,"url":"https://cdn2.steamgriddb.com/icon/wide.png","thumb":"https://cdn2.steamgriddb.com/thumb/wide.png"}
+                    ]}
+                    """,
+                _ => throw new InvalidOperationException("Unexpected SteamGridDB request URI.")
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
+    }
+
     private static void VerifyArchiveProfile(string root)
     {
         var directory = Directory.CreateDirectory(Path.Combine(root, "archive-profile")).FullName;
@@ -68,6 +139,8 @@ internal static class CoreTests
     private sealed class SteamImageResponse : HttpMessageHandler
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
+        public string Metadata { get; set; } = "{}";
+        public string CommunityPage { get; set; }
         public List<Uri> Requests { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -75,7 +148,9 @@ internal static class CoreTests
             token.ThrowIfCancellationRequested();
             Requests.Add(request.RequestUri);
             if (request.RequestUri.Host == "api.steampowered.com")
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Metadata) });
+            if (request.RequestUri.Host == "steamcommunity.com" && CommunityPage != null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(CommunityPage) });
 
             var content = new ByteArrayContent(Image);
             content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
@@ -147,6 +222,41 @@ internal static class CoreTests
             "The shelf requests standard landscape artwork into a separate cache");
     }
 
+    private static void VerifySteamIconDownload(string root)
+    {
+        const int cyberpunk = 1091500;
+        const string cdnIcon = "https://shared.fastly.steamstatic.com/community_assets/images/apps/1091500/6897c3848f3e0350d512f59d5bae174a1e3739f9.jpg";
+        var iconBytes = "readable sidebar icon fixture"u8.ToArray();
+        var response = new SteamImageResponse
+        {
+            Image = iconBytes,
+            Metadata = """
+                {"response":{"store_items":[
+                  {"appid":1144200,"assets":{"community_icon":"2ff04d6677a45dd95f0add718d646185539a82d8"}},
+                  {"appid":1091500,"assets":{"community_icon":"6897c3848f3e0350d512f59d5bae174a1e3739f9"}}
+                ]}}
+                """,
+            CommunityPage = "<title>Cyberpunk 2077 :: Steam Community</title><p>View Community Hub</p>"
+        };
+        using var client = new HttpClient(response);
+        var artwork = Path.Combine(root, "steam-icons");
+        var steam = new SteamCatalog(artwork, staged => File.ReadAllBytes(staged).SequenceEqual(iconBytes), client);
+        var icon = steam.GetIcon(cyberpunk, CancellationToken.None).GetAwaiter().GetResult();
+        Check(icon == Path.Combine(artwork, "icons", "1091500.jpg") && File.ReadAllBytes(icon).SequenceEqual(iconBytes) &&
+            response.Requests.Single(request => request.Host.EndsWith(".steamstatic.com", StringComparison.Ordinal)).AbsoluteUri == cdnIcon,
+            "A matched game gets Valve's square icon from store metadata when discussions are gated");
+
+        response.Requests.Clear();
+        Check(steam.GetIcon(cyberpunk, CancellationToken.None).GetAwaiter().GetResult() == icon && response.Requests.Count == 0,
+            "A saved Steam sidebar icon is reused without a network request");
+
+        response.Metadata = response.Metadata.Replace("6897c3848f3e0350d512f59d5bae174a1e3739f9", "https://example.test/not-an-icon.jpg");
+        response.CommunityPage = "<div class='apphub_AppIcon'><img src='" + cdnIcon + "'></div>";
+        Check(steam.GetIcon(cyberpunk, CancellationToken.None, refresh: true).GetAwaiter().GetResult() == icon &&
+            response.Requests.Single(request => request.Host != "api.steampowered.com" && request.Host != "steamcommunity.com").AbsoluteUri == cdnIcon,
+            "Steam icon refresh ignores an invalid metadata hash and can still use the game's Community icon");
+    }
+
     private static void VerifyGamePlaytime()
     {
         Check(Game.TryParsePlaytime(" 1 ", "30", out var seconds) && seconds == 5400 &&
@@ -163,6 +273,18 @@ internal static class CoreTests
         game.PlaySeconds = upper;
         game.RecordPlaytime(60);
         Check(game.PlaySeconds == Int64.MaxValue, "A long-running total does not overflow");
+        Check(game.RecentPlaySeconds(launched) == null, "Legacy lifetime totals do not fabricate recent playtime");
+        Check(game.RecentPlaySeconds(launched, 75) == 75 && game.RecentPlaySeconds(launched) == null,
+            "A running session supplies recent playtime without writing a saved interval");
+        var tracked = new Game { PlaySeconds = 10000 };
+        tracked.RecordTrackedPlaytime(120, launched.AddDays(-14).AddSeconds(30));
+        tracked.RecordTrackedPlaytime(90, launched.AddSeconds(-30));
+        tracked.RecordTrackedPlaytime(90, launched);
+        Check(tracked.PlaySeconds == 10300 && tracked.RecentPlaySeconds(launched) == 150,
+            "Recent playtime clips the rolling cutoff and counts overlapping intervals once");
+        Check(tracked.RecentPlaySeconds(launched, 180) == 210,
+            "Recent playtime also merges an overlapping running session");
+        Check(tracked.RecentPlaySeconds(launched.AddDays(15)) == 0, "Recent playtime expires automatically");
     }
 
     private static void VerifyRecentlyPlayed(string root)
@@ -182,8 +304,11 @@ internal static class CoreTests
                 new Game { Title = "A", LastPlayedUtc = now.AddDays(-5) }
             ]
         };
+        library.Games[0].RecordTrackedPlaytime(60, now);
         store.Save(library);
         library = store.Load();
+        Check(library.Games.Single(game => game.Title == "Boundary").RecentPlaySeconds(now) == 60,
+            "Recent tracked intervals round-trip through the saved library");
         Check(library.Preferences.RecentlyPlayedMonths == null && library.Preferences.RecentlyPlayedWindow == 3 &&
             library.RecentlyPlayed(now).Select(game => game.Title).SequenceEqual(["Newest", "A", "B", "Boundary"]),
             "Legacy profiles use a three-calendar-month window without a count cap");
@@ -215,7 +340,10 @@ internal static class CoreTests
         try
         {
             QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
+            VerifySteamGridDb().GetAwaiter().GetResult();
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
+            CommunityClientTests.Run(Check).GetAwaiter().GetResult();
+            ReviewSystemSpecsTests.Run(Check).GetAwaiter().GetResult();
             VerifyNotifications(root);
             VerifyGamePlaytime();
             VerifyArchiveProfile(root);
@@ -233,6 +361,14 @@ internal static class CoreTests
             var matches = new[] { new SteamMatch(41, "Star Voyage 2", null), new SteamMatch(19, "STAR: VOYAGE", null) };
             Check(SteamCatalog.ExactMatch("Star Voyage", matches).Id == 19, "Only normalized exact titles auto-match");
             Check(SteamCatalog.ExactMatch("Aurora", matches) == null, "Similar titles are left unmatched");
+            const string steamDetails = """{"19":{"success":true,"data":{"name":" Star Voyage "}}}""";
+            Check(SteamCatalog.ParseGameDetails(19, steamDetails)?.Title == "Star Voyage" &&
+                SteamCatalog.ParseGameDetails(31, steamDetails) == null, "Pending game titles come from the matched Steam App ID");
+            const string steamReviews = """{"response":{"query_summary":{"num_reviews":1,"review_score_desc":"Very Positive","total_positive":81,"total_negative":19,"total_reviews":100}}}""";
+            Check(SteamCatalog.ParseReviewSummary(steamReviews) is { Description: "Very Positive", Positive: 81, Total: 100 } &&
+                SteamCatalog.ParseReviewSummary("""{"response":{"query_summary":{"total_positive":12,"total_reviews":10}}}""") == null &&
+                SteamCatalog.ParseReviewSummary("""{"response":{"reviews":[]}}""") == null,
+                "Steam review summaries use the aggregate totals and reject inconsistent or missing values");
             Check(SteamCatalog.ExactMatch("Star Voyage", new[] { matches[1], new SteamMatch(31, "Star Voyage", null) }) == null, "Ambiguous exact titles require manual confirmation");
             var json = "{\"items\":[{\"id\":620,\"name\":\"Portal 2\",\"type\":\"app\",\"tiny_image\":\"https://shared.fastly.steamstatic.com/portal.jpg\"},{\"id\":1,\"name\":\"Bundle\",\"type\":\"bundle\"}]}";
             Check(SteamCatalog.ParseSearch(json).Single().Id == 620, "Store search reads app IDs and skips bundles");
@@ -287,6 +423,7 @@ internal static class CoreTests
             Check(SteamCatalog.ScreenshotUrls(2380050, screenshots).Single() == cdn + "ss_example.jpg",
                 "The screenshot fallback uses full-size game artwork from Steam");
             VerifySteamArtworkRefresh(root);
+            VerifySteamIconDownload(root);
             var profileRoot = Directory.CreateDirectory(Path.Combine(root, "storage")).FullName;
             var imported = Directory.CreateDirectory(Path.Combine(profileRoot, "artwork", "custom")).FullName;
             File.WriteAllBytes(Path.Combine(imported, "sample.img"), new byte[41]);
@@ -324,6 +461,32 @@ internal static class CoreTests
             Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 100 &&
                 usage.Other == 475 && usage.Free == 300,
                 "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
+            Check(usage.ArchiveVolumes.Count == 0, "Same-volume archives do not create another breakdown");
+
+            var archiveVolume = Directory.CreateDirectory(Path.Combine(root, "secondary-volume")).FullName;
+            var otherArchiveVolume = Directory.CreateDirectory(Path.Combine(root, "tertiary-volume")).FullName;
+            var externalArchive = Path.Combine(archiveVolume, "external.tar.zst");
+            var otherExternalArchive = Path.Combine(otherArchiveVolume, "other-external.tar.zst");
+            File.WriteAllBytes(externalArchive, new byte[120]);
+            File.WriteAllBytes(otherExternalArchive, new byte[175]);
+            File.WriteAllBytes(Path.Combine(archiveVolume, "untracked.tar.zst"), new byte[80]);
+            ProfileStorage.GamePaths[] allVolumes =
+            [
+                ..storageGames,
+                new(null, externalArchive, false), new(null, externalArchive, false),
+                new(null, otherExternalArchive, false), new(null, Path.Combine(archiveVolume, "missing.tar.zst"), false)
+            ];
+            var simulatedVolume = Path.GetPathRoot(profileRoot)!;
+            var multiVolume = ProfileStorage.Measure(profileRoot, storageWatch, allVolumes, 1000, 300,
+                resolveVolume: path => path.StartsWith(archiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? archiveVolume :
+                    path.StartsWith(otherArchiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? otherArchiveVolume : simulatedVolume,
+                measureVolume: volume => volume == archiveVolume ? (1500, 500) : (1700, 1000));
+            Check(multiVolume.Archives == 100 && multiVolume.Other == 475 &&
+                multiVolume.ArchiveVolumes.SequenceEqual(new ProfileStorage.ArchiveVolume[]
+                {
+                    new(archiveVolume, 120, 880, 500), new(otherArchiveVolume, 175, 525, 1000)
+                }),
+                "Each external volume counts its tracked archive once and uses that volume's own capacity");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
@@ -337,6 +500,9 @@ internal static class CoreTests
             Check(oldLibrary.Preferences.TileColumns == null && library.Preferences.TileColumns == null &&
                 oldLibrary.Preferences.TileMinimumWidth == null && library.Preferences.TileMinimumWidth == null,
                 "Old and new profiles use the default game tile geometry");
+            Check(oldLibrary.Preferences.CollectionTileColumns == null && library.Preferences.CollectionTileColumns == null &&
+                oldLibrary.Preferences.CollectionTileMinimumWidth == null && library.Preferences.CollectionTileMinimumWidth == null,
+                "Old and new profiles use the default collection tile geometry");
             Check(!oldLibrary.Preferences.DisableArtworkAccent && !library.Preferences.DisableArtworkAccent,
                 "Existing and new profiles enable artwork accents by default");
             Check(!oldLibrary.Preferences.DisableTranslucency && !oldLibrary.Preferences.DisableContextMenuTranslucency &&
@@ -381,6 +547,8 @@ internal static class CoreTests
             library.Preferences.HideTileModIndicator = true;
             library.Preferences.TileColumns = 4;
             library.Preferences.TileMinimumWidth = 160;
+            library.Preferences.CollectionTileColumns = 3;
+            library.Preferences.CollectionTileMinimumWidth = 224;
             library.Preferences.FriendlyLaunchDates = true;
             library.Preferences.ShowStoreTags = false;
             library.Preferences.DisableArtworkAccent = true;
@@ -406,6 +574,8 @@ internal static class CoreTests
             Check(saved.Preferences.HideTilePlaytime && saved.Preferences.HideTileModIndicator && saved.Preferences.FriendlyLaunchDates,
                 "Tile visibility and launch date preferences survive reload");
             Check(saved.Preferences.TileColumns == 4 && saved.Preferences.TileMinimumWidth == 160, "The game tile geometry survives reload");
+            Check(saved.Preferences.CollectionTileColumns == 3 && saved.Preferences.CollectionTileMinimumWidth == 224,
+                "Collection tile geometry survives reload independently of game tiles");
             Check(savedGame.TagNames.SequenceEqual(new[] { "Co-op" }) && savedGame.SteamTagsFor().Contains("Space Sim"),
                 "Manual tags override the displayed tag list while Steam tags remain available");
             var developerRule = new CollectionRule

@@ -67,6 +67,8 @@ internal sealed class WebTransfer(WebTransferSnapshot initial, Action? cancel, s
     internal string Id { get; } = persistedId ?? Guid.NewGuid().ToString("N");
     internal string TargetDirectory { get; } = targetDirectory;
     internal bool IsQbittorrent { get; init; }
+    internal bool HasDedicatedQbittorrentTarget { get; init; }
+    internal bool CanDeleteFiles => !IsQbittorrent || HasDedicatedQbittorrentTarget;
     internal bool LocalTargetAvailable { get; set; } = true;
     internal bool RemoteCommandsAvailable { get; set; }
     internal bool RemotePollingFailed { get; set; }

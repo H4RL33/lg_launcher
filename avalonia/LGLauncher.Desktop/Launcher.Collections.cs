@@ -103,6 +103,8 @@ internal sealed partial class Launcher
         section.ClearValue(HeightProperty);
         section.IsVisible = !_collapsedSidebarSections.Contains(clip);
         clip.MaxHeight = section.IsVisible ? double.PositiveInfinity : 0;
+        // A settled list uses the shared scroll viewport even while its section is offscreen.
+        clip.ClipToBounds = false;
     }
 
     private void RevealSidebarSection(Border clip, Grid section, bool expanding)
@@ -127,6 +129,7 @@ internal sealed partial class Launcher
             SidebarLists.UpdateLayout();
         }
         var target = expanding ? clip.Bounds.Height : 0;
+        clip.ClipToBounds = true;
         section.Height = Math.Max(from, expanding ? target : section.Bounds.Height);
         clip.MaxHeight = from;
         AnimateMotion(clip, async token =>
@@ -210,7 +213,7 @@ internal sealed partial class Launcher
 
         const int pageSize = 24;
         _offset = Math.Min(_offset, (collections.Length - 1) / pageSize * pageSize);
-        var grid = new CollectionBrowseGrid();
+        var grid = new CollectionBrowseGrid(CollectionTileColumns, CollectionTileMinimumWidth);
         foreach (var collection in collections.Skip(_offset).Take(pageSize))
             grid.Children.Add(new Border { Child = CollectionBrowseCard(collection), Tag = collection });
         ShowCardGrid(grid);
@@ -219,11 +222,14 @@ internal sealed partial class Launcher
 
     private sealed class CollectionBrowseGrid : UniformGrid
     {
-        private const double MinimumCardWidth = 162;
         private const double CardAspectRatio = 5d / 4;
+        private readonly int _maximumColumns;
+        private readonly int _minimumWidth;
 
-        public CollectionBrowseGrid()
+        public CollectionBrowseGrid(int maximumColumns, int minimumWidth)
         {
+            _maximumColumns = maximumColumns;
+            _minimumWidth = minimumWidth;
             ColumnSpacing = 12;
             RowSpacing = 14;
             UseLayoutRounding = false;
@@ -233,7 +239,7 @@ internal sealed partial class Launcher
         {
             if (double.IsFinite(availableSize.Width))
             {
-                Columns = Math.Max(1, (int)((availableSize.Width + ColumnSpacing) / (MinimumCardWidth + ColumnSpacing)));
+                Columns = FittingTileColumns(availableSize.Width, ColumnSpacing, _minimumWidth, _maximumColumns);
                 var width = (availableSize.Width - (Columns - 1) * ColumnSpacing) / Columns;
                 foreach (var tile in Children)
                 {

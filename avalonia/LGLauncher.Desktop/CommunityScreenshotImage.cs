@@ -13,9 +13,9 @@ internal static class CommunityScreenshotImage
     private const uint MaxPixels = 40_000_000;
     private const uint PreviewSide = 1440;
 
-    internal static EncodedCommunityScreenshot EncodeSdr(Stream original, uint longestEdge, int quality)
+    internal static EncodedCommunityScreenshot EncodeSdr(Stream original, uint longestEdge, int quality, MagickFormat format = MagickFormat.Png)
     {
-        var settings = new MagickReadSettings { Format = MagickFormat.Png };
+        var settings = new MagickReadSettings { Format = format };
         using var image = ReadBounded(original, settings);
         Resize(image, longestEdge);
         image.Strip();

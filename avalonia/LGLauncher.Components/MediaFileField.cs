@@ -13,8 +13,10 @@ public sealed class MediaFileField : StackPanel
     private readonly string _customLabel;
     private readonly TextBlock _status;
     private readonly Button _reset;
+    private string? _selectedLabel;
 
-    public MediaFileField(string label, string defaultLabel, bool hasCustomFile, string? fileName, string? advice, Func<Task<string?>> browse)
+    public MediaFileField(string label, string defaultLabel, bool hasCustomFile, string? fileName, string? advice,
+        Func<Task<string?>> browse, Func<MediaFileField, Task>? browseSteamGridDb = null)
     {
         FileLabel = label;
         _defaultLabel = defaultLabel;
@@ -34,18 +36,34 @@ public sealed class MediaFileField : StackPanel
             Classes = { "lg-muted" }, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        var choose = new Button { Classes = { "lg" }, Content = "Browse…" };
+        var choose = new Button { Classes = { "lg" }, Content = browseSteamGridDb == null ? "Browse…" : "Choose local file" };
         _reset = new Button { Classes = { "lg", "quiet" }, Content = "Clear" };
         AutomationProperties.SetName(choose, "Browse for " + label.ToLowerInvariant());
         AutomationProperties.SetName(_reset, "Clear " + label.ToLowerInvariant());
-        var row = new Grid
+        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
+        actions.Children.Add(choose);
+        if (browseSteamGridDb != null)
         {
-            ColumnDefinitions = ColumnDefinitions.Parse("*,Auto,Auto"), ColumnSpacing = 8,
-            Children = { _status, choose, _reset }
-        };
-        Grid.SetColumn(choose, 1);
-        Grid.SetColumn(_reset, 2);
-        Children.Add(row);
+            var online = new Button { Classes = { "lg" }, Content = "Browse SteamGridDB" };
+            AutomationProperties.SetName(online, "Browse SteamGridDB for " + label.ToLowerInvariant());
+            actions.Children.Add(online);
+            online.Click += async (_, _) => await browseSteamGridDb(this);
+        }
+        actions.Children.Add(_reset);
+        if (browseSteamGridDb == null)
+        {
+            var row = new Grid
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 8, Children = { _status, actions }
+            };
+            Grid.SetColumn(actions, 1);
+            Children.Add(row);
+        }
+        else
+        {
+            Children.Add(_status);
+            Children.Add(actions);
+        }
         choose.Click += async (_, _) =>
         {
             choose.IsEnabled = false;
@@ -70,16 +88,17 @@ public sealed class MediaFileField : StackPanel
     public string? SelectedPath { get; private set; }
     public bool ResetRequested { get; private set; }
 
-    public void SelectFile(string path)
+    public void SelectFile(string path, string? displayName = null)
     {
         SelectedPath = path;
+        _selectedLabel = displayName;
         ResetRequested = false;
         UpdateStatus();
     }
 
     private void UpdateStatus()
     {
-        _status.Text = SelectedPath != null ? Path.GetFileName(SelectedPath) :
+        _status.Text = SelectedPath != null ? _selectedLabel ?? Path.GetFileName(SelectedPath) :
             _hasCustomFile && !ResetRequested ? _customLabel : _defaultLabel;
         ToolTip.SetTip(_status, _status.Text);
         _reset.IsEnabled = SelectedPath != null || _hasCustomFile && !ResetRequested;

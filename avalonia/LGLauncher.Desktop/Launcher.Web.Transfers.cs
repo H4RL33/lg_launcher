@@ -370,7 +370,7 @@ internal sealed partial class Launcher
         menu.AddSeparator();
         var addGame = menu.AddAction("Add game", () => EditGame(new Game
         {
-            Title = Path.GetFileNameWithoutExtension(transfer.Snapshot.Name),
+            Title = TransferSuggestedTitle(transfer),
             Path = "",
             SetupTransferId = transfer.Id,
             SetupTransferFolder = transfer.TargetDirectory,
@@ -378,7 +378,7 @@ internal sealed partial class Launcher
         var target = menu.AddAction("Open target folder", () =>
         {
             if (!transfer.LocalTargetAvailable) return;
-            var folder = transfer.IsQbittorrent && !transfer.RemotePayloadComplete
+            var folder = transfer.HasDedicatedQbittorrentTarget && !transfer.RemotePayloadComplete
                 ? Path.GetDirectoryName(transfer.TargetDirectory) ?? transfer.TargetDirectory : transfer.TargetDirectory;
             ShowWebFiles(folder, fromTransfer: true);
         }, "LG.Icon.FolderOpen");
@@ -415,11 +415,14 @@ internal sealed partial class Launcher
             dialog.Body.Children.Add(Label($"Remove keeps partial data in {retained}.", muted: true));
         }
         _ = DialogActions(dialog, "Remove", () => dialog.Close(true), defaultAction: false);
-        dialog.Footer.Children.Add(ActionButton("Remove and delete files", () =>
+        if (transfer.CanDeleteFiles)
         {
-            deleteFiles = true;
-            dialog.Close(true);
-        }, "destructive"));
+            dialog.Footer.Children.Add(ActionButton("Remove and delete files", () =>
+            {
+                deleteFiles = true;
+                dialog.Close(true);
+            }, "destructive"));
+        }
         if (!await ShowModal(dialog) || _closed) return;
         if (deleteFiles && ArchiveProtectsPath(transfer.Snapshot.OutputPath ?? transfer.TargetDirectory))
         {
@@ -437,6 +440,12 @@ internal sealed partial class Launcher
     }
 
     private WebTransfer? GameTransfer(Game game) => _webTransfers?.Items.FirstOrDefault(item => item.Id == game.SetupTransferId);
+
+    private static string TransferSuggestedTitle(WebTransfer transfer) => Path.GetFileNameWithoutExtension(transfer.Snapshot.Name).Trim();
+
+    private bool UsesTransferTitle(Game game) => game.SetupTransferId != null &&
+        (game.SetupTransferAutoTitle ?? (GameTransfer(game) is { } transfer &&
+            String.Equals(game.Title, TransferSuggestedTitle(transfer), StringComparison.Ordinal)));
 
     private static string PublishedGameFolder(string? output, string fallback) =>
         output == null ? fallback : Directory.Exists(output) ? output : Path.GetDirectoryName(output) ?? fallback;
@@ -467,6 +476,13 @@ internal sealed partial class Launcher
         return DescribeWebTransferState(transfer, snapshot);
     }
 
+    private static double? LinkedDownloadProgress(WebTransferSnapshot? snapshot)
+    {
+        if (snapshot is not { OutputPath: null, Progress: { } progress } ||
+            progress.State is not (WebDownloadState.Active or WebDownloadState.Stopped)) return null;
+        return progress.Total is > 0 ? Math.Clamp(100d * progress.Received / progress.Total.Value, 0, 100) : 0;
+    }
+
     private void RefreshLinkedTransferGames(bool forceSave = false)
     {
         foreach (var game in _pendingTransferOutcomes.Keys.Where(game => game.SetupTransferId == null || !_library.Games.Contains(game)).ToArray())
@@ -474,9 +490,10 @@ internal sealed partial class Launcher
         foreach (var game in _library.Games.Where(game => game.SetupTransferId != null))
         {
             var status = game.SetupTransferOutcome ?? "Transfer interrupted";
-            if (GameTransfer(game) is { } transfer)
+            var transfer = GameTransfer(game);
+            var snapshot = transfer?.Snapshot;
+            if (transfer != null && snapshot != null)
             {
-                var snapshot = transfer.Snapshot;
                 status = LinkedTransferStatus(transfer, snapshot);
                 var terminal = snapshot.OutputPath != null || !transfer.IsQbittorrent && snapshot.Progress.State == WebDownloadState.Failed ||
                     (snapshot.Progress.State == WebDownloadState.Cancelled && !transfer.ShutdownCancellationRequested);
@@ -487,7 +504,7 @@ internal sealed partial class Launcher
                 }
             }
             if (_pendingTransferOutcomes.TryGetValue(game, out var pending)) status = pending.Outcome;
-            GetEntry(game).SetTransferStatus(status);
+            GetEntry(game).SetTransferStatus(status, LinkedDownloadProgress(snapshot));
             if (_page == Page.Game && _game == game) UpdateGamePlayAction(game, false);
         }
         LinkedTransferChanged?.Invoke();

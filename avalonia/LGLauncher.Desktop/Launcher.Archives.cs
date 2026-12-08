@@ -830,6 +830,7 @@ internal sealed partial class Launcher
                 if (Save())
                 {
                     committed = true;
+                    if (_entries.TryGetValue(game, out var entry)) entry.RefreshIcon();
                     // Both profile copies must refer to the surviving files before retiring either side.
                     if (!Save()) throw new IOException("The game was saved, but the recovery copy has not been updated. Reopen the launcher to finish.");
                     backupUpdated = true;

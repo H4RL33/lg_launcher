@@ -8,10 +8,10 @@ using Avalonia.VisualTree;
 
 namespace LGLauncher;
 
-internal sealed class SidebarGamePanel : VirtualizingPanel
+internal sealed class SidebarRowPanel : VirtualizingPanel
 {
     public static readonly StyledProperty<double> RowHeightProperty =
-        AvaloniaProperty.Register<SidebarGamePanel, double>(nameof(RowHeight));
+        AvaloniaProperty.Register<SidebarRowPanel, double>(nameof(RowHeight));
 
     private readonly SortedDictionary<int, Control> _realized = new();
     private readonly Stack<Control> _recycled = new();
@@ -22,7 +22,7 @@ internal sealed class SidebarGamePanel : VirtualizingPanel
     private Rect _viewport;
     private (int First, int End) _range;
 
-    public SidebarGamePanel()
+    public SidebarRowPanel()
     {
         EffectiveViewportChanged += (_, args) =>
         {
@@ -187,7 +187,7 @@ internal sealed class SidebarGamePanel : VirtualizingPanel
         if (_realized.ContainsKey(index))
             return;
 
-        // LibraryGames contains data items and uses the same generated container for every game.
+        // Each sidebar list contains data items and uses one generated container type.
         var item = Items[index];
         generator.NeedsContainer(item, index, out var recycleKey);
         var row = _recycled.TryPop(out var recycled) ? recycled : generator.CreateContainer(item, index, recycleKey);
@@ -210,14 +210,18 @@ internal sealed class SidebarGamePanel : VirtualizingPanel
     private (int First, int End) BufferedRange()
     {
         var count = _rowHeights.Length;
-        if (count == 0 || _viewport.Height <= 0 || _viewport.Bottom <= 0 || _viewport.Top >= _rowEdges[^1])
+        // A standard wheel step advances 50 DIPs, farther than one standard row.
+        var bufferedBottom = _viewport.Bottom + 2 * RowHeight;
+        if (count == 0 || _viewport.Height <= 0 || bufferedBottom <= 0 || _viewport.Top >= _rowEdges[^1] + RowHeight)
             return default;
 
         var top = Array.BinarySearch(_rowEdges, _viewport.Top);
         var bottom = Array.BinarySearch(_rowEdges, _viewport.Bottom);
+        var buffered = Array.BinarySearch(_rowEdges, bufferedBottom);
         var firstVisible = top >= 0 ? top : ~top - 1;
         var endVisible = bottom >= 0 ? bottom : ~bottom;
-        return (Math.Max(0, firstVisible - 1), Math.Min(count, endVisible + 1));
+        var endBuffered = buffered >= 0 ? buffered : ~buffered;
+        return (Math.Max(0, firstVisible - 1), Math.Min(count, Math.Max(endVisible + 1, endBuffered)));
     }
 
     private Rect RowBounds(int index, double width) => new(0, _rowEdges[index], width, _rowHeights[index]);
