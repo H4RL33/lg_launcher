@@ -10,7 +10,7 @@ The archive can contain empty directories and Unicode names. Paths are relative 
 
 Before creating staging files, the version 2 reader verifies the SHA-256 of the ACL map against the saved archive record. The map binds each canonical descriptor to its exact manifest path and file or directory type in manifest order. Restore applies the permissions from parents to children after verifying every entry and the archive trailer. Version 1 archives do not need an ACL digest.
 
-A single archive transaction runs at a time. Its hashing and verification phases report bytes checked. Compression reports completed frames as they are written. The archive transaction supplies the temporary paths and publishes the verified result.
+A single archive transaction runs at a time. Its hashing and verification phases report bytes checked. Compression reports completed frames as they are written. Creation returns the verified manifest and staged archive identity so the quarantined source can be hashed against the same manifest without a second archive decode. The archive transaction supplies the temporary paths and publishes the verified result.
 
 [Source](../../../avalonia/LGLauncher.Desktop/GameArchive.cs)
 
@@ -18,7 +18,7 @@ A single archive transaction runs at a time. Its hashing and verification phases
 
 Compresses the PAX TAR payload with XZ or Zstandard and selects the reader from the file header. New archive jobs pass a gameplay checkpoint and write the Loosey Launcher frame container. The reader also accepts the original plain XZ and Zstandard streams. Fast, Balanced and Maximum select XZ presets 1, 6 and 9 or Zstandard levels 3, 10 and 19. The portable executable includes Lzma.Net 5.8.4.3 for XZ and SharpCompress 0.50.12 for Zstandard. Both are managed .NET codecs. The project embeds the pinned XZ package's 0BSD license and upstream notice. [Lzma.Net package](https://www.nuget.org/packages/Lzma.Net/5.8.4.3) · [Lzma.Net source](https://github.com/zcsizmadia/Lzma.Net) · [0BSD license](https://licenses.nuget.org/0BSD)
 
-Each XZ frame uses one encoder with 16 MiB blocks and CRC64. The XZ reader validates the index, block boundaries and block sizes, and bounds dictionaries at 64 MiB before decoding. Zstandard enables the frame checksum and limits the frame window. The scheduler uses the budget, codec, effort and logical processors to size the pool, leaving one logical processor available when possible. The default is 2 GiB. System memory mode uses the smaller of currently available physical memory and available commit, less 4 GiB, when a pool starts or resumes.
+Each XZ frame uses one encoder with 16 MiB blocks and CRC64. The XZ reader validates the index, block boundaries and block sizes, and bounds dictionaries at 64 MiB before decoding. Zstandard enables the frame checksum and limits the frame window. The scheduler uses the budget, codec, effort and logical processors to size the pool, leaving one logical processor available when possible. The default is 2 GiB. System memory mode uses the smaller of currently available physical memory and available commit, less 4 GiB, when a pool starts or resumes. While every slot is busy, the writer can add one worker at a frame boundary once per second when the latest estimate covers the existing workers' unused allowances and one new worker above the reserve.
 
 [Source](../../../avalonia/LGLauncher.Desktop/GameArchiveCompression.cs) · [XZ format](https://tukaani.org/xz/format.html)
 
@@ -30,9 +30,17 @@ The writer starts workers at the beginning of compression based on the estimated
 
 [Source](../../../avalonia/LGLauncher.Desktop/CheckpointGameArchiveStream.cs)
 
+## `avalonia/LGLauncher.Desktop/ParallelArchiveFrameReader.cs`
+
+Decodes multiple independent frames concurrently during Restore and full archive verification. The reader walks the bounded headers and workers read frame payloads by file offset using the same open handle. Each worker validates the compressed checksum, applies the codec limits, and verifies the expanded length before making bytes available. The queue delivers decoded frames to the TAR reader in order, where manifest and SHA-256 checks still apply. The reader allows 192 MiB per slot for frame buffers and codec memory and leaves one logical processor free when possible. Archive verification uses the selected budget and Restore uses the default budget from Storage. System memory mode reserves 4 GiB when sizing the decode pool. A one-slot budget, metadata-only reads, and older single-stream archives use the sequential reader.
+
+At a pause, the reader cancels and joins prefetched tasks, drops their buffers, and retains the next frame header and its consumed byte count. It validates that frame again after resuming and skips the bytes already delivered. Disposing the reader joins outstanding work before the owning file stream closes its handle.
+
+[Source](../../../avalonia/LGLauncher.Desktop/ParallelArchiveFrameReader.cs) · [Positional file reads](https://learn.microsoft.com/en-us/dotnet/api/system.io.randomaccess?view=net-10.0)
+
 ## `avalonia/LGLauncher.Desktop/ArchiveCompressionWorker.cs`
 
-Runs a codec in a launcher child process with redirected binary pipes. Idle workers allocate their codec buffers on the first request. Each request prefixes an input frame with its length, and the worker returns the compressed length and bytes. A managed heap limit reserves part of each worker's allowance for runtime overhead. Cancel stops the workers so Windows reclaims their codec memory. The parent verifies frame boundaries, writes checksums and manages the recovery journal. Launcher memory and filesystem cache are separate from the compression budget.
+Runs a codec in a launcher child process with redirected binary pipes. Idle workers allocate their codec buffers on the first request. Each request prefixes an input frame with its length, and the worker returns the compressed length and bytes. A managed heap limit reserves part of each worker's allowance for runtime overhead. To estimate the unused allowance, the writer credits the smaller of the worker's working set and private commit. If the process counters are unavailable, it reserves the full allowance. Cancel stops the workers so Windows reclaims their codec memory. The parent verifies frame boundaries, writes checksums and manages the recovery journal. Launcher memory and filesystem cache are separate from the compression budget.
 
 [Source](../../../avalonia/LGLauncher.Desktop/ArchiveCompressionWorker.cs) · [XZ memory usage](https://tukaani.org/xz/man/xz.1.html) · [Zstandard memory estimation](https://facebook.github.io/zstd/doc/api_manual_latest.html#Chapter9)
 
@@ -64,6 +72,6 @@ Bounds PAX extended metadata before it reaches the .NET TAR reader. Verifies hea
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveVerification.cs`
 
-Runs archive codec checks against a disposable game and managed-record directory. Exercises both codecs, framed writes and reads across gameplay pauses, legacy reads after codec release, compressed corruption, truncated and trailing frame data, a Unicode executable, empty directories, original file timestamps and attributes, collision rejection, damaged content, live-file changes, alternate data streams, hard links and traversal rejection. The Windows ACL fixture checks protected and inheritable directory permissions, a generic Creator Owner rule, explicit file permissions, staging copies, manifest digest checks, and a corrupt payload that fails before its ACL can be applied. A synthetic owner descriptor checks the opt-in policy under any Windows account, and privileged test accounts can also exercise assigning a different owner on a disposable source file.
+Runs archive codec checks against a disposable game and managed-record directory. The file-backed parallel fixture checks worker limits, pause and resume in the middle of a frame, cancellation, ordered output, and rejection of corrupt read-ahead data. Exercises both codecs, framed writes and reads across gameplay pauses, legacy reads after codec release, compressed corruption, truncated and trailing frame data, a Unicode executable, empty directories, original file timestamps and attributes, collision rejection, damaged content, live-file changes, alternate data streams, hard links and traversal rejection. The Windows ACL fixture checks protected and inheritable directory permissions, a generic Creator Owner rule, explicit file permissions, staging copies, manifest digest checks, and a corrupt payload that fails before its ACL can be applied. A synthetic owner descriptor checks the opt-in policy under any Windows account, and privileged test accounts can also exercise assigning a different owner on a disposable source file.
 
 [Source](../../../avalonia/LGLauncher.Desktop/GameArchiveVerification.cs)

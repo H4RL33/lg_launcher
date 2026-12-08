@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -20,7 +21,7 @@ internal sealed partial class Launcher
         try
         {
             await ScanLibrary();
-            Require(!IsFooterFlyoutOpen(OpenOperations) && _libraryScanOperation is { PausedForGameplay: true, Finished: false },
+            Require(!IsFooterFlyoutOpen(OpenOperations) && _libraryScanOperation is { IsPaused: true, Finished: false },
                 "A library scan requested during play did not wait quietly.");
             var operation = _libraryScanOperation!;
             OpenOperations.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -91,18 +92,59 @@ internal sealed partial class Launcher
         await VerifyFooterSlide(root);
         var canceled = false;
         var operation = BeginFooterOperation("Archiving game", "Progress fixture", "Compressing files…", () => canceled = true);
+        var pause = AttachArchivePause(operation, pauseForGameplay: false);
+        var actions = _footerOperationRows[operation];
+        Require(actions.Pause.IsVisible && actions.Pause.Classes.Contains("quiet") &&
+            actions.Cancel.Classes.Contains("quiet") && actions.Pause.Content is SymbolIcon && actions.Cancel.Content is SymbolIcon,
+            "The archive did not show quiet symbolic Pause and Cancel actions.");
+        actions.Pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var checkpoint = pause.CheckpointAsync(CancellationToken.None);
+        await WaitFor(() => operation.IsPaused, "The Pause action did not hold the archive at its checkpoint.");
+        Require(!checkpoint.IsCompleted && actions.Stage.Text == "Paused" &&
+            AutomationProperties.GetName(actions.Pause)?.StartsWith("Resume", StringComparison.Ordinal) == true,
+            "Manual pause did not show a Resume action.");
+        actions.Pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await checkpoint;
+        Require(!operation.IsPaused && operation.Elapsed.IsRunning, "The Resume action did not release the checkpoint.");
         operation.Progress = 42;
         UpdateOperationRow(operation);
         Require(FormatOperationEstimate(42, TimeSpan.FromSeconds(30)).Contains("42 s left", StringComparison.Ordinal),
             "The Operations ETA did not use elapsed time and progress.");
-        await WaitFor(() => _footerOperationRows[operation].Estimate.Text?.Contains(" s left", StringComparison.Ordinal) == true,
-            "The active operation did not replace its estimating state with a countdown.");
+        var rate = new CompressionRate(200);
+        rate.Record(TimeSpan.Zero, 0);
+        rate.Record(TimeSpan.FromSeconds(5), 10);
+        rate.Record(TimeSpan.FromSeconds(10), 20);
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(10)) == 90, "Compression ETA did not use bytes remaining.");
+        rate.Record(TimeSpan.FromSeconds(15), 60);
+        rate.Record(TimeSpan.FromSeconds(20), 100);
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(20)) == 12.5, "Compression ETA kept outdated throughput.");
+        rate.Restart(TimeSpan.FromSeconds(20));
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(20)) == null, "Compression ETA kept samples across a pause.");
+        rate.Record(TimeSpan.FromSeconds(24), 140);
+        Require(rate.SecondsRemaining(TimeSpan.FromSeconds(24)) == 6 &&
+            rate.SecondsRemaining(TimeSpan.FromSeconds(34)) == null, "Compression ETA did not expire after progress stalled.");
+        Require(FormatCompressionEstimate(42, 3723.2) == "42% · About 1 hr 2 min 4 s left to compress",
+            "Compression ETA did not format hours, minutes, and seconds.");
+
+        operation.CompressionOnlyEstimate = true;
+        operation.Compression = new CompressionRate(5000);
+        var elapsed = operation.Elapsed.Elapsed;
+        operation.Compression.Record(elapsed - TimeSpan.FromSeconds(5), 0);
+        operation.Compression.Record(elapsed, 5);
+        UpdateOperationRow(operation);
+        Require(_footerOperationRows[operation].Estimate.Text?.EndsWith("left to compress", StringComparison.Ordinal) == true,
+            "The Operations row did not show the compression estimate.");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
         {
             var size = FitVerificationWindow(requested.Item1, requested.Item2);
             (Width, Height) = size;
             await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3 && StatusFlyout.Bounds.Width > 0,
                 "Operations did not fit the window.");
+            var surface = _footerOperationRows[operation].Surface;
+            var rowLeft = surface.TranslatePoint(default, StatusFlyout)!.Value.X;
+            var rowRight = surface.TranslatePoint(new Point(surface.Bounds.Width, 0), StatusFlyout)!.Value.X;
+            Require(Math.Abs(rowLeft - (StatusFlyout.Bounds.Width - rowRight)) < 2,
+                "Operations row did not have equal side insets.");
             Capture(Path.Combine(root, $"operations-{size.Width}.png"));
         }
         _footerOperationRows[operation].Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -29,7 +29,7 @@ internal sealed partial class Launcher
             _library.Games.AddRange(games);
             jobs.Add(Enqueue(first));
             await WaitFor(() => _activeArchiveGameId == first.Id && _footerOperations.Any(operation =>
-                operation.Target == first.Title && operation.PausedForGameplay),
+                operation.Target == first.Title && operation.IsPaused),
                 "The active archive did not pause before exercising its queue.");
 
             jobs.Add(Enqueue(second));

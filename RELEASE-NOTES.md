@@ -1,15 +1,19 @@
-# Loosey Launcher v0.2.1-next.2
+# Loosey Launcher v0.2.1-next.3
 
 To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Queue multiple game archives. Drag their handles in **Operations** to change the order, or use the arrow keys on a focused handle. You can cancel a waiting job before it touches the installation.
-- Set a custom compression memory budget in MiB, globally or for an individual game. The launcher warns when a custom value would leave less than 4 GiB available. **Use system memory** sizes the worker pool with a 4 GiB reserve.
-- Open a Steam-matched game in SteamDB by selecting its **Steam App ID** in Game Details.
+- Archive, Restore, and Move in Operations have icon buttons for Pause, Resume, and Cancel. Pause waits for a safe checkpoint.
 
 ## Changed
 
-- Archived games move into a sortable, collapsible **Archived** section below **Collections** in the sidebar. Restoring a game returns it to **Library**.
-- The **Archived games** list in Storage shows game icons, a bordered **Move** button, and an accent **Restore** button with an archive icon.
-- Compression starts workers sooner and can use more than 16 workers when the CPU and memory budget allow.
+- Restore and archive verification decode independent frames in parallel within the memory budget. Older single-stream archives use the sequential reader.
+- **Use system memory** can add compression workers during an archive when you free up RAM. It accounts for the existing workers and keeps a 4 GiB reserve.
+- Operations estimates the time left to compress using the last ten seconds of completed frame throughput and the remaining bytes.
+- Archiving skips a redundant directory scan on the standard path and reuses the verified manifest for the staged source check.
+- Move archive keeps the source through the SHA-256 comparison and library save. The copy and checksum stages report progress, and interrupted moves can recheck the destination before deleting the original.
+
+## Fixed
+
+- Operations and Notifications use equal left and right insets.

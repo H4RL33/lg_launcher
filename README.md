@@ -43,6 +43,8 @@ Archive games you want to keep without leaving them installed. Store the lossles
 
 Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory. Set a preset or custom compression memory budget in Storage or in the Archive dialog, or use system memory with a 4 GiB reserve.
 
+With **Use system memory**, a running archive can add compression workers as more memory becomes available.
+
 On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
 
 Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.

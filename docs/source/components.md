@@ -34,7 +34,7 @@ Displays a square account image clipped to the user's widget corner radius. When
 
 ## `avalonia/LGLauncher.Components/FooterFlyout.cs`
 
-The status-bar fly-out is a headered content control with an optional Close command. Its shared theme uses the existing raised surface, rounded border, popup shadow, and quiet icon button. The host chooses the anchor and height limit. The body scrolls below the fixed header.
+The status-bar fly-out is a headered content control with an optional Close command. Its shared theme uses the existing raised surface, rounded border, popup shadow, and quiet icon button. The host chooses the anchor and height limit. The body scrolls below the fixed header and uses equal side insets.
 
 [Fly-out component](../../avalonia/LGLauncher.Components/FooterFlyout.cs) · [Status-bar host](desktop/operations.md)
 

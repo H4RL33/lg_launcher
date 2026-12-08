@@ -28,15 +28,58 @@ internal sealed partial class Launcher
         internal string Stage { get; set; } = "";
         internal double? Progress { get; set; }
         internal bool CanCancel { get; set; } = true;
-        internal bool PausedForGameplay { get; set; }
+        internal bool IsPaused { get; set; }
+        internal bool ManuallyPaused { get; set; }
+        internal Action<bool>? RequestPause { get; set; }
         internal bool QueuedForArchive { get; set; }
         internal long? CompletedAt { get; set; }
         internal bool Finished => CompletedAt.HasValue;
         internal bool ShowEstimate { get; init; } = true;
+        internal bool CompressionOnlyEstimate { get; set; }
+        internal CompressionRate? Compression { get; set; }
+    }
+
+    private sealed class CompressionRate(long totalBytes)
+    {
+        private static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
+        private readonly Queue<(TimeSpan Elapsed, long Bytes)> _samples = new();
+        private long _written;
+        private TimeSpan _lastUpdate;
+
+        internal void Record(TimeSpan elapsed, long written)
+        {
+            _written = written;
+            _lastUpdate = elapsed;
+            _samples.Enqueue((elapsed, written));
+            Trim(elapsed);
+        }
+
+        internal void Restart(TimeSpan elapsed)
+        {
+            _samples.Clear();
+            Record(elapsed, _written);
+        }
+
+        internal double? SecondsRemaining(TimeSpan elapsed)
+        {
+            Trim(elapsed);
+            if (elapsed - _lastUpdate >= Window || !_samples.TryPeek(out var start) || _written >= totalBytes)
+                return null;
+
+            var seconds = (elapsed - start.Elapsed).TotalSeconds;
+            var processed = _written - start.Bytes;
+            return seconds >= 2 && processed > 0 ? (totalBytes - _written) * seconds / processed : null;
+        }
+
+        private void Trim(TimeSpan elapsed)
+        {
+            while (_samples.Count > 1 && elapsed - _samples.Peek().Elapsed > Window)
+                _samples.Dequeue();
+        }
     }
 
     private sealed record FooterOperationRow(TextBlock Stage, TextBlock Estimate, ProgressBar Progress, Button Cancel,
-        Border Surface, Button? QueueHandle);
+        Button Pause, Border Surface, Button? QueueHandle);
 
     private readonly List<FooterOperation> _footerOperations = [];
     private readonly Dictionary<FooterOperation, FooterOperationRow> _footerOperationRows = [];
@@ -68,7 +111,7 @@ internal sealed partial class Launcher
     {
         var operation = new FooterOperation(title, target, cancel)
         {
-            Stage = stage, PausedForGameplay = pausedForGameplay, ShowEstimate = showEstimate, TargetLabel = targetLabel,
+            Stage = stage, IsPaused = pausedForGameplay, ShowEstimate = showEstimate, TargetLabel = targetLabel,
             QueuedForArchive = queuedForArchive
         };
         if (pausedForGameplay || queuedForArchive) operation.Elapsed.Stop();
@@ -90,9 +133,9 @@ internal sealed partial class Launcher
         if (_libraryScanOperation is { Finished: false, CanCancel: true } active &&
             String.Equals(active.Target, folder, StringComparison.OrdinalIgnoreCase))
         {
-            if (active.PausedForGameplay != paused)
+            if (active.IsPaused != paused)
             {
-                active.PausedForGameplay = paused;
+                active.IsPaused = paused;
                 if (paused) active.Elapsed.Stop();
                 else active.Elapsed.Start();
                 UpdateOperationRow(active);
@@ -154,17 +197,26 @@ internal sealed partial class Launcher
             .Concat(_footerOperations.Where(operation => operation.Finished));
         foreach (var operation in displayOrder)
         {
-            var cancel = ActionButton("Cancel", () =>
+            var cancel = FooterOperationIcon("x", () =>
             {
                 if (!operation.CanCancel) return;
                 operation.CanCancel = false;
                 operation.Stage = "Canceling…";
                 UpdateOperationRow(operation);
                 operation.Cancel();
-            }, "quiet");
+            });
             var target = operation.TargetLabel ?? operation.Target;
             AutomationProperties.SetName(cancel, $"Cancel {operation.Title.ToLowerInvariant()} for {target}");
             AutomationProperties.SetAutomationId(cancel, $"operation-cancel-{operation.Id:N}");
+            ToolTip.SetTip(cancel, "Cancel");
+            var pause = FooterOperationIcon("pause", () =>
+            {
+                if (!operation.CanCancel || operation.RequestPause == null) return;
+                operation.ManuallyPaused = !operation.ManuallyPaused;
+                operation.RequestPause(operation.ManuallyPaused);
+                UpdateOperationRow(operation);
+            });
+            AutomationProperties.SetAutomationId(pause, $"operation-pause-{operation.Id:N}");
             var title = Label(operation.Title + " · " + target);
             if (operation.TargetLabel != null)
             {
@@ -179,20 +231,32 @@ internal sealed partial class Launcher
             var progress = new ProgressBar { Minimum = 0, Maximum = 100, Classes = { "lg-progress" } };
             progress.Bind(ProgressBar.BackgroundProperty, this.GetResourceObservable("LG.Line"));
             AutomationProperties.SetName(progress, operation.Title + " progress");
-            var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6, Children = { title, cancel } };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { pause, cancel } };
+            var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6, Children = { title, actions } };
             var handle = operation.QueuedForArchive ? BuildArchiveQueueHandle(list, operation) : null;
             if (handle != null) top.Children.Add(handle);
             Grid.SetColumn(title, 1);
-            Grid.SetColumn(cancel, 2);
+            Grid.SetColumn(actions, 2);
             var row = new StackPanel { Spacing = 5, Children = { top, stage, progress, estimate } };
             var box = new Border { Padding = new Thickness(10, 6), Child = row, BorderThickness = new Thickness(1) };
             box.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
             box.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ControlRadius"));
             list.Children.Add(box);
-            _footerOperationRows.Add(operation, new(stage, estimate, progress, cancel, box, handle));
+            _footerOperationRows.Add(operation, new(stage, estimate, progress, cancel, pause, box, handle));
             UpdateOperationRow(operation);
         }
         return list;
+    }
+
+    private Button FooterOperationIcon(string glyph, Action action)
+    {
+        var button = ActionButton("", action, "quiet");
+        button.Width = 30;
+        button.Height = 30;
+        button.MinHeight = 0;
+        button.Padding = new Thickness(0);
+        button.Content = new SymbolIcon { Data = LucideIconCatalog.Find(glyph)?.Geometry, Width = 16, Height = 16 };
+        return button;
     }
 
     private Button BuildArchiveQueueHandle(StackPanel list, FooterOperation operation)
@@ -283,15 +347,25 @@ internal sealed partial class Launcher
     private void UpdateOperationRow(FooterOperation operation)
     {
         if (!_footerOperationRows.TryGetValue(operation, out var row)) return;
-        var paused = operation.PausedForGameplay && operation.CanCancel;
-        row.Stage.Text = paused ? "Paused during gameplay" : operation.Stage;
+        var paused = operation.IsPaused && operation.CanCancel;
+        row.Stage.Text = paused ? (operation.ManuallyPaused ? "Paused" : "Paused during gameplay")
+            : operation.ManuallyPaused && operation.CanCancel ? "Pausing…" : operation.Stage;
         row.Cancel.IsVisible = !operation.Finished;
         row.Cancel.IsEnabled = operation.CanCancel;
+        row.Pause.IsVisible = !operation.Finished && operation.RequestPause != null;
+        row.Pause.IsEnabled = operation.CanCancel && (!paused || operation.ManuallyPaused);
+        var pauseLabel = operation.ManuallyPaused ? "Resume" : "Pause";
+        ((SymbolIcon)row.Pause.Content!).Data = LucideIconCatalog.Find(operation.ManuallyPaused ? "play" : "pause")?.Geometry;
+        AutomationProperties.SetName(row.Pause, pauseLabel + " " + operation.Title.ToLowerInvariant() + " for " + operation.Target);
+        ToolTip.SetTip(row.Pause, pauseLabel);
         row.Progress.IsVisible = !operation.QueuedForArchive && (!operation.Finished || operation.Progress.HasValue);
         row.Progress.IsIndeterminate = !operation.QueuedForArchive && !paused && !operation.Finished && !operation.Progress.HasValue;
         row.Progress.Value = operation.Progress ?? 0;
         row.Estimate.IsVisible = !operation.QueuedForArchive && operation.ShowEstimate && !operation.Finished && !paused;
-        row.Estimate.Text = FormatOperationEstimate(operation.Progress, operation.Elapsed.Elapsed);
+        var elapsed = operation.Elapsed.Elapsed;
+        row.Estimate.Text = operation.CompressionOnlyEstimate
+            ? FormatCompressionEstimate(operation.Progress, operation.Compression?.SecondsRemaining(elapsed))
+            : FormatOperationEstimate(operation.Progress, elapsed);
     }
 
     private static string FormatOperationEstimate(double? percent, TimeSpan elapsed)
@@ -303,5 +377,19 @@ internal sealed partial class Launcher
         if (seconds < 60) return prefix + $"About {Math.Max(1, Math.Ceiling(seconds))} s left";
         if (seconds < 3600) return prefix + $"About {Math.Ceiling(seconds / 60)} min left";
         return prefix + $"About {Math.Ceiling(seconds / 3600)} hr left";
+    }
+
+    private static string FormatCompressionEstimate(double? percent, double? seconds)
+    {
+        var prefix = percent.HasValue ? $"{Math.Floor(percent.Value)}% · " : "";
+        if (seconds is not > 0) return prefix + "Estimating time remaining…";
+
+        var rounded = Math.Ceiling(seconds.Value);
+        var hours = Math.Floor(rounded / 3600);
+        var minutes = Math.Floor(rounded % 3600 / 60);
+        var remainder = rounded % 60;
+        var duration = hours > 0 ? $"{hours} hr {minutes} min {remainder} s"
+            : minutes > 0 ? $"{minutes} min {remainder} s" : $"{remainder} s";
+        return prefix + $"About {duration} left to compress";
     }
 }
