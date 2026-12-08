@@ -210,14 +210,18 @@ internal sealed class SidebarGamePanel : VirtualizingPanel
     private (int First, int End) BufferedRange()
     {
         var count = _rowHeights.Length;
-        if (count == 0 || _viewport.Height <= 0 || _viewport.Bottom <= 0 || _viewport.Top >= _rowEdges[^1])
+        // A standard wheel step advances 50 DIPs, farther than one standard row.
+        var bufferedBottom = _viewport.Bottom + 2 * RowHeight;
+        if (count == 0 || _viewport.Height <= 0 || bufferedBottom <= 0 || _viewport.Top >= _rowEdges[^1] + RowHeight)
             return default;
 
         var top = Array.BinarySearch(_rowEdges, _viewport.Top);
         var bottom = Array.BinarySearch(_rowEdges, _viewport.Bottom);
+        var buffered = Array.BinarySearch(_rowEdges, bufferedBottom);
         var firstVisible = top >= 0 ? top : ~top - 1;
         var endVisible = bottom >= 0 ? bottom : ~bottom;
-        return (Math.Max(0, firstVisible - 1), Math.Min(count, endVisible + 1));
+        var endBuffered = buffered >= 0 ? buffered : ~buffered;
+        return (Math.Max(0, firstVisible - 1), Math.Min(count, Math.Max(endVisible + 1, endBuffered)));
     }
 
     private Rect RowBounds(int index, double width) => new(0, _rowEdges[index], width, _rowHeights[index]);

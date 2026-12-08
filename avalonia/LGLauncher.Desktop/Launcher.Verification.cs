@@ -1440,10 +1440,16 @@ internal sealed partial class Launcher
         const string transferStatus = "Waiting for the linked transfer to finish before starting setup";
         GetEntry(transferGame).SetTransferStatus(transferStatus);
         var collections = Enumerable.Range(1, 30).Select(index => new GameCollection { Name = $"ZZ Fixture collection {index:00}" }).ToArray();
+        var archives = Enumerable.Range(1, 3).Select(index => new Game
+        {
+            Title = $"ZZ Fixture archive {index:00}",
+            Archive = new GameArchiveRecord()
+        }).ToArray();
         var previousSize = (Width, Height);
         var previousMotion = _motion;
         var previews = Path.GetDirectoryName(preview)!;
         _library.Games.AddRange(games);
+        _library.Games.AddRange(archives);
         _library.Collections.AddRange(collections);
         try
         {
@@ -1500,12 +1506,41 @@ internal sealed partial class Launcher
                     row.Content is LibraryEntry entry && entry.Game == games[^1] && InsideViewport(row)),
                     "The last game was clipped out of the expanded Library.");
 
+                var archiveTop = ArchivedGames.TranslatePoint(default, viewport)!.Value.Y + scroll.Offset.Y;
+                scroll.Offset = new Vector(0, archiveTop - viewport.Bounds.Height - 16);
+                UpdateLayout();
+                var approachingArchives = ArchivedGames.GetRealizedContainers().OfType<ListBoxItem>().ToArray();
+                var archiveDetails = approachingArchives.Select(row =>
+                    $"{ArchivedGames.IndexFromContainer(row)} at {row.TranslatePoint(default, viewport)?.Y:0.##}, " +
+                    $"requested {row.Content is LibraryEntry { Requested: true }}, " +
+                    $"clipped {row.ClipToBounds}, offscreen {ControlAutomationPeer.CreatePeerForElement(row).IsOffscreen()}");
+                Require(approachingArchives.Length == 2 && approachingArchives.All(row =>
+                    row.TranslatePoint(default, viewport) is { } position && position.Y >= viewport.Bounds.Height &&
+                    row.Content is LibraryEntry { Requested: true } && ControlAutomationPeer.CreatePeerForElement(row).IsOffscreen()),
+                    "The sidebar did not prepare the approaching Archived rows and their icons outside the viewport. " +
+                    $"Viewport {viewport.Bounds.Height}, offset {scroll.Offset.Y}, archive top {archiveTop}, " +
+                    $"realized {approachingArchives.Length}: {string.Join("; ", archiveDetails)}.");
+                var offscreenPoint = approachingArchives[0].TranslatePoint(new Point(12, 2), this)!.Value;
+                Require((this.InputHitTest(offscreenPoint) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) != approachingArchives[0],
+                    "A buffered Archived row received pointer input below the sidebar viewport.");
+                Capture(Path.Combine(previews, $"sidebar-overflow-before-archived-{size.Item1}.png"));
+
+                scroll.Offset += new Vector(0, 50);
+                UpdateLayout();
+                Require(InsideViewport(approachingArchives[0]) &&
+                    approachingArchives[1].TranslatePoint(default, viewport) is { } secondArchive && secondArchive.Y < viewport.Bounds.Height &&
+                    approachingArchives.All(row => !ControlAutomationPeer.CreatePeerForElement(row).IsOffscreen()),
+                    "The next wheel step did not reveal the already prepared Archived rows.");
+
                 Require(SettingsNav.Focus(NavigationMethod.Tab), "Keyboard focus could not reach Settings.");
                 await WaitFor(() => InsideViewport(SettingsNav) && InsideViewport(AddCollection) && !InsideViewport(HomeNav),
                     "Keyboard focus did not scroll the sidebar to the Collections footer and Settings.");
                 Require(LibraryCollections.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
                     row.Content is SidebarCollection entry && entry.Collection == collections[^1] && InsideViewport(row)),
                     "The last collection was clipped out of the expanded Collections list.");
+                Require(ArchivedGames.GetRealizedContainers().OfType<ListBoxItem>().Any(row =>
+                    row.Content is LibraryEntry entry && entry.Game == archives[^1] && InsideViewport(row)),
+                    "The last archived game was clipped above Settings at the bottom of the sidebar.");
                 Capture(Path.Combine(previews, $"sidebar-overflow-bottom-{size.Item1}.png"));
                 Require(peer.IsControlElement() && peer.GetName() == "Launcher sidebar" &&
                     peer.VerticallyScrollable && !peer.HorizontallyScrollable,
@@ -1556,12 +1591,13 @@ internal sealed partial class Launcher
                 Require(first > 0 && rows.ContainsKey(first - 1) && last < LibraryGames.ItemCount - 1 && rows.ContainsKey(last + 1),
                     $"The sidebar did not preload a game row on each side of the viewport at offset {scroll.Offset.Y}. " +
                     $"Visible indexes {first}–{last}, realized indexes {string.Join(", ", rows.Keys)}.");
-                Require(rows.Count <= visible.Length + 2, "The sidebar realized games beyond its row buffer.");
+                Require(rows.Count <= visible.Length + 4, "The sidebar realized games beyond its row buffer.");
             }
         }
         finally
         {
             foreach (var game in games) _library.Games.Remove(game);
+            foreach (var archive in archives) _library.Games.Remove(archive);
             foreach (var collection in collections) _library.Collections.Remove(collection);
             _motion = previousMotion;
             (Width, Height) = previousSize;
