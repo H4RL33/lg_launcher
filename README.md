@@ -35,7 +35,7 @@ Implemented using the Microsoft Edge WebView2 runtime, performance is good, and 
 
 Open downloads from the browser in the built-in transfer manager to track progress, an ETA, and even open torrent files and magnet links to use either Loosey Launcher's built-in experimental torrent client, or connect to an external qBittorrent instance!
 
-You can also mark a transfer as a game download, in which case it'll be added to your library, and download progress shown there too.
+You can mark a transfer as a game download to add it to your library. As it downloads, colour fills the game tile and its sidebar icon from left to right. The tile's bottom progress bar uses the artwork's accent colour when artwork accents are enabled.
 
 ### Archiving
 
@@ -51,7 +51,7 @@ On Windows, enable **Use my Windows account as owner on restore** in **Settings 
 
 Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.
 
-The sidebar groups archived titles under **Archived**, below **Collections**.
+The sidebar groups archived titles under **Archived**, below **Collections**, and shows their icons in grayscale.
 
 Request Archive on more games while an archive is running to add them to **Operations**. Drag the handles to change the queued order or use Up and Down on a focused handle.
 

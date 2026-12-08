@@ -230,7 +230,7 @@ The selected executable supplies the embedded fixtures. Any failed fixture fails
 
 [Mod harness](../../tests/Verify-AvaloniaMods.ps1)
 
-Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
+Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. It verifies the portrait progress bar and the colour reveal in cached Steam portraits and icons at three window widths. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
 
 Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. It captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
 

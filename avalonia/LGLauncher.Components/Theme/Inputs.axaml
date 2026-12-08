@@ -209,8 +209,10 @@
         <Setter Property="Minimum" Value="0"/>
         <Setter Property="Maximum" Value="100"/>
         <Setter Property="CornerRadius" Value="3"/>
-        <Setter Property="Foreground" Value="{DynamicResource LG.Accent}"/>
         <Setter Property="Background" Value="{DynamicResource LG.SurfaceRaised}"/>
+    </Style>
+    <Style Selector="ProgressBar.lg-progress:not(.lg-card-progress)">
+        <Setter Property="Foreground" Value="{DynamicResource LG.Accent}"/>
     </Style>
     <Style Selector=".lg-motion ProgressBar.lg-progress">
         <Setter Property="Transitions">

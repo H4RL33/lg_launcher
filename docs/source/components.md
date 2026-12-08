@@ -18,6 +18,8 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 `GameCard.IsArchived` and `LandscapeGameCard.IsArchived` display the archive box using the same badge styling. The desktop host supplies desaturated artwork and selects the applicable portrait badge.
 
+When `GameCard.DownloadProgress` has a value, the card draws its colour and monochrome artwork with `ArtworkColourReveal`. The same proportional clip can render icons in the existing `LibraryRow` image slot. The card overlays the shared progress bar at the bottom of the portrait. Its default fill follows the theme accent and the host can supply an artwork accent with `DownloadProgressBrush`.
+
 `LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. `LogoVerticalPosition` distributes the free space above and below the left-aligned logo on a 0–100 scale. When a logo is unavailable, the title stays vertically centred with a small dark backing for contrast on bright artwork. The title supplies the accessible action label in both display states. The host owns the media and command.
 
 [Source](../../avalonia/LGLauncher.Components/Widgets.cs)
@@ -141,6 +143,8 @@ Shared single-line text fields center text and placeholders vertically. Shared t
 ## `avalonia/LGLauncher.Components/Theme/Inputs.axaml`
 
 [Source](../../avalonia/LGLauncher.Components/Theme/Inputs.axaml)
+
+The `lg-card-progress` variant keeps the shared `lg-progress` sizing and motion and lets the card provide the fill brush.
 
 - **Purpose** — Defines themed text fields, combo boxes, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. Progress and search result transitions run when the host enables motion.
 - **Depends on** — Fluent control templates and named parts, `FrostedContextMenu.cs`, `SymbolIcon.cs`, and the sibling tokens and icons. Desktop supplies runtime font and motion values.

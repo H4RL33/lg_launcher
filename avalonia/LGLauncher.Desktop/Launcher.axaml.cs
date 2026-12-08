@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -553,6 +554,8 @@ internal sealed partial class Launcher : Window
         };
         ToolTip.SetTip(card, GameCardTooltip(game));
         if (game.Archive != null) AutomationProperties.SetHelpText(card, "Archived");
+        else if (game.SetupTransferId != null)
+            card.Bind(GameCard.DownloadProgressProperty, new Binding(nameof(LibraryEntry.DownloadProgress)) { Source = GetEntry(game) });
         LoadCardArtwork(card, game);
         return card;
     }
