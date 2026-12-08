@@ -327,6 +327,32 @@ internal static class CoreTests
             Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 100 &&
                 usage.Other == 475 && usage.Free == 300,
                 "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
+            Check(usage.ArchiveVolumes.Count == 0, "Same-volume archives do not create another breakdown");
+
+            var archiveVolume = Directory.CreateDirectory(Path.Combine(root, "secondary-volume")).FullName;
+            var otherArchiveVolume = Directory.CreateDirectory(Path.Combine(root, "tertiary-volume")).FullName;
+            var externalArchive = Path.Combine(archiveVolume, "external.tar.zst");
+            var otherExternalArchive = Path.Combine(otherArchiveVolume, "other-external.tar.zst");
+            File.WriteAllBytes(externalArchive, new byte[120]);
+            File.WriteAllBytes(otherExternalArchive, new byte[175]);
+            File.WriteAllBytes(Path.Combine(archiveVolume, "untracked.tar.zst"), new byte[80]);
+            ProfileStorage.GamePaths[] allVolumes =
+            [
+                ..storageGames,
+                new(null, externalArchive, false), new(null, externalArchive, false),
+                new(null, otherExternalArchive, false), new(null, Path.Combine(archiveVolume, "missing.tar.zst"), false)
+            ];
+            var simulatedVolume = Path.GetPathRoot(profileRoot)!;
+            var multiVolume = ProfileStorage.Measure(profileRoot, storageWatch, allVolumes, 1000, 300,
+                resolveVolume: path => path.StartsWith(archiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? archiveVolume :
+                    path.StartsWith(otherArchiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? otherArchiveVolume : simulatedVolume,
+                measureVolume: volume => volume == archiveVolume ? (1500, 500) : (1700, 1000));
+            Check(multiVolume.Archives == 100 && multiVolume.Other == 475 &&
+                multiVolume.ArchiveVolumes.SequenceEqual(new ProfileStorage.ArchiveVolume[]
+                {
+                    new(archiveVolume, 120, 880, 500), new(otherArchiveVolume, 175, 525, 1000)
+                }),
+                "Each external volume counts its tracked archive once and uses that volume's own capacity");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();

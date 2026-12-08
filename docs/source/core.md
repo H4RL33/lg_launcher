@@ -42,9 +42,9 @@ The optional `DisableSocialTools` preference records when the player turns off S
 
 ## `src/ProfileStorage.cs`
 
-Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library.
+Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library, grouped by each file's volume.
 
-The scan skips links and other volumes, and counts overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. Logical lengths are bounded by the volume's used capacity. Unattributed used capacity and total free space supply the last two segments. Scans can be cancelled and examine up to 250,000 entries per refresh.
+The installed and profile folder scans skip links and other volumes, and count overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. A secondary volume with a recorded archive reports the archive bytes, other used capacity, and free space using its own capacity. Logical lengths are bounded by the used capacity on each volume. An unavailable archive drive leaves the other measurements available. Scans can be cancelled and examine up to 250,000 entries per refresh.
 
 [Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
 

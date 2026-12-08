@@ -18,6 +18,8 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
     private static readonly EnumerationOptions ScanOptions = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
 
     internal readonly record struct GamePaths(string? Executable, string? Archive, bool IsInstalled);
+    internal sealed record ArchiveVolume(string Root, long Archives, long Other, long Free);
+    internal IReadOnlyList<ArchiveVolume> ArchiveVolumes { get; init; } = [];
 
     internal static ProfileStorage Measure(string profile, string? watchedFolder, IReadOnlyList<GamePaths> games, CancellationToken token = default)
     {
@@ -25,37 +27,36 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         while (!directory.Exists && directory.Parent != null)
             directory = directory.Parent;
 
-        if (OperatingSystem.IsWindows())
-        {
-            if (!GetDiskFreeSpaceEx(directory.FullName, out _, out var capacity, out var free))
-                throw new IOException("The profile volume is unavailable.", new Win32Exception(Marshal.GetLastWin32Error()));
-            return Measure(profile, watchedFolder, games, capacity, free, token);
-        }
-
-        var drive = new DriveInfo(VolumeRoot(directory.FullName, DriveInfo.GetDrives().Select(candidate => candidate.Name)));
-        return Measure(profile, watchedFolder, games, drive.TotalSize, drive.TotalFreeSpace, token);
+        var mountPoints = MountPoints();
+        var (capacity, free) = ReadCapacity(VolumeRoot(directory.FullName, mountPoints));
+        return Measure(profile, watchedFolder, games, capacity, free, token);
     }
 
     internal static ProfileStorage Measure(string profile, string? watchedFolder, IReadOnlyList<GamePaths> games,
-        long capacity, long free, CancellationToken token = default)
+        long capacity, long free, CancellationToken token = default, Func<string, string>? resolveVolume = null,
+        Func<string, (long Capacity, long Free)>? measureVolume = null)
     {
         profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
         var watched = Normalize(watchedFolder);
-        var mountPoints = OperatingSystem.IsWindows() ? Array.Empty<string>() : DriveInfo.GetDrives().Select(drive => drive.Name).ToArray();
-        var volume = VolumeRoot(profile, mountPoints);
-        var scanner = new StorageScan(volume, mountPoints, token);
+        var mountPoints = MountPoints();
+        resolveVolume ??= path => VolumeRoot(path, mountPoints);
+        measureVolume ??= ReadCapacity;
+        var volume = resolveVolume(profile);
+        var scanner = new StorageScan(volume, mountPoints, resolveVolume, token);
         var archiveFiles = new HashSet<string>(PathComparer);
+        var archiveSizes = new Dictionary<string, long>(PathComparer);
         var installedFiles = new HashSet<string>(PathComparer);
         var candidates = new HashSet<string>(PathComparer);
-        long archives = 0, installed = 0, assets = 0, launcher = 0;
+        long installed = 0, assets = 0, launcher = 0;
 
         foreach (var game in games)
         {
             token.ThrowIfCancellationRequested();
-            if (Normalize(game.Archive) is { } archive && !archiveFiles.Contains(archive) && scanner.OpenFile(archive) is { } file)
+            if (Normalize(game.Archive) is { } archive && !archiveFiles.Contains(archive) &&
+                scanner.OpenArchive(archive) is { } found)
             {
                 archiveFiles.Add(archive);
-                archives = Add(archives, scanner.Length(file));
+                archiveSizes[found.Volume] = Add(archiveSizes.GetValueOrDefault(found.Volume), scanner.Length(found.File));
             }
             if (!game.IsInstalled || Normalize(game.Executable) is not { } executable || scanner.OpenFile(executable) == null ||
                 Path.GetDirectoryName(executable) is not { } executableFolder)
@@ -109,10 +110,28 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         free = Math.Clamp(free, 0, capacity);
         var remaining = capacity - free;
         installed = Take(ref remaining, installed);
-        archives = Take(ref remaining, archives);
+        var archives = Take(ref remaining, archiveSizes.GetValueOrDefault(volume));
         assets = Take(ref remaining, assets);
         launcher = Take(ref remaining, launcher);
-        return new(installed, archives, assets, launcher, remaining, free, scanner.IsPartial);
+        var archiveVolumes = new List<ArchiveVolume>();
+        foreach (var entry in archiveSizes.OrderBy(entry => entry.Key, PathComparer))
+        {
+            token.ThrowIfCancellationRequested();
+            if (PathComparer.Equals(entry.Key, volume)) continue;
+            try
+            {
+                var (archiveCapacity, archiveFree) = measureVolume(entry.Key);
+                archiveFree = Math.Clamp(archiveFree, 0, archiveCapacity);
+                var archiveOther = archiveCapacity - archiveFree;
+                var archiveBytes = Take(ref archiveOther, entry.Value);
+                archiveVolumes.Add(new(entry.Key, archiveBytes, archiveOther, archiveFree));
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                // A disconnected archive destination should not suppress the profile's usage.
+            }
+        }
+        return new(installed, archives, assets, launcher, remaining, free, scanner.IsPartial) { ArchiveVolumes = archiveVolumes };
     }
 
     private static long Add(long total, long bytes) => total + Math.Min(bytes, long.MaxValue - total);
@@ -161,6 +180,23 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         catch (Exception error) when (IsFileError(error)) { return null; }
     }
 
+    private static string[] MountPoints() =>
+        OperatingSystem.IsWindows() ? [] : DriveInfo.GetDrives().Select(drive => drive.Name).ToArray();
+
+    private static (long Capacity, long Free) ReadCapacity(string volume)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var directory = Path.EndsInDirectorySeparator(volume) ? volume : volume + Path.DirectorySeparatorChar;
+            if (!GetDiskFreeSpaceEx(directory, out _, out var capacity, out var free))
+                throw new IOException("The volume is unavailable.", new Win32Exception(Marshal.GetLastWin32Error()));
+            return (capacity, free);
+        }
+
+        var drive = new DriveInfo(volume);
+        return (drive.TotalSize, drive.TotalFreeSpace);
+    }
+
     private static string VolumeRoot(string path, IEnumerable<string> mountPoints)
     {
         if (OperatingSystem.IsWindows())
@@ -183,20 +219,22 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetVolumePathName(string path, StringBuilder volume, int volumeLength);
 
-    private sealed class StorageScan(string volume, string[] mountPoints, CancellationToken token)
+    private sealed class StorageScan(string volume, string[] mountPoints, Func<string, string> resolveVolume, CancellationToken token)
     {
         private readonly HashSet<string> _mountPoints = new(mountPoints, PathComparer);
         private int _remainingEntries = MaximumEntries;
         public bool IsPartial { get; private set; }
 
         public bool OnVolume(string path) => PathComparer.Equals(Path.GetPathRoot(volume), Path.GetPathRoot(path)) &&
-            PathComparer.Equals(volume, VolumeRoot(path, mountPoints));
+            PathComparer.Equals(volume, resolveVolume(path));
 
-        public bool HasNoLinks(string path)
+        public bool HasNoLinks(string path) => HasNoLinks(path, volume);
+
+        private static bool HasNoLinks(string path, string root)
         {
             try
             {
-                for (string? current = path; !PathComparer.Equals(current, volume); current = Path.GetDirectoryName(current))
+                for (string? current = path; !PathComparer.Equals(current, root); current = Path.GetDirectoryName(current))
                 {
                     if (current == null || (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                         return false;
@@ -206,10 +244,20 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
             catch (Exception error) when (IsFileError(error)) { return false; }
         }
 
-        public FileInfo? OpenFile(string path)
+        public FileInfo? OpenFile(string path) =>
+            ConsumeEntry() && OnVolume(path) ? OpenRegularFile(path, volume) : null;
+
+        public (FileInfo File, string Volume)? OpenArchive(string path)
         {
-            if (!ConsumeEntry() || !OnVolume(path) || !HasNoLinks(path))
-                return null;
+            if (!ConsumeEntry()) return null;
+            var archiveVolume = resolveVolume(path);
+            var file = OpenRegularFile(path, archiveVolume);
+            return file == null ? null : (file, archiveVolume);
+        }
+
+        private static FileInfo? OpenRegularFile(string path, string root)
+        {
+            if (!HasNoLinks(path, root)) return null;
             var file = new FileInfo(path);
             return file.Exists ? file : null;
         }

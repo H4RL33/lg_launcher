@@ -6,7 +6,9 @@ The launcher executable includes isolated verification entry points so checks ca
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs`
 
-The desktop migration fixture opens Storage on an older profile, verifies the six labelled volume segments and their accessible description, and captures the page at 730, 1230, and 1600 DIPs. It enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, and shrinks a fetched shelf backdrop to the renderer's dimensions. On Windows it also checks that the active worker retries a published logo after a transient file lock clears.
+The desktop migration fixture opens Storage on an older profile, verifies the six labelled profile volume segments and their accessible description, and captures the profile and Artwork sections at 730, 1230, and 1600 DIPs. It displays a sample external archive volume and checks its three labelled segments and drive name. Core fixtures measure files on two simulated external archive volumes and verify duplicate and missing archives are excluded. The desktop fixture enables processing, checks transparent and corrupt logos and a custom import, interrupts publication with a file lock, reconciles measured savings after a restart and deletion, queues new artwork, and shrinks a fetched shelf backdrop to the renderer's dimensions. On Windows it also checks that the active worker retries a published logo after a transient file lock clears.
+
+The fixture checks the delete action's disabled and enabled states, cancels a confirmation, then deletes the optimized Steam images. It verifies imports, unprocessed files, newer Steam downloads, and the saved opt-in survive, and that the optimizer accepts a subsequent download.
 
 [Storage fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.Verification.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 

@@ -1295,9 +1295,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays Installed games, Game archives, Game assets, Other launcher data, Other, and Free space for the profile volume, plus the fetched artwork optimization switch and measured savings.",
-      "symbols": ["BuildStorage", "AddVolumeUsage", "StorageVolumeBar", "UpdateArtworkOptimization"],
-      "related": ["pattern.desktop.preference-controls", "style.section", "style.toggle-switch", "token.neutral", "token.line"]
+      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Artwork has the fetched artwork optimization switch, measured savings, and a bordered symbolic delete action with a destructive confirmation.",
+      "symbols": ["BuildStorage", "AddVolumeUsage", "BuildArchiveVolumeUsage", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
+      "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
     },
     {
       "id": "pattern.desktop.game-archives",

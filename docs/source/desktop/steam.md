@@ -51,6 +51,8 @@ Processes numeric Steam cache entries with the desktop decoder's pixel limits. O
 
 The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. A fresh scan resumes interrupted work and skips finished files. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
 
+Storage's delete action removes matching entries that saved bytes and their receipts under the shared Steam artwork publication lock. A file replaced by a fresh download, an image processed without savings, and a custom import are preserved. Entries that fail to delete can be retried.
+
 [Optimizer source](../../../avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
 ## `avalonia/LGLauncher.Desktop/ArtworkAccent.cs`

@@ -15,6 +15,7 @@ internal sealed partial class Launcher
     private readonly SemaphoreSlim _optimizationWorker = new(1);
     private CancellationTokenSource? _optimizationLifetime;
     private volatile Channel<string>? _fetchedArtwork;
+    private bool _deletingOptimizedArtwork;
     private event Action? StorageChanged;
 
     private void OnFetchedArtwork(string path)
@@ -28,7 +29,7 @@ internal sealed partial class Launcher
         _fetchedArtwork = null;
         _optimizationLifetime?.Cancel();
         _optimizationLifetime = null;
-        if (!_library.Preferences.OptimizeFetchedArtwork || _closed || _playing.Count != 0) return;
+        if (!_library.Preferences.OptimizeFetchedArtwork || _closed || _playing.Count != 0 || _deletingOptimizedArtwork) return;
         var queue = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
         var lifetime = new CancellationTokenSource();
         _optimizationLifetime = lifetime;
@@ -97,11 +98,100 @@ internal sealed partial class Launcher
         }
     }
 
+    private async Task DeleteOptimizedArtwork()
+    {
+        if (_deletingOptimizedArtwork || !await Confirm("Delete optimized artwork?",
+            "Remove the optimized Steam images from the cache. The launcher can download them again as you browse. Custom imports will be kept.",
+            "Delete artwork", destructive: true) || _closed) return;
+        _deletingOptimizedArtwork = true;
+        UpdateArtworkOptimization();
+        StorageChanged?.Invoke();
+        try
+        {
+            await _optimizationWorker.WaitAsync();
+            ArtworkOptimizer.Removal removed;
+            try
+            {
+                removed = await Task.Run(_artworkOptimizer.DeleteOptimized);
+            }
+            finally
+            {
+                _optimizationWorker.Release();
+            }
+
+            if (_closed) return;
+            await InvalidateDeletedArtwork(removed.Paths);
+            if (_closed) return;
+            Status(removed.IsPartial ? "Some optimized artwork could not be removed." :
+                removed.Paths.Count > 0 ? "Deleted optimized artwork." : "There is no optimized artwork to delete.");
+        }
+        catch (Exception error) when (ArtworkOptimizer.IsFileError(error))
+        {
+            if (!_closed) Status("Could not delete optimized artwork.");
+        }
+        finally
+        {
+            _deletingOptimizedArtwork = false;
+            UpdateArtworkOptimization();
+            if (!_closed) StorageChanged?.Invoke();
+        }
+    }
+
+    private async Task InvalidateDeletedArtwork(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        var cards = new List<Task>();
+        var icons = new HashSet<int>();
+        foreach (var path in paths)
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(path), out var id)) continue;
+            switch (Path.GetDirectoryName(Path.GetRelativePath(_store.ArtworkDirectory, path)))
+            {
+                case "":
+                    if (_artworkSteamId == id) _artworkGame = null;
+                    cards.Add(RefreshCardCache((id, false)));
+                    break;
+                case "portraits":
+                    cards.Add(RefreshCardCache((id, true)));
+                    break;
+                case "backdrops":
+                    if (_artworkSteamId == id) _artworkGame = null;
+                    _attemptedBackdrops.Remove(id);
+                    break;
+                case "shelf-backdrops":
+                    _unavailableShelfBackdrops.Remove(id);
+                    break;
+                case "logos":
+                    _unavailableGameLogos.Remove(id);
+                    var index = _recentGameLogos.FindIndex(entry => entry.Id == id);
+                    if (index >= 0)
+                    {
+                        var picture = _recentGameLogos[index].Picture;
+                        if (GameLogo.Source == picture) ClearGameLogo();
+                        _recentGameLogos.RemoveAt(index);
+                        picture.Dispose();
+                    }
+                    break;
+                case "icons":
+                    icons.Add(id);
+                    break;
+            }
+        }
+
+        foreach (var game in _library.Games.Where(game => icons.Contains(game.SteamId)))
+            InvalidateEntry(game);
+        await Task.WhenAll(cards);
+        if (!_closed && _page is Page.Home or Page.Collections or Page.Game) Render();
+    }
+
     private Control BuildStorage()
     {
         var profile = Path.GetDirectoryName(_store.ArtworkDirectory)!;
-        var usage = new StackPanel { Spacing = 10, Children = { Label("Measuring disk usage…", muted: true) } };
+        var usage = new StackPanel { Spacing = 16, Children = { Label("Measuring disk usage…", muted: true) } };
         var savings = Label("Measuring artwork savings…", muted: true);
+        const string deleteTitle = "Delete optimized artwork";
+        var delete = ModDeleteButton(deleteTitle, () => _ = DeleteOptimizedArtwork());
+        delete.IsEnabled = false;
         var prefs = _library.Preferences;
         var page = new StackPanel
         {
@@ -118,7 +208,7 @@ internal sealed partial class Launcher
                     {
                         PreferenceToggle("Optimize fetched artwork", "Reduce the size of existing and newly downloaded Steam artwork. Custom imports keep their original files.",
                             prefs.OptimizeFetchedArtwork, value => prefs.OptimizeFetchedArtwork = value, UpdateArtworkOptimization),
-                        savings
+                        SettingsActionRow(savings, delete)
                     }
                 })
             }
@@ -151,10 +241,15 @@ internal sealed partial class Launcher
                     if (!attached || token.IsCancellationRequested)
                         return;
                     usage.Children.Clear();
-                    AddVolumeUsage(usage, result.Volume);
+                    var primary = new StackPanel { Spacing = 10 };
+                    AddVolumeUsage(primary, result.Volume);
+                    usage.Children.Add(primary);
+                    foreach (var archiveVolume in result.Volume.ArchiveVolumes)
+                        usage.Children.Add(BuildArchiveVolumeUsage(archiveVolume));
                     var reduction = result.Savings;
                     savings.Text = $"{FormatWebTransferSize(reduction.Reclaimed)} reclaimed · {reduction.Percent:0.#}% reduction";
                     ToolTip.SetTip(savings, $"{reduction.Reclaimed:N0} bytes saved across processed artwork currently in the cache.");
+                    delete.IsEnabled = reduction.Reclaimed > 0 && !_deletingOptimizedArtwork;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -164,6 +259,7 @@ internal sealed partial class Launcher
                 usage.Children.Clear();
                 usage.Children.Add(Label("Disk usage is unavailable.", muted: true));
                 savings.Text = "Artwork savings are unavailable.";
+                delete.IsEnabled = false;
             }
             finally
             {
@@ -190,19 +286,38 @@ internal sealed partial class Launcher
 
     private void AddVolumeUsage(StackPanel usage, ProfileStorage volume)
     {
-        var bar = new Grid { Name = "StorageVolumeBar", Height = 14, ClipToBounds = true };
-        var categories = new[]
-        {
+        AddVolumeUsage(usage, "StorageVolumeBar", volume.Free,
+        [
             ("Installed games", volume.Installed, "LG.Accent"),
             ("Game archives", volume.Archives, "LG.Warning"),
             ("Game assets", volume.Assets, "LG.Success"),
             ("Other launcher data", volume.Launcher, "LG.Muted"),
             ("Other", volume.Other, "LG.Neutral"),
             ("Free space", volume.Free, "LG.Line")
-        };
-        var total = volume.Installed + volume.Archives + volume.Assets + volume.Launcher + volume.Other + volume.Free;
-        usage.Children.Add(Label($"{FormatWebTransferSize(total - volume.Free)} of {FormatWebTransferSize(total)} used"));
-        if (volume.IsPartial)
+        ], volume.IsPartial);
+    }
+
+    private Control BuildArchiveVolumeUsage(ProfileStorage.ArchiveVolume volume)
+    {
+        var heading = Label($"Archive volume · {volume.Root}");
+        heading.FontWeight = FontWeight.SemiBold;
+        var usage = new StackPanel { Spacing = 10, Children = { heading } };
+        AddVolumeUsage(usage, "StorageArchiveVolumeBar", volume.Free,
+        [
+            ("Game archives", volume.Archives, "LG.Warning"),
+            ("Other", volume.Other, "LG.Neutral"),
+            ("Free space", volume.Free, "LG.Line")
+        ], volumeName: volume.Root);
+        return usage;
+    }
+
+    private void AddVolumeUsage(StackPanel usage, string barName, long free, (string Name, long Bytes, string Brush)[] categories,
+        bool isPartial = false, string? volumeName = null)
+    {
+        var bar = new Grid { Name = barName, Height = 14, ClipToBounds = true };
+        var total = categories.Sum(category => category.Bytes);
+        usage.Children.Add(Label($"{FormatWebTransferSize(total - free)} of {FormatWebTransferSize(total)} used"));
+        if (isPartial)
             usage.Children.Add(Label("Scan limit reached. Some data may appear under Other.", muted: true));
         usage.Children.Add(new Border { CornerRadius = new CornerRadius(7), ClipToBounds = true, Child = bar });
         var labels = new List<string>();
@@ -230,6 +345,7 @@ internal sealed partial class Launcher
             ToolTip.SetTip(row, $"{bytes:N0} bytes");
             usage.Children.Add(row);
         }
-        AutomationProperties.SetName(bar, string.Join(", ", labels));
+        var description = string.Join(", ", labels);
+        AutomationProperties.SetName(bar, volumeName == null ? description : $"{volumeName}, {description}");
     }
 }
