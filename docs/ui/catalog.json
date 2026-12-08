@@ -828,7 +828,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Collections.cs",
-      "summary": "Fills responsive rows with 5:4 collection cards. Shows game counts, dynamic status, and artwork mosaics that prefer custom portraits, plus navigation and context menu actions.",
+      "summary": "Fills responsive rows with 5:4 collection cards using the saved Collection Tiles column limit and minimum width. Shows game counts, dynamic status, and artwork mosaics that prefer custom portraits, plus navigation and context menu actions.",
       "symbols": [
         "BuildCollectionCard",
         "CollectionBrowseCard",
@@ -839,6 +839,7 @@
       ],
       "related": [
         "component.collection-card",
+        "pattern.desktop.library-settings",
         "helper.launcher-menus"
       ]
     },
@@ -1312,16 +1313,19 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Groups playtime recording and clearing, game tile sizing and visibility, date format, game metadata and music, the Recently played window, and recent RSS.",
+      "summary": "Groups playtime recording and clearing, independent game and collection tile sizing, game tile visibility, date format, game metadata and music, the Recently played window, and recent RSS.",
       "symbols": [
         "BuildLibrarySettings",
         "GameTileColumns",
         "GameTileMinimumWidth",
+        "CollectionTileColumns",
+        "CollectionTileMinimumWidth",
         "ApplyPlaytimeTracking",
         "ClearPlaytime"
       ],
       "related": [
         "pattern.desktop.preference-controls",
+        "pattern.desktop.collection-cards",
         "style.choice-picker",
         "style.button.destructive"
       ]

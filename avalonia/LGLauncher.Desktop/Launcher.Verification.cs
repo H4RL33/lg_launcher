@@ -110,6 +110,7 @@ internal sealed partial class Launcher
         Require(game.ArtworkPosition.X == .71 && game.ArtworkPosition.Y == .39 && game.ArtworkPosition.Zoom == 2.4,
             "The manual crop was not loaded.");
         await VerifyGameTileLayout(game, preview);
+        await VerifyCollectionTileLayout(preview);
         UpdateLayout();
         var homeViews = PageBody.GetVisualDescendants().OfType<Control>().ToArray();
         Require(PageBody.Children.Select(child => child is TextBlock text ? text : (child as Grid)?.Children.FirstOrDefault() as TextBlock)

@@ -340,6 +340,9 @@ internal static class CoreTests
             Check(oldLibrary.Preferences.TileColumns == null && library.Preferences.TileColumns == null &&
                 oldLibrary.Preferences.TileMinimumWidth == null && library.Preferences.TileMinimumWidth == null,
                 "Old and new profiles use the default game tile geometry");
+            Check(oldLibrary.Preferences.CollectionTileColumns == null && library.Preferences.CollectionTileColumns == null &&
+                oldLibrary.Preferences.CollectionTileMinimumWidth == null && library.Preferences.CollectionTileMinimumWidth == null,
+                "Old and new profiles use the default collection tile geometry");
             Check(!oldLibrary.Preferences.DisableArtworkAccent && !library.Preferences.DisableArtworkAccent,
                 "Existing and new profiles enable artwork accents by default");
             Check(!oldLibrary.Preferences.DisableTranslucency && !oldLibrary.Preferences.DisableContextMenuTranslucency &&
@@ -384,6 +387,8 @@ internal static class CoreTests
             library.Preferences.HideTileModIndicator = true;
             library.Preferences.TileColumns = 4;
             library.Preferences.TileMinimumWidth = 160;
+            library.Preferences.CollectionTileColumns = 3;
+            library.Preferences.CollectionTileMinimumWidth = 224;
             library.Preferences.FriendlyLaunchDates = true;
             library.Preferences.ShowStoreTags = false;
             library.Preferences.DisableArtworkAccent = true;
@@ -409,6 +414,8 @@ internal static class CoreTests
             Check(saved.Preferences.HideTilePlaytime && saved.Preferences.HideTileModIndicator && saved.Preferences.FriendlyLaunchDates,
                 "Tile visibility and launch date preferences survive reload");
             Check(saved.Preferences.TileColumns == 4 && saved.Preferences.TileMinimumWidth == 160, "The game tile geometry survives reload");
+            Check(saved.Preferences.CollectionTileColumns == 3 && saved.Preferences.CollectionTileMinimumWidth == 224,
+                "Collection tile geometry survives reload independently of game tiles");
             Check(savedGame.TagNames.SequenceEqual(new[] { "Co-op" }) && savedGame.SteamTagsFor().Contains("Space Sim"),
                 "Manual tags override the displayed tag list while Steam tags remain available");
             var developerRule = new CollectionRule

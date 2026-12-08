@@ -87,6 +87,8 @@ The Library settings fixture checks that Theme music starts off and saves both s
 
 The game tile layout fixture captures both layout settings at those widths, checks setting and restoring both values, and exercises the width boundary for each column. It checks that collection members and Home use the selected settings.
 
+The collection tile layout fixture captures **Collection Tiles**, its open columns menu, and the configured Collections overview at the same requested widths. It checks that both layouts save independently, verifies the configured column limit and width threshold while preserving the 5:4 card ratio, and restores the defaults.
+
 The Appearance fixture checks the Tokyo Night, blue accent, 4 px radius, and full shadow defaults. It switches among all five colourways, checks palette changes independently of the accent, and captures the alternatives. It checks saved custom and per-component radii and captures Widget Customisation at three widths. The Library fixture also checks that disabling playtime persists and hides the details statistic and playtime sort.
 
 The artwork accent fixture checks the default-on switch, saved opt-out, distinct dominant colours, light and dark foreground contrast, and the blue fallback on Home and for games with no usable artwork colour. It checks that switching games holds the previous accent while artwork loads and that leaving game details restores the default immediately. It captures Appearance and Game Details at three widths and verifies the selected Library row keeps its red tint and text contrast with either translucent or solid chrome.

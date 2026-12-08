@@ -98,6 +98,8 @@ For those with extensive game libraries, Loosey Launcher supports organising you
 
 Create manual collections to manually add or remove games, or create dynamic collections to include games based on a configurable set of rules such as genre, tags, developer, or scale!
 
+In **Settings → Library → Collection Tiles**, set the maximum columns and minimum tile width for the Collections overview. The overview uses fewer columns as the window narrows and keeps the cards at a 5:4 ratio. Game tiles have their own layout settings.
+
 ## Install on Windows
 
 Run `Loosey-Launcher-Setup-X.Y.Z.exe` from the official releases. Setup installs `Loosey Launcher.exe` for the current Windows account without administrator approval. New installs default to `%LOCALAPPDATA%\Programs\Loosey Launcher`. Setup adds **Loosey Launcher** to that account's Start menu. The x64 .NET 10 Runtime is required. Setup preserves the profile under `%LOCALAPPDATA%\LG Launcher` during installation and uninstall. An upgrade keeps the existing install directory.
