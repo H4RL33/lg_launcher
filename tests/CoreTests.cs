@@ -68,6 +68,8 @@ internal static class CoreTests
     private sealed class SteamImageResponse : HttpMessageHandler
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
+        public string Metadata { get; set; } = "{}";
+        public string CommunityPage { get; set; }
         public List<Uri> Requests { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -75,7 +77,9 @@ internal static class CoreTests
             token.ThrowIfCancellationRequested();
             Requests.Add(request.RequestUri);
             if (request.RequestUri.Host == "api.steampowered.com")
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Metadata) });
+            if (request.RequestUri.Host == "steamcommunity.com" && CommunityPage != null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(CommunityPage) });
 
             var content = new ByteArrayContent(Image);
             content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
@@ -145,6 +149,41 @@ internal static class CoreTests
             response.Requests.Single().AbsolutePath.EndsWith("/library_hero.jpg", StringComparison.Ordinal) &&
             !Directory.Exists(Path.Combine(artwork, "backdrops")),
             "The shelf requests standard landscape artwork into a separate cache");
+    }
+
+    private static void VerifySteamIconDownload(string root)
+    {
+        const int cyberpunk = 1091500;
+        const string cdnIcon = "https://shared.fastly.steamstatic.com/community_assets/images/apps/1091500/6897c3848f3e0350d512f59d5bae174a1e3739f9.jpg";
+        var iconBytes = "readable sidebar icon fixture"u8.ToArray();
+        var response = new SteamImageResponse
+        {
+            Image = iconBytes,
+            Metadata = """
+                {"response":{"store_items":[
+                  {"appid":1144200,"assets":{"community_icon":"2ff04d6677a45dd95f0add718d646185539a82d8"}},
+                  {"appid":1091500,"assets":{"community_icon":"6897c3848f3e0350d512f59d5bae174a1e3739f9"}}
+                ]}}
+                """,
+            CommunityPage = "<title>Cyberpunk 2077 :: Steam Community</title><p>View Community Hub</p>"
+        };
+        using var client = new HttpClient(response);
+        var artwork = Path.Combine(root, "steam-icons");
+        var steam = new SteamCatalog(artwork, staged => File.ReadAllBytes(staged).SequenceEqual(iconBytes), client);
+        var icon = steam.GetIcon(cyberpunk, CancellationToken.None).GetAwaiter().GetResult();
+        Check(icon == Path.Combine(artwork, "icons", "1091500.jpg") && File.ReadAllBytes(icon).SequenceEqual(iconBytes) &&
+            response.Requests.Single(request => request.Host.EndsWith(".steamstatic.com", StringComparison.Ordinal)).AbsoluteUri == cdnIcon,
+            "A matched game gets Valve's square icon from store metadata when discussions are gated");
+
+        response.Requests.Clear();
+        Check(steam.GetIcon(cyberpunk, CancellationToken.None).GetAwaiter().GetResult() == icon && response.Requests.Count == 0,
+            "A saved Steam sidebar icon is reused without a network request");
+
+        response.Metadata = response.Metadata.Replace("6897c3848f3e0350d512f59d5bae174a1e3739f9", "https://example.test/not-an-icon.jpg");
+        response.CommunityPage = "<div class='apphub_AppIcon'><img src='" + cdnIcon + "'></div>";
+        Check(steam.GetIcon(cyberpunk, CancellationToken.None, refresh: true).GetAwaiter().GetResult() == icon &&
+            response.Requests.Single(request => request.Host != "api.steampowered.com" && request.Host != "steamcommunity.com").AbsoluteUri == cdnIcon,
+            "Steam icon refresh ignores an invalid metadata hash and can still use the game's Community icon");
     }
 
     private static void VerifyGamePlaytime()
@@ -312,6 +351,7 @@ internal static class CoreTests
             Check(SteamCatalog.ScreenshotUrls(2380050, screenshots).Single() == cdn + "ss_example.jpg",
                 "The screenshot fallback uses full-size game artwork from Steam");
             VerifySteamArtworkRefresh(root);
+            VerifySteamIconDownload(root);
             var profileRoot = Directory.CreateDirectory(Path.Combine(root, "storage")).FullName;
             var imported = Directory.CreateDirectory(Path.Combine(profileRoot, "artwork", "custom")).FullName;
             File.WriteAllBytes(Path.Combine(imported, "sample.img"), new byte[41]);

@@ -108,7 +108,7 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Widgets.cs",
-      "summary": "Displays a responsive two-to-three portrait tile with an accessible open action, optional playtime, badges, and a proportional colour reveal for downloads.",
+      "summary": "Displays a responsive two-to-three portrait tile with an accessible open action, optional playtime, badges, and a proportional reveal for downloads. The progress bar remains inset from the portrait frame independently of artwork cropping.",
       "symbols": [
         "GameCard",
         "Title",

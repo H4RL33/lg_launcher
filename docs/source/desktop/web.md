@@ -78,7 +78,7 @@ Choose **Add game** from a download's context menu or select its name in the **G
 
 Watched-folder discovery skips live staging directories. The ordinary Add, Edit, and Launch commands check staging ownership too. The setup editor enables its executable field when the transfer ends and opens Browse in the published folder. If saving a terminal transfer outcome fails, the library restores its previous fields and retries the update while the launcher is open. Releasing a transfer discards its gameplay callbacks before queued resume commands run.
 
-The linked library entry publishes progress from the same transfer snapshot that drives its status. Active and paused downloads reveal colour from the left of the portrait and sidebar icon, and the portrait shows a progress bar along its bottom edge. When the transfer size is unknown, the art stays grayscale and the bar stays empty. The regular artwork returns when the transfer ends or publishes an output path.
+The linked library entry publishes progress from the same transfer snapshot that drives its status. Active and paused downloads reveal colour from the left of the portrait and sidebar icon. The unrevealed portrait stays blurred and grayscale, and the progress bar sits evenly inset along the bottom of the portrait frame. When the transfer size is unknown, the portrait stays blurred and grayscale and the bar stays empty. The regular artwork returns when the transfer ends or publishes an output path.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Files.cs`
 
@@ -120,7 +120,7 @@ Uses a fresh launcher profile and a loopback server to check Web navigation, tab
 
 The Files and folder-picker fixtures verify that the toolbar command opens the name prompt and displays the new directory after creation. The layout checks include the command alongside the other path bar controls.
 
-The linked-download fixture uses isolated cached Steam media, checks the portrait progress bar and samples both sides of the colour boundary in the portrait and sidebar icon. It advances the same transfer from 25% to 75%, checks the empty bar when the total size becomes unknown, and samples an archived icon for grayscale.
+The linked-download fixture uses isolated cached Steam media. It checks that the progress bar fits the portrait even when the source artwork is wider than the frame, and samples the sharp and blurred sides of the portrait and the colour boundary in the sidebar icon. It advances the same transfer from 25% to 75%, checks the empty bar when the total size becomes unknown, and samples an archived icon for grayscale.
 
 The Transfer Manager fixture checks invalid addresses, rejected credentials and authenticated version discovery against a loopback WebUI endpoint. It verifies Save requires a current test and that the password is masked, cleared and protected by Windows. The same fixture checks category reuse, direct mapped saves with the original torrent layout, scoped incomplete protection, shared-destination removal, older dedicated job records, ownership and duplicate protection, restart and engine changes, control through the original server, and gameplay pause and resume. The fixture captures the connection dialog, active backend switch, and keep-files removal confirmation at 730, 1230, and 1600 DIPs, limited by monitor size.
 

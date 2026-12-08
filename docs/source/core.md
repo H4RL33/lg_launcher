@@ -60,6 +60,8 @@ Manual title search tries the full query first. When Steam returns no apps, it t
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 
+`GetIcon` uses the matching App ID's `community_icon` hash from Valve's store asset metadata to download the square app icon. This works when anonymous Community discussions show a content warning. The Community discussions header remains a fallback for apps without a usable metadata icon. Icons use the existing `artwork/icons/<app-id>.jpg` cache. [Steamworks app icons](https://partner.steamgames.com/doc/store/assets/community)
+
 `GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.

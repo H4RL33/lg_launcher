@@ -618,12 +618,30 @@ internal sealed partial class Launcher
         var sample = new byte[stride * sampleSize.Height];
         for (var y = 0; y < sampleSize.Height; y++)
             new ReadOnlySpan<byte>((byte*)pixels.Address + y * pixels.RowBytes, stride).CopyTo(sample.AsSpan(y * stride, stride));
-        return new DownloadPortrait(DesaturateArtwork(source, dim: false), ArtworkAccent.FromPixels(sample));
+        return new DownloadPortrait(BlurDownloadArtwork(source), ArtworkAccent.FromPixels(sample));
+    }
+
+    private static Bitmap BlurDownloadArtwork(Bitmap source)
+    {
+        using var monochrome = DesaturateArtwork(source, dim: false);
+        using var pixels = monochrome.Lock();
+        var info = new SKImageInfo(pixels.Size.Width, pixels.Size.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var input = new SKBitmap();
+        if (!input.InstallPixels(info, pixels.Address, pixels.RowBytes)) return DesaturateArtwork(source, dim: false);
+        using var result = new SKBitmap(info);
+        using var canvas = new SKCanvas(result);
+        var radius = Math.Clamp(Math.Max(info.Width, info.Height) / 45f, 1.5f, 12f);
+        using var blur = SKImageFilter.CreateBlur(radius, radius, SKShaderTileMode.Clamp);
+        using var paint = new SKPaint { ImageFilter = blur };
+        canvas.Clear(SKColors.Transparent);
+        canvas.DrawBitmap(input, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest), paint);
+        return new WriteableBitmap(PixelFormat.Bgra8888, AlphaFormat.Premul,
+            result.GetPixels(), source.PixelSize, source.Dpi, result.RowBytes);
     }
 
     private static Bitmap DesaturateArtwork(Bitmap source) => DesaturateArtwork(source, dim: true);
 
-    private static unsafe Bitmap DesaturateArtwork(Bitmap source, bool dim)
+    private static unsafe WriteableBitmap DesaturateArtwork(Bitmap source, bool dim)
     {
         var result = new WriteableBitmap(source.PixelSize, source.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
         try

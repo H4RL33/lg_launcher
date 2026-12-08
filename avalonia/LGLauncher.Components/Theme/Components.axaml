@@ -229,10 +229,6 @@
                                             <lg:SymbolIcon Name="PortraitPlaceholder" Data="{DynamicResource LG.Icon.Game}" Foreground="{DynamicResource LG.Accent}"
                                                       Width="25" Height="25" Opacity=".72" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             <Image Source="{TemplateBinding DisplayedArtwork}" Stretch="{TemplateBinding ArtworkStretch}"/>
-                                            <ProgressBar Name="DownloadProgressBar" Classes="lg-progress lg-card-progress" IsVisible="False"
-                                                         VerticalAlignment="Bottom" Margin="4,0,4,4" IsHitTestVisible="False"
-                                                         AutomationProperties.Name="Download progress" Foreground="{TemplateBinding DownloadProgressBrush}"
-                                                         Value="{Binding DownloadProgress, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=0}"/>
                                             <Border Name="ModdedBadge" Width="26" Height="26" Margin="7" HorizontalAlignment="Right"
                                                     VerticalAlignment="Top" Background="{DynamicResource LG.SurfaceRaised}"
                                                     BorderBrush="{DynamicResource LG.Line}" BorderThickness="1"
@@ -252,6 +248,10 @@
                                         </Grid>
                                     </Button>
                                 </Border>
+                                <ProgressBar Name="DownloadProgressBar" Classes="lg-progress lg-card-progress" IsVisible="False"
+                                             VerticalAlignment="Bottom" Margin="5,0,5,5" IsHitTestVisible="False"
+                                             AutomationProperties.Name="Download progress" Foreground="{TemplateBinding DownloadProgressBrush}"
+                                             Value="{Binding DownloadProgress, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue=0}"/>
                                 <Border Classes="lg-artwork-outline"/>
                             </Grid>
                             <Border Grid.Row="1" Height="{x:Static lg:GameCard.PlaytimeCaptionHeight}" IsVisible="{TemplateBinding ShowPlaytime}"/>

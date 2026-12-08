@@ -92,6 +92,14 @@ public sealed class GameCard : TemplatedControl
 
     public static double PortraitHeight(double width) => Math.Max(0, (width - 2) * 1.5);
 
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        // Fluent's horizontal style has a 200-DIP minimum. The bar must fit narrower portraits.
+        if (e.NameScope.Find<ProgressBar>("DownloadProgressBar") is { } progress)
+            progress.MinWidth = 0;
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

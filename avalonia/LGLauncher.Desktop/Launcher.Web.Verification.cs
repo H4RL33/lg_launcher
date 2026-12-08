@@ -1398,7 +1398,7 @@ internal sealed partial class Launcher
         Launch(pendingGame);
         Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
         pendingGame.SteamId = 2147483644;
-        WriteTransferArtwork("portraits", 120, 180);
+        WriteTransferArtwork("portraits", 180, 180);
         WriteTransferArtwork("icons", 32, 32);
         InvalidateEntry(pendingGame);
         Navigate(Page.Home);
@@ -1425,6 +1425,14 @@ internal sealed partial class Launcher
                 tileProgress.Foreground is ISolidColorBrush { Color.R: > 150, Color.B: < 135 },
                 $"The linked game's progress bar used value {tileProgress?.Value}, brush {tileProgress?.Foreground}, " +
                 $"visibility {tileProgress?.IsEffectivelyVisible}, card progress {gameCard.DownloadProgress} and card brush {gameCard.DownloadProgressBrush}.");
+            var portrait = gameCard.GetVisualDescendants().OfType<Grid>().Single(frame => frame.Name == "PortraitFrame");
+            var progressPosition = tileProgress!.TranslatePoint(default, portrait)!.Value;
+            var rightInset = portrait.Bounds.Width - progressPosition.X - tileProgress.Bounds.Width;
+            var bottomInset = portrait.Bounds.Height - progressPosition.Y - tileProgress.Bounds.Height;
+            Require(progressPosition.X >= 4 && Math.Abs(progressPosition.X - rightInset) < 1 &&
+                Math.Abs(progressPosition.X - bottomInset) < 1,
+                $"The tile progress bar ({tileProgress.Bounds.Width:0.##} DIPs) did not fit its {portrait.Bounds.Width:0.##}-DIP portrait. " +
+                $"Insets were {progressPosition.X:0.##} left, {rightInset:0.##} right and {bottomInset:0.##} bottom.");
             VerifyTransferArtwork(gameCard, $"transfer-portrait-{width}.png");
             var item = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.Content is LibraryEntry entry && entry.Game == pendingGame);
             var statusText = item.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == "Downloading 25%");
@@ -1550,6 +1558,13 @@ internal sealed partial class Launcher
             Directory.CreateDirectory(folder);
             using var artwork = new SKBitmap(width, height);
             artwork.Erase(new SKColor(225, 58, 36));
+            if (assetFolder == "portraits")
+            {
+                using var canvas = new SKCanvas(artwork);
+                using var stripe = new SKPaint { Color = new SKColor(25, 10, 10) };
+                for (var y = height / 5; y < height * 2 / 5; y += 6)
+                    canvas.DrawRect(0, y, width, 3, stripe);
+            }
             using var jpeg = artwork.Encode(SKEncodedImageFormat.Jpeg, 100);
             var name = pendingGame.SteamId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".jpg";
             using var file = File.Create(Path.Combine(folder, name));
@@ -1565,6 +1580,20 @@ internal sealed partial class Launcher
             var gray = image.GetPixel(image.Width * grayEighth / 8, image.Height / 2);
             Require(colour.Red > colour.Green + 70 && gray.Red == gray.Green && gray.Green == gray.Blue,
                 "The linked game did not reveal colour across the downloaded portion of its artwork.");
+            if (control is GameCard)
+            {
+                var sharpContrast = StripeContrast(image.Width * colourEighth / 8);
+                var blurredContrast = StripeContrast(image.Width * grayEighth / 8);
+                Require(sharpContrast > 100 && blurredContrast < 25,
+                    $"The unfinished half was not softened while the revealed portrait stayed sharp. Sharp {sharpContrast}, blurred {blurredContrast}.");
+            }
+
+            int StripeContrast(int x)
+            {
+                var start = image.Height / 4;
+                var channels = Enumerable.Range(start, image.Height * 8 / 100).Select(y => image.GetPixel(x, y).Red).ToArray();
+                return channels.Max() - channels.Min();
+            }
         }
     }
 
