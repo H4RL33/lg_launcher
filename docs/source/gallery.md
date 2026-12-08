@@ -49,5 +49,6 @@ Gallery is a standalone preview with sample data. It exercises the component ass
 [Source](../../avalonia/LGLauncher.Gallery/MainWindow.axaml.cs)
 
 - **Purpose** — Supplies synthetic game rows, portrait cards, menu actions, and in-memory artwork transforms. Checks the basic gallery interactions and renders a PNG for smoke mode.
+- **Portrait smoke** — Checks placeholder visibility while hovering an artwork-backed tile, during a download reveal, and after clearing and restoring the artwork. Checks that the playtime pill fits fully inside fractional tile bounds at compact, typical, and wide tile sizes.
 - **Depends on** — The paired `MainWindow.axaml`, embedded sample artwork, shared widgets and menu factory, and Avalonia rendering/input.
 - **Used by** — Gallery `App.axaml.cs` for interactive startup and smoke mode.

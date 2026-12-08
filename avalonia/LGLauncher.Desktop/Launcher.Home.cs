@@ -125,7 +125,8 @@ internal sealed partial class Launcher
                 if (requests.ContainsKey(index)) continue;
                 var request = CancellationTokenSource.CreateLinkedTokenSource(_background.Token);
                 requests[index] = request;
-                _ = LoadRecentlyPlayedMedia(cards[index], games[index], request.Token);
+                var game = games[index];
+                _ = LoadRecentlyPlayedMedia(cards[index], game.SteamId, game.CustomArtworkId, game.CustomLogoId, request.Token);
             }
         }
 
@@ -140,57 +141,51 @@ internal sealed partial class Launcher
             requests.Remove(index);
             request.Cancel();
             request.Dispose();
-            if (cards[index].Artwork is Bitmap artwork)
-            {
-                cards[index].Artwork = null;
-                artwork.Dispose();
-            }
-            if (cards[index].Logo is Bitmap logo)
-            {
-                cards[index].Logo = null;
-                logo.Dispose();
-            }
+            ReleaseRecentlyPlayedMedia(cards[index]);
         }
     }
 
-    private async Task LoadRecentlyPlayedMedia(LandscapeGameCard card, Game game, CancellationToken token)
+    private static void ReleaseRecentlyPlayedMedia(LandscapeGameCard card)
     {
-        var steamId = game.SteamId;
-        try { await Task.WhenAll(LoadArtwork(), LoadLogo()); }
+        var artwork = card.Artwork as Bitmap;
+        var logo = card.Logo as Bitmap;
+        card.Artwork = null;
+        card.Logo = null;
+        artwork?.Dispose();
+        logo?.Dispose();
+    }
+
+    private async Task LoadRecentlyPlayedMedia(LandscapeGameCard card, int steamId, string? artworkId, string? logoId,
+        CancellationToken token, bool profileLogos = false)
+    {
+        try
+        {
+            if (profileLogos)
+            {
+                var hasSteamHeader = await LoadArtwork();
+                if (!hasSteamHeader) await LoadLogo();
+            }
+            else
+            {
+                await Task.WhenAll(LoadArtwork(), LoadLogo());
+            }
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 
-        async Task LoadArtwork()
+        async Task<bool> LoadArtwork()
         {
-            try
-            {
-                var custom = _store.CustomArtworkPath(game.CustomArtworkId);
-                var detail = steamId > 0
-                    ? Path.Combine(_store.ArtworkDirectory, "backdrops", steamId.ToString(CultureInfo.InvariantCulture) + ".jpg")
-                    : null;
-                var shelf = _steam.CachedShelfBackdrop(steamId);
-                var image = await DecodeArtwork(custom) ?? await DecodeArtwork(detail) ?? await DecodeArtwork(shelf);
-                if (image == null && steamId > 0 && CanFetch && !_unavailableShelfBackdrops.Contains(steamId))
-                {
-                    var path = await _steam.GetShelfBackdrop(steamId, token, refresh: shelf != null);
-                    image = await DecodeArtwork(path);
-                    if (image == null) _unavailableShelfBackdrops.Add(steamId);
-                }
-                if (image == null && steamId > 0)
-                {
-                    await EnsureHeader(steamId, token);
-                    image = await DecodeArtwork(_steam.CachedArtwork(steamId));
-                }
-                SetImage(image, picture => card.Artwork = picture);
-            }
-            catch (Exception error) when (IsArtworkError(error)) { }
+            var (image, hasSteamHeader) = await LoadRecentlyPlayedArtwork(steamId, artworkId, card.IsArchived,
+                RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight, token);
+            SetImage(image, picture => card.Artwork = picture);
+            return hasSteamHeader;
         }
 
         async Task LoadLogo()
         {
-            if (!_library.Preferences.UseGameLogos) return;
+            if (token.IsCancellationRequested || (!profileLogos && !_library.Preferences.UseGameLogos)) return;
             try
             {
-                var image = await Decode(_store.CustomArtworkPath(game.CustomLogoId), RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight);
+                var image = await Decode(_store.CustomArtworkPath(logoId), RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight);
                 if (image == null && steamId > 0)
                 {
                     image = await Task.Run(() => ReadCachedGameLogo(steamId, RecentlyPlayedLogoWidth, RecentlyPlayedLogoHeight), token);
@@ -211,16 +206,7 @@ internal sealed partial class Launcher
             catch (Exception error) when (IsArtworkError(error)) { }
         }
 
-        Task<Bitmap?> DecodeArtwork(string? path) => Decode(path, RecentlyPlayedArtworkWidth, RecentlyPlayedArtworkHeight, card.IsArchived);
-
-        Task<Bitmap?> Decode(string? path, int width, int height, bool archived = false) =>
-            path == null ? Task.FromResult<Bitmap?>(null) :
-                Task.Run(() =>
-                {
-                    var picture = File.Exists(path) ? TryReadBitmap(path, width, height) : null;
-                    if (picture == null || !archived) return picture;
-                    using (picture) return DesaturateArtwork(picture);
-                }, token);
+        Task<Bitmap?> Decode(string? path, int width, int height) => DecodeRecentlyPlayedBitmap(path, width, height, false, token);
 
         void SetImage(Bitmap? picture, Action<Bitmap> show)
         {
@@ -229,6 +215,46 @@ internal sealed partial class Launcher
             else show(picture);
         }
     }
+
+    private async Task<(Bitmap? Picture, bool HasSteamHeader)> LoadRecentlyPlayedArtwork(int steamId, string? customArtworkId, bool archived,
+        int width, int height, CancellationToken token)
+    {
+        try
+        {
+            var custom = _store.CustomArtworkPath(customArtworkId);
+            var detail = steamId > 0
+                ? Path.Combine(_store.ArtworkDirectory, "backdrops", steamId.ToString(CultureInfo.InvariantCulture) + ".jpg")
+                : null;
+            var shelf = _steam.CachedShelfBackdrop(steamId);
+            var image = await Decode(custom) ?? await Decode(detail) ?? await Decode(shelf);
+            if (image == null && steamId > 0 && CanFetch && !_unavailableShelfBackdrops.Contains(steamId))
+            {
+                var path = await _steam.GetShelfBackdrop(steamId, token, refresh: shelf != null);
+                image = await Decode(path);
+                if (image == null) _unavailableShelfBackdrops.Add(steamId);
+            }
+            if (image == null && steamId > 0)
+            {
+                await EnsureHeader(steamId, token);
+                image = await Decode(_steam.CachedArtwork(steamId));
+                return (image, image != null);
+            }
+            return (image, false);
+        }
+        catch (Exception error) when (IsArtworkError(error)) { return (null, false); }
+
+        Task<Bitmap?> Decode(string? path) => DecodeRecentlyPlayedBitmap(path, width, height, archived, token);
+    }
+
+    private static Task<Bitmap?> DecodeRecentlyPlayedBitmap(string? path, int width, int height, bool archived,
+        CancellationToken token) =>
+        path == null ? Task.FromResult<Bitmap?>(null) :
+            Task.Run(() =>
+            {
+                var picture = File.Exists(path) ? TryReadBitmap(path, width, height) : null;
+                if (picture == null || !archived) return picture;
+                using (picture) return DesaturateArtwork(picture);
+            }, token);
 
     private ScrollViewer AddHomeShelf(string title, string name, IEnumerable<Control> cards, double cardWidth, Panel? host = null,
         ScrollBarVisibility scrollbar = ScrollBarVisibility.Auto, Control? headerContent = null, bool fitCardWidth = false)
@@ -330,15 +356,24 @@ internal sealed partial class Launcher
     {
         if (PageBody.Children.OfType<ItemsControl>().FirstOrDefault(view => view.Name == "HomeLibraryGrid") is not { } library) return;
         var scroll = ContentScroll.Offset;
+        var positions = CanAnimate(library) ? CaptureCardPositions(HomeLibraryTiles(library)) : null;
         PopulateHomeLibrary(library, library.Bounds.Width > 0 ? FittingGameTileColumns(library.Bounds.Width) : GameTileColumns);
         if (fromSidebar && PageBody.Children.OfType<Grid>().FirstOrDefault(grid => grid.Name == "HomeLibraryHeader") is { } header)
             header.Children[1] = HomeLibrarySortPicker();
 
         // New virtualized rows can temporarily shrink the extent while their portraits are sized.
-        if (scroll.Y <= 0) return;
+        if (scroll.Y <= 0 && positions == null) return;
         ContentScroll.UpdateLayout();
         ContentScroll.Offset = scroll;
+        if (positions != null)
+        {
+            ContentScroll.UpdateLayout();
+            AnimateCardPositions(HomeLibraryTiles(library), positions);
+        }
     }
+
+    private static IEnumerable<Border> HomeLibraryTiles(ItemsControl library) =>
+        library.GetVisualDescendants().OfType<HomeLibraryRow>().SelectMany(row => row.Children.OfType<Border>());
 
     private void PopulateHomeLibrary(ItemsControl library, int columns)
     {
@@ -369,7 +404,11 @@ internal sealed partial class Launcher
             var grid = new HomeLibraryRow(TileWidth) { Columns = columns };
             foreach (var game in row)
             {
-                grid.Children.Add(BuildGameCard(game));
+                var card = BuildGameCard(game);
+                // Keep the movement and the card's hover transition on separate transforms.
+                var tile = new Border { Child = card, Tag = game };
+                tile.DetachedFromVisualTree += (_, _) => CancelMotion(tile);
+                grid.Children.Add(tile);
             }
             return grid;
         });
@@ -401,9 +440,9 @@ internal sealed partial class Launcher
         protected override Size MeasureOverride(Size availableSize)
         {
             var width = _tileWidth(availableSize.Width);
-            foreach (GameCard card in Children)
+            foreach (Border tile in Children)
             {
-                card.SizeArtworkForWidth(width);
+                ((GameCard)tile.Child!).SizeArtworkForWidth(width);
             }
             return base.MeasureOverride(availableSize);
         }

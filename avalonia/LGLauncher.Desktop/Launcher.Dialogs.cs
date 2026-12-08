@@ -731,7 +731,7 @@ internal sealed partial class Launcher
         menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
         var archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
             () => _ = ManageGameArchive(game), "LG.Icon.Archive");
-        archive.IsEnabled = CanRequestGameArchive(game);
+        // Realizing a tile while scrolling must not check its executable on disk.
         menu.Opening += (_, _) => archive.IsEnabled = CanRequestGameArchive(game);
         menu.AddSeparator();
         menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);

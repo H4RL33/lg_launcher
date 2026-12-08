@@ -12,6 +12,8 @@ Manage each game's artworks, logos, tags, genres, and more through intuitive int
 
 Loosey Launcher stores manually entered metadata and copies of imported artwork and theme music in your Windows profile at `%LOCALAPPDATA%\LG Launcher`. After saving, you can move or delete the original media files.
 
+Use **Browse SteamGridDB** in **Manage metadata** to choose a community portrait, backdrop, logo, or game icon. Configure your personal SteamGridDB API key from **Settings → Storage → Artwork** or the first time you browse. Selected artwork is stored locally when you save the metadata. The **Game icon** field also accepts a local ICO, PNG, JPEG, or BMP file. Clear it to restore the automatic icon.
+
 ### Playtime Tracking, Last Played Date, and Recently Played
 
 Automatically add game-time to each game when finished with your session, and edit game-time anytime to keep your records up-to-date.
@@ -25,7 +27,9 @@ Bring the Steam social experience to a universal scope. Set up an account with n
 - See what your friends are playing and when
 - See when friends add games you play to their library
 
-Furthermore, games can have Community Hubs where anyone can share screenshots, host discussions, polls, and more. Using Steam App-ID matching, Loosey Launcher prevents fragmentation.
+Game Community Hubs are full launcher pages for signed-in players to post text, image galleries, polls, and reviews. Steam-linked games share a hub by App ID. Games from other sources can link to an approved Loosey catalogue entry or be submitted for approval.
+
+Reviews support Recommended, Mixed, and Not Recommended verdicts, optional system specs and game source, and independent playtime snapshots and live sharing. Each saved edit has a revision. Full-page profiles show recently played games, community activity, and friends according to the owner's Social sharing settings.
 
 ### Built-in Browser, Transfer Manager, and File Manager
 
@@ -34,6 +38,8 @@ Use the built-in web browser to open your favourite game catalogues, or anything
 Implemented using the Microsoft Edge WebView2 runtime, performance is good, and memory footprint is minimal.
 
 Open downloads from the browser in the built-in transfer manager to track progress, an ETA, and even open torrent files and magnet links to use either Loosey Launcher's built-in experimental torrent client, or connect to an external qBittorrent instance!
+
+New qBittorrent transfers download into the folder you choose and retain the torrent's original layout. Removing these transfers from Loosey keeps their files in place.
 
 You can mark a transfer as a game download to add it to your library. As it downloads, colour fills the game tile and its sidebar icon from left to right. The tile's bottom progress bar uses the artwork's accent colour when artwork accents are enabled.
 

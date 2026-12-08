@@ -108,7 +108,7 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Widgets.cs",
-      "summary": "Displays a responsive two-to-three portrait tile with an accessible open action, optional playtime, badges, and a proportional colour reveal for downloads.",
+      "summary": "Displays a responsive two-to-three portrait tile with an accessible open action, optional playtime, badges, and a proportional reveal for downloads. Reports the full portrait height, including its inset, for the Home row layout. The progress bar remains inset from the portrait frame independently of artwork cropping.",
       "symbols": [
         "GameCard",
         "Title",
@@ -123,6 +123,8 @@
         "DownloadProgressBrush",
         "ArtworkStretch",
         "ArtworkHeight",
+        "PortraitHeight",
+        "PortraitInset",
         "SizeArtworkForWidth",
         "ArtworkBackground",
         "OpenCommand"
@@ -164,7 +166,7 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/MediaFileField.cs",
-      "summary": "Displays optional file-size guidance centred alongside the field label, the saved filename or automatic fallback, and styled Browse and Clear actions. Exposes pending selections to the enclosing form.",
+      "summary": "Displays optional guidance alongside the field label, the saved filename or automatic fallback, and styled Browse and Clear actions. Fields with an online source show both browse actions in a wrap row and expose pending selections to the enclosing form.",
       "symbols": ["MediaFileField", "FileLabel", "SelectedPath", "ResetRequested"],
       "related": ["component.modal-dialog", "theme.button"]
     },
@@ -918,9 +920,18 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs",
-      "summary": "Shows the game title beside the modal heading, imports backdrop, portrait, logo, and theme music overrides, and sets the Recently played logo position. Opens through the game context menu or the Edit game footer.",
+      "summary": "Groups backdrop, portrait, logo, and game icon above the Recently played logo position and theme music. Image fields offer local file and on-demand SteamGridDB choices. The game title sits beside the modal heading.",
       "symbols": ["ShowGameMetadata", "SaveGameMedia"],
-      "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input"]
+      "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input", "pattern.desktop.steamgriddb"]
+    },
+    {
+      "id": "pattern.desktop.steamgriddb",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs",
+      "summary": "Configures a protected key and opens an on-demand artwork chooser with large aspect-aware thumbnails, score and resolution sorting, and a fuzzy title field with a dropdown and keyboard navigation. Exact title matches can load immediately.",
+      "symbols": ["BuildSteamGridDbSetting", "ShowSteamGridDbPicker", "SteamGridDbGrid", "SteamGridDbGameSuggestions"],
+      "related": ["component.modal-dialog", "style.choice-picker", "style.rule-suggestion", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
     },
     {
       "id": "pattern.desktop.dialogs",
@@ -1204,7 +1215,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Preloads one additional row of portraits on each side of the viewport where available. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position. The Ready to play switch filters archives and games awaiting setup.",
+      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows and preserves scroll position when sorting or filtering. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1241,7 +1252,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Shows all games in the saved month window, newest first, and manages artwork and logos near the shelf viewport.",
+      "summary": "Shows all games in the saved month window, newest first, and manages artwork and logos near the shelf viewport. Non-Steam cards can layer a saved logo over a saved hero.",
       "symbols": ["AddRecentlyPlayedShelf", "RecentlyPlayedRow", "LoadRecentlyPlayedMedia"],
       "related": ["component.landscape-game-card", "pattern.desktop.home-shelves", "pattern.desktop.library-settings"]
     },
@@ -1250,7 +1261,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Behaviour.cs",
-      "summary": "Combines a shared symbol and label inside an action button. Settings destinations add a disclosure chevron and row styling.",
+      "summary": "Combines a shared symbol and label inside an action button. Settings destinations add a disclosure chevron and row styling. Storage uses the Lucide hard-drive symbol.",
       "symbols": [
         "IconButton",
         "Symbol",
@@ -1300,7 +1311,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Artwork has the fetched artwork optimization switch, measured savings, and a bordered symbolic delete action with a destructive confirmation.",
+      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Artwork has optimization controls, measured savings, a bordered delete action, and SteamGridDB setup.",
       "symbols": ["BuildStorage", "AddVolumeUsage", "BuildArchiveVolumeUsage", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
       "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
     },
@@ -1318,7 +1329,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Groups playtime recording and clearing, independent game and collection tile sizing, game tile visibility, date format, game metadata and music, the Recently played window, and recent RSS.",
+      "summary": "Groups playtime recording and clearing, game and collection tile sizing, game tile visibility, unfinished download blur and strength, date format, game metadata and music, the Recently played window, and recent RSS.",
       "symbols": [
         "BuildLibrarySettings",
         "GameTileColumns",
@@ -1386,6 +1397,15 @@
       "related": ["component.modal-dialog", "style.modal-field", "style.progress-bar", "style.button.quiet", "style.button.settings-row", "style.section", "pattern.desktop.preference-controls", "pattern.desktop.dialogs", "component.social-avatar", "pattern.desktop.social-widget"]
     },
     {
+      "id": "pattern.desktop.community-profile",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
+      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, community activity, and friends with avatars or placeholders aligned to the Friends heading. Non-Steam cards can layer approved catalogue heroes and logos. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage"],
+      "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
+    },
+    {
       "id": "component.social-avatar",
       "kind": "component",
       "scope": "shared-avalonia",
@@ -1425,10 +1445,37 @@
       "id": "pattern.desktop.community-hub",
       "kind": "pattern",
       "scope": "desktop",
-      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.cs",
-      "summary": "Shows a game's screenshot posts in the modal section style with viewing, pagination, visibility changes, and deletion.",
-      "symbols": ["ShowCommunityHub", "ViewScreenshot"],
-      "related": ["pattern.desktop.game-details", "component.modal-dialog", "style.section", "pattern.desktop.capture-manager"]
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs",
+      "summary": "Shows a responsive feed of up to three columns with full-width image previews and a 500-DIP maximum card width. The whole card opens its post and takes one tab stop. Post and review bylines show the author's avatar. Reviews use labelled verdict badges. The game panel has a full-width banner, a divider, and inline review summaries. A non-Steam banner layers a logo over the hero. The page title offers Create and F5 refreshes the feed.",
+      "symbols": ["BuildCommunityHub", "CommunityFeedCard", "CommunityVerdictBadge", "CommunityReviewVerdictBadge", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout", "CommunityGameBanner"],
+      "related": ["theme.button", "component.social-avatar", "component.symbol-icon", "helper.lucide-icon-catalog", "token.modified", "token.warning", "token.error", "pattern.desktop.game-details", "style.section", "token.surface", "pattern.desktop.capture-manager", "pattern.desktop.community-post", "pattern.desktop.community-composer", "pattern.desktop.community-catalogue"]
+    },
+    {
+      "id": "pattern.desktop.community-post",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs",
+      "summary": "Uses the launcher heading for the loaded title and shows the author's avatar beside the profile link. Reviews place the verdict and text beside specs and playtime, with compact expandable revision history below the details. The three panels stack at narrow widths. Other posts show full text, navigation for galleries, and poll results as applicable.",
+      "symbols": ["BuildCommunityPost", "BuildCommunityGallery", "CommunityThumbnail", "CommunityGalleryArrow", "CommunityReviewLayout", "CommunityReviewBody", "CommunityReviewDetails", "CommunityReviewHistory", "CommunityReviewRevision"],
+      "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "component.social-avatar", "icon.back", "icon.chevron", "icon.chevrondown", "style.section", "theme.button", "style.button.primary"]
+    },
+    {
+      "id": "pattern.desktop.community-composer",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs",
+      "summary": "Uses the shared modal, fields, menus, file pickers, and switches to compose text posts, galleries, polls, and reviews. Gallery rows appear as files are selected. Missing required fields have an inline error and use the theme error colour.",
+      "symbols": ["BuildCommunityComposer", "CommunityComposerForm", "CommunityGalleryAttachments", "CommunityInvalidOutline", "CommunityReviewSpecsPreview", "PickCommunityImages"],
+      "related": ["pattern.desktop.community-post", "component.modal-dialog", "component.media-file-field", "style.choice-picker", "style.text-box", "style.toggle-switch", "token.error"]
+    },
+    {
+      "id": "pattern.desktop.community-catalogue",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs",
+      "summary": "Offers title and alias search, game linking, and approval requests. Independent compact switches let users offer the current game banner or logo for review.",
+      "symbols": ["BuildCommunityCatalogueMatch", "CommunityCatalogueMatch"],
+      "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "component.modal-dialog", "style.text-box", "style.toggle-switch"]
     },
     {
       "id": "pattern.desktop.capture-manager",
@@ -1574,7 +1621,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Scrolls Home, Collections, Web, RSS, Library, Collections, Archived, and Settings in one vertical viewport. The three sections use animated clips and shared heading and sort controls. Library and Collections offer plus-leading Add new actions. The game lists share row styles and prepare an extra row on each side where available. Transfer progress appears as wrapped text and a left-to-right colour reveal across a matched icon. Archived icons are grayscale.",
+      "summary": "Scrolls Home, Collections, Web, RSS, Library, Collections, Archived, and Settings in one vertical viewport. The three sections clip during transitions and share heading and sort controls. Library and Collections offer plus-leading Add new actions. All three lists prepare one row above and buffer two standard row heights below, including rows in an approaching section. The scroll viewport clips these rows for drawing, hit testing, and automation. Transfer progress appears as wrapped text and a left-to-right colour reveal across a matched icon. Archived icons are grayscale.",
       "symbols": [
         "LibrarySurface",
         "SidebarScroll",
@@ -1591,7 +1638,7 @@
         "ArchivedSectionClip",
         "LibraryGames",
         "ArchivedGames",
-        "SidebarGamePanel",
+        "SidebarRowPanel",
         "LibraryEmpty",
         "LibraryCollections",
         "CollectionsEmpty",
@@ -1660,12 +1707,13 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Transfers.cs",
-      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Add game, Open target folder, and Open in Files for completed downloads. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
+      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Add game, Open target folder, and Open in Files for completed downloads. The removal dialog keeps files for qBittorrent transfers in shared download folders. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
       "symbols": [
         "BuildWebTransfers",
         "WebMagnetInput",
         "WebAddMagnet",
-        "WebTransferList"
+        "WebTransferList",
+        "ConfirmWebTransferRemoval"
       ],
       "related": [
         "pattern.desktop.web-workspace",
@@ -2552,9 +2600,13 @@
       "kind": "control-theme",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
-      "summary": "Renders clipped portrait art, a game-icon fallback, an accessible open button, a width-constrained playtime pill, badges, and a shared bottom progress bar for downloads.",
+      "summary": "Renders clipped portrait art, a game-icon fallback when artwork is unavailable, an accessible open button, a width-constrained playtime pill, badges, and a shared bottom progress bar for downloads.",
       "resourceKey": "{x:Type lg:GameCard}",
       "targetType": "GameCard",
+      "selectors": [
+        "^:downloading /template/ lg|SymbolIcon#PortraitPlaceholder",
+        "^:has-artwork /template/ lg|SymbolIcon#PortraitPlaceholder"
+      ],
       "symbols": [
         "PortraitFrame",
         "PortraitPlaceholder",

@@ -18,15 +18,17 @@ The optional `UsePreviewUpdates` preference records the Next preview opt-in. Fre
 
 The optional `CollectionTileColumns` and `CollectionTileMinimumWidth` preferences store the same two values for the Collections overview independently. Desktop defaults to ten columns and 162 px when those fields are absent.
 
+`DisableDownloadArtworkBlur` stores the opt-out for downloading portraits. `DownloadArtworkBlurStrength` accepts 25, 50, 75, or 100 percent. Missing or unsupported values use 50 percent, and disabling the effect retains the saved strength.
+
 The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the browser’s confirmation opt-in. Optional Web preferences provide defaults for older profiles, including enabled uBO Lite, pop-up blocking, a visible single tab, IPv4 DHT, a stop ratio of 1.0, hidden files, and filename extensions. The RSS internal-browser and internal-download-manager preferences both default to off. [Web settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
 
 Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
 
-`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
+`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. Completed sessions and playtime saved when quitting store optional `RecentPlaySegments` with bounded UTC start and end times. The owner profile can include a measured session still in progress without saving it. The recent total measures the overlap of these segments with the current 14-day window, counting overlapping intervals once. Older profiles have no recent-play segment history until the launcher records a new tracked session. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
-Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
+Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
@@ -60,9 +62,13 @@ Manual title search tries the full query first. When Steam returns no apps, it t
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 
+`GetIcon` uses the matching App ID's `community_icon` hash from Valve's store asset metadata to download the square app icon. This works when anonymous Community discussions show a content warning. The Community discussions header remains a fallback for apps without a usable metadata icon. Icons use the existing `artwork/icons/<app-id>.jpg` cache. [Steamworks app icons](https://partner.steamgames.com/doc/store/assets/community)
+
 `GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
+
+`GetReviewSummary` requests aggregate totals for public Steam-purchase reviews across languages. The Community Hub displays the score description, positive percentage, and total when they are available. The parser validates the aggregate counts independently of the number of returned reviews. [Steamworks review API](https://partner.steamgames.com/doc/webapi/IUserReviewsService)
 
 ## `src/QbittorrentConnection.cs`
 
@@ -98,6 +104,12 @@ Sends, accepts, and removes friend requests and relations with the account's cur
 ## `src/SocialAccountsClient.Community.cs`
 
 Lists, publishes and manages screenshot posts for a Steam App ID using the existing bearer session. Bounds JSON and image responses, validates identifiers and response media types, and preserves private image access through the account endpoint. Reads friend screenshot notifications separately from presence. [Community client](../../src/SocialAccountsClient.Community.cs) · [Hosted routes](social-service.md#supabasefunctionssocialscreenshotsts)
+
+## `src/SocialAccountsClient.Hubs.cs`
+
+Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots. Profile recent-game entries support optional Steam App IDs, two-week playtime totals, and authored review IDs. The client distinguishes the hosted service's unknown-route response from a missing community record.
+
+[Community pages client](../../src/SocialAccountsClient.Hubs.cs)
 
 ## `src/SocialAccountsClient.GameActivity.cs`
 
@@ -136,3 +148,9 @@ RSS matching normalizes Unicode and punctuation, matches whole phrases case-inse
 Social entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates game starts, incoming friend requests, and request acceptances by kind, recipient, and event ID.
 
 [Source](../../src/LauncherNotifications.cs)
+
+## `src/SteamGridDbClient.cs`
+
+[Source](../../src/SteamGridDbClient.cs) · [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
+
+Queries the authenticated SteamGridDB API for game title matches and static artwork by Steam App ID or SteamGridDB game ID. It uses the icons endpoint for square game icons. Results are sorted by score or pixel area. The client limits request time and response size, accepts exact SteamGridDB image hosts including the current `cdn2.steamgriddb.com`, and fetches images without the API key. The Windows desktop client blocks redirects for these requests. Core fixtures use an injected HTTP transport.

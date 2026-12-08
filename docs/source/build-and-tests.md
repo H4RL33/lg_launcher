@@ -142,9 +142,21 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 [Source](../../tests/CoreTests.cs)
 
-- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
+- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, Steam icon downloads from store metadata when discussions are gated, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
+
+The SteamGridDB fixture covers title lookup, ranking, portrait filtering, square icon results by Steam App ID and SteamGridDB game ID, image URL validation, key isolation, and download size limits through injected HTTP responses.
+
+## `tests/CommunityClientTests.cs`
+
+Verifies the authenticated catalogue and review command transport with HTTP fixtures, including a created catalogue submission and a successful empty playtime acknowledgement. Run with the Windows core fixtures.
+
+[Community client fixtures](../../tests/CommunityClientTests.cs)
+
+## `tests/ReviewSystemSpecsTests.cs`
+
+Checks review-spec formatting using Windows CIM and Linux system-file and PCI samples. The fixture covers OS versions, kernel packages and release flavour fallbacks, CPU and GPU names, installed or reported memory, unavailable hardware, and cancellation. Run with the Windows core fixture runner. [Review system-spec fixtures](../../tests/ReviewSystemSpecsTests.cs)
 
 ## `tests/QbittorrentConnectionTests.cs`
 

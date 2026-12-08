@@ -8,7 +8,7 @@ namespace LGLauncher;
 internal sealed partial class WebTransfers
 {
     private readonly Dictionary<WebTransfer, QbittorrentJob> _qbittorrentJobs = [];
-    private readonly ConcurrentDictionary<string, byte> _incompleteQbittorrentFolders = new(PathComparer);
+    private readonly ConcurrentDictionary<WebTransfer, string> _incompleteQbittorrentPaths = new();
     private readonly HashSet<WebTransfer> _qbittorrentLocalProbes = [];
     private readonly SemaphoreSlim _qbittorrentCommands = new(1, 1);
     private readonly CancellationTokenSource _qbittorrentLifetime = new();
@@ -31,7 +31,9 @@ internal sealed partial class WebTransfers
         var path = Path.GetFullPath(folder);
         foreach (var item in _items.Where(item => item.IsTorrentPayloadActive || item.IsQbittorrent && !item.RemoteCommandsAvailable))
         {
-            var payload = item.IsQbittorrent ? item.RemotePayloadPath ?? item.TargetDirectory : item.Snapshot.OutputPath ?? item.Stage;
+            var payload = item.IsQbittorrent
+                ? item.RemotePayloadPath ?? (item.HasDedicatedQbittorrentTarget ? item.TargetDirectory : null)
+                : item.Snapshot.OutputPath ?? item.Stage;
             if (payload != null && (PathComparer.Equals(Path.TrimEndingDirectorySeparator(payload), Path.TrimEndingDirectorySeparator(path)) ||
                 QbittorrentPaths.IsChild(path, payload) || QbittorrentPaths.IsChild(payload, path))) return true;
         }
@@ -39,7 +41,8 @@ internal sealed partial class WebTransfers
     }
 
     internal bool IsQbittorrentDownloadIncomplete(string path) =>
-        _incompleteQbittorrentFolders.Keys.Any(folder => QbittorrentPaths.Equal(folder, path) || QbittorrentPaths.IsChild(folder, path));
+        _incompleteQbittorrentPaths.Values.Any(payload => QbittorrentPaths.Equal(payload, path) ||
+            QbittorrentPaths.IsChild(payload, path) || QbittorrentPaths.Equal(payload + ".!qB", path));
 
     private static string[] QbittorrentHashes(InfoHashes hashes)
     {
@@ -65,7 +68,7 @@ internal sealed partial class WebTransfers
         ObjectDisposedException.ThrowIf(_stopping, this);
         var profile = qbittorrent ?? throw new InvalidOperationException("No qBittorrent profile is available.");
         var id = Guid.NewGuid().ToString("N");
-        var target = Path.Combine(ResolveTargetDirectory(destination), QbittorrentJobFolder(id));
+        var target = ResolveTargetDirectory(destination);
         var serverPath = server.ToServerPath(target);
         var job = new QbittorrentJob(id, server.Id, QbittorrentHashes(hashes), "loosey-" + id,
             SafeName(suggestedName, "Torrent download"), target, serverPath, null, false);
@@ -77,16 +80,10 @@ internal sealed partial class WebTransfers
             if ((await client.GetAsync(job.Hashes, token)).Any(torrent => MatchesHash(job, torrent)))
                 throw new IOException("This torrent is already on the qBittorrent server.");
             await client.EnsureCategoryAsync(server.Category, token);
-            var identity = await Task.Run(() =>
-            {
-                if (Path.Exists(target)) throw new IOException("The qBittorrent job folder is already in use.");
-                EnsureRegularDirectory(target);
-                return QbittorrentTargetIdentity(target);
-            }, token);
-            job = job with { HeldForGameplay = _gameplayActive, TargetIdentity = identity };
+            await Task.Run(() => EnsureRegularDirectory(target), token);
+            job = job with { HeldForGameplay = _gameplayActive };
             // Record the ownership marker before submitting. An interrupted request can be reconciled on the next poll.
             profile.Put(job);
-            _incompleteQbittorrentFolders.TryAdd(target, 0);
             try
             {
                 await client.AddAsync(magnet, descriptor, serverPath, server.Category, job.OwnershipTag,
@@ -95,8 +92,6 @@ internal sealed partial class WebTransfers
             catch (QbittorrentRequestRejectedException)
             {
                 profile.Remove(job);
-                _incompleteQbittorrentFolders.TryRemove(target, out _);
-                await Task.Run(() => CleanEmptyQbittorrentFolder(job));
                 throw;
             }
             catch (Exception error) when (IsQbittorrentFailure(error) || error is OperationCanceledException)
@@ -119,10 +114,13 @@ internal sealed partial class WebTransfers
             null, job.LocalTarget, persistedId: job.Id)
         {
             IsQbittorrent = true,
+            HasDedicatedQbittorrentTarget = job.HasDedicatedTarget,
             LocalTargetAvailable = false,
             RemotePayloadComplete = job.PayloadComplete,
+            RemotePayloadPath = qbittorrent?.Server(job.ServerId) is { } server
+                ? MapQbittorrentPayload(job, server, job.ContentPath) : null,
         };
-        if (!job.PayloadComplete) _incompleteQbittorrentFolders.TryAdd(job.LocalTarget, 0);
+        UpdateIncompleteQbittorrentPath(transfer);
         if (job.HeldForGameplay) transfer.RestoreGameplayHold();
         transfer.Start = () => ControlQbittorrentAsync(transfer, start: true, hold: false);
         transfer.Stop = () => ControlQbittorrentAsync(transfer, start: false, hold: false);
@@ -200,7 +198,6 @@ internal sealed partial class WebTransfers
             transfer.RemoteCommandsAvailable = false;
             transfer.RemotePollingFailed = false;
             transfer.LocalTargetAvailable = false;
-            transfer.RemotePayloadPath = null;
             transfer.RemotePayloadComplete = false;
             transfer.RemoteLocalIssue = null;
             transfer.Snapshot = new(job.Name, transfer.Snapshot.Progress with
@@ -213,23 +210,22 @@ internal sealed partial class WebTransfers
         }
 
         var matchesTarget = QbittorrentPaths.Equal(torrent.SavePath, job.ServerTarget);
-        var contentPath = torrent.ContentPath ?? "";
-        var validContent = matchesTarget && QbittorrentPaths.IsChild(job.ServerTarget, contentPath);
-        var payload = validContent ? server.ToLocalPath(contentPath) : null;
+        var payload = matchesTarget ? MapQbittorrentPayload(job, server, torrent.ContentPath) : null;
         var complete = payload != null && torrent.Progress >= 1 && torrent.State is
             "uploading" or "stalledUP" or "queuedUP" or "forcedUP" or "stoppedUP" or "pausedUP";
-        if (!job.Submitted || job.ContentPath == null && validContent || job.PayloadComplete != complete)
+        var contentPath = payload != null ? torrent.ContentPath : null;
+        // Older dedicated folders retain the first observed path for the deletion guard.
+        if (job.HasDedicatedTarget && job.ContentPath != null) contentPath = job.ContentPath;
+        if (!job.Submitted || job.ContentPath != contentPath || job.PayloadComplete != complete)
         {
             job = job with
             {
-                ContentPath = job.ContentPath ?? (validContent ? contentPath : null),
+                ContentPath = contentPath,
                 Submitted = true,
                 PayloadComplete = complete,
             };
             SaveQbittorrentJob(transfer, job);
         }
-        if (complete) _incompleteQbittorrentFolders.TryRemove(job.LocalTarget, out _);
-        else _incompleteQbittorrentFolders.TryAdd(job.LocalTarget, 0);
         var state = torrent.State switch
         {
             "error" or "missingFiles" or "unknown" or null => WebDownloadState.Failed,
@@ -260,9 +256,21 @@ internal sealed partial class WebTransfers
         transfer.RemotePollingFailed = false;
         transfer.RemotePayloadPath = payload;
         transfer.RemotePayloadComplete = complete;
+        UpdateIncompleteQbittorrentPath(transfer);
         transfer.Snapshot = new(SafeName(torrent.Name, job.Name),
             new(received, total, state, detail, torrent.DownloadRate, torrent.UploadRate, torrent.Ratio, counts), output);
         if (_qbittorrentLocalProbes.Add(transfer)) _ = ProbeQbittorrentLocalFiles(transfer, payload, complete, matchesTarget);
+    }
+
+    private static string? MapQbittorrentPayload(QbittorrentJob job, QbittorrentServer server, string? contentPath) =>
+        contentPath != null && QbittorrentPaths.IsChild(job.ServerTarget, contentPath) && server.ToLocalPath(contentPath) is { } localPath &&
+        QbittorrentPaths.IsChild(job.LocalTarget, localPath) ? localPath : null;
+
+    private void UpdateIncompleteQbittorrentPath(WebTransfer transfer)
+    {
+        var path = transfer.HasDedicatedQbittorrentTarget ? transfer.TargetDirectory : transfer.RemotePayloadPath;
+        if (!transfer.RemotePayloadComplete && path != null) _incompleteQbittorrentPaths[transfer] = path;
+        else _incompleteQbittorrentPaths.TryRemove(transfer, out _);
     }
 
     private async Task ProbeQbittorrentLocalFiles(WebTransfer transfer, string? payload, bool complete, bool matchesTarget)
@@ -327,6 +335,8 @@ internal sealed partial class WebTransfers
     private Task RemoveQbittorrentAsync(WebTransfer transfer, bool deleteFiles) => RunQbittorrentCommand(async token =>
     {
         if (!_qbittorrentJobs.TryGetValue(transfer, out var job)) return;
+        if (deleteFiles && !job.HasDedicatedTarget)
+            throw new IOException("qBittorrent transfers in shared download folders can only be removed while keeping their files.");
         var server = GetQbittorrentServer(job.ServerId);
         await using var client = await ConnectQbittorrentAsync(server, token);
         var torrent = FindOwned(job, await client.GetAsync(job.Hashes, token));
@@ -340,7 +350,7 @@ internal sealed partial class WebTransfers
         if (torrent != null) await client.CommandAsync("delete", torrent.Hash, deleteFiles, token);
         qbittorrent?.Remove(job);
         _qbittorrentJobs.Remove(transfer);
-        _incompleteQbittorrentFolders.TryRemove(job.LocalTarget, out _);
+        _incompleteQbittorrentPaths.TryRemove(transfer, out _);
         transfer.ReleaseCommands();
         _items.Remove(transfer);
         if (!_stopping) Added?.Invoke();
@@ -348,29 +358,14 @@ internal sealed partial class WebTransfers
 
     private static bool CanDeleteQbittorrentFiles(QbittorrentJob job, QbittorrentTorrent? torrent, QbittorrentServer server) =>
         torrent != null && job.ContentPath is { } contentPath &&
-        job.TargetIdentity != null && PathComparer.Equals(Path.GetFileName(job.LocalTarget), QbittorrentJobFolder(job.Id)) &&
+        job.TargetIdentity != null && job.HasDedicatedTarget &&
         QbittorrentPaths.Equal(torrent.SavePath, job.ServerTarget) &&
         QbittorrentPaths.Equal(torrent.ContentPath, contentPath) &&
         QbittorrentPaths.IsChild(job.ServerTarget, contentPath) && server.ToLocalPath(contentPath) is { } localPath &&
         QbittorrentPaths.IsChild(job.LocalTarget, localPath);
 
-    private static string QbittorrentJobFolder(string id) => "Loosey-" + id;
-
     private static string? QbittorrentTargetIdentity(string path) => CaptureFile(path)?.Identity is { } stamp
         ? $"{stamp.Volume:x8}-{stamp.IndexHigh:x8}-{stamp.IndexLow:x8}-{stamp.Created:x16}" : null;
-
-    private static void CleanEmptyQbittorrentFolder(QbittorrentJob job)
-    {
-        if (job.TargetIdentity == null || job.TargetIdentity != QbittorrentTargetIdentity(job.LocalTarget)) return;
-        try
-        {
-            Directory.Delete(job.LocalTarget);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // Retain the folder if the WebUI or another process placed files there.
-        }
-    }
 
     private void SaveQbittorrentJob(WebTransfer transfer, QbittorrentJob job)
     {
@@ -388,7 +383,7 @@ internal sealed partial class WebTransfers
         torrents.FirstOrDefault(torrent => MatchesHash(job, torrent) && torrent.HasTag(job.OwnershipTag));
 
     private static Task<QbittorrentTransferSession> ConnectQbittorrentAsync(QbittorrentServer server, CancellationToken token) =>
-        QbittorrentTransferSession.ConnectAsync(server.Endpoint, server.Username, QbittorrentPassword.Unprotect(server.PasswordBlob), token);
+        QbittorrentTransferSession.ConnectAsync(server.Endpoint, server.Username, WindowsProtectedSecret.Unprotect(server.PasswordBlob), token);
 
     private async Task RunQbittorrentCommand(Func<CancellationToken, Task> command)
     {

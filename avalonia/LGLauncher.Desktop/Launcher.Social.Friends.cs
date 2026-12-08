@@ -171,7 +171,13 @@ internal sealed partial class Launcher
                     var avatar = AvatarFor(friend.Id, friend.HasAvatar, friend.AvatarRevision);
                     var remove = ActionButton("Remove", () => _ = Remove(friend), "quiet");
                     AutomationProperties.SetName(remove, "Remove " + FriendName(friend.Username, friend.FriendCode));
-                    friends.Children.Add(FriendRow(friend.Username, friend.FriendCode, FriendStatus(friend), avatar, remove));
+                    var profile = ActionButton("View profile", () =>
+                    {
+                        dialog.Close();
+                        OpenCommunityProfile(relationshipId: friend.Id);
+                    }, "quiet");
+                    AutomationProperties.SetName(profile, "View profile for " + FriendName(friend.Username, friend.FriendCode));
+                    friends.Children.Add(FriendRow(friend.Username, friend.FriendCode, FriendStatus(friend), avatar, Actions(profile, remove)));
                 }
                 if (snapshot.Friends.Length == 0) friends.Children.Add(Label("No friends yet.", muted: true));
                 roster.IsVisible = true;

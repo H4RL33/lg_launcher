@@ -174,6 +174,29 @@ public sealed partial class MainWindow : Window
         Require(LibraryList.ItemCount == 3 && RecentCards.Children.Count == 3, "The sample library did not populate.");
         var first = (GameCard)RecentCards.Children[0];
         var open = first.GetVisualDescendants().OfType<Button>().Single();
+        var placeholder = first.GetVisualDescendants().OfType<SymbolIcon>().Single(icon => icon.Name == "PortraitPlaceholder");
+        var hover = (IPseudoClasses)open.Classes;
+        hover.Add(":pointerover");
+        try
+        {
+            Require(!placeholder.IsVisible, "The artwork-backed portrait showed its fallback icon on hover.");
+            first.DownloadProgress = 25;
+            first.MonochromeArtwork = _sampleArtwork;
+            Require(first.DisplayedArtwork is ArtworkColourReveal && !placeholder.IsVisible,
+                "The download artwork revealed the fallback icon.");
+            first.Artwork = null;
+            Require(placeholder.IsVisible, "Clearing the download artwork did not restore the fallback icon.");
+            first.DownloadProgress = null;
+            Require(placeholder.IsVisible, "The empty portrait lost its fallback icon after the download ended.");
+        }
+        finally
+        {
+            first.DownloadProgress = null;
+            first.MonochromeArtwork = null;
+            first.Artwork = _sampleArtwork;
+            hover.Remove(":pointerover");
+        }
+        Require(!placeholder.IsVisible, "Restoring the artwork did not hide the fallback icon.");
         Require(open.Command != null, "The game card template did not bind its open command.");
         open.Command!.Execute(null);
         Require(ArtworkPage.IsVisible && Status.Text == "Selected Aurora.", "The portrait tile did not open the artwork page.");
@@ -202,6 +225,32 @@ public sealed partial class MainWindow : Window
         using var bitmap = new RenderTargetBitmap(size);
         bitmap.Render(this);
         bitmap.Save(previewPath, PngBitmapEncoderOptions.Default);
+        VerifyPlaytimeCaptionBounds();
+    }
+
+    private void VerifyPlaytimeCaptionBounds()
+    {
+        var cards = RecentCards.Children.OfType<GameCard>().ToArray();
+        RecentCards.UseLayoutRounding = false;
+        cards[1].ShowPlaytime = false;
+        foreach (var tileWidth in new[] { 55.6, 120.8, 184.4 })
+        {
+            RecentCards.Width = cards.Length * tileWidth;
+            RecentCards.Height = GameCard.PortraitHeight(tileWidth) + GameCard.PlaytimeCaptionHeight;
+            foreach (var card in cards)
+            {
+                card.Margin = default;
+                card.SizeArtworkForWidth(tileWidth);
+            }
+            UpdateLayout();
+            foreach (var card in cards.Where(card => card.ShowPlaytime))
+            {
+                var pill = card.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PlaytimePill");
+                Require(pill.Bounds.Left >= 0 && pill.Bounds.Right <= card.Bounds.Width + .01 &&
+                    pill.Bounds.Top >= 0 && pill.Bounds.Bottom <= card.Bounds.Height + .01,
+                    $"The {tileWidth}-DIP tile cropped its playtime pill. Tile {card.Bounds}, pill {pill.Bounds}.");
+            }
+        }
     }
 
     private static void Require(bool condition, string message)

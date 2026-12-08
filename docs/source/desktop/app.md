@@ -80,7 +80,7 @@ Owns the application lifetime so the splash can hand off to the launcher after s
 
 The Windows titlebar places the Social account button immediately before the caption buttons. It opens the sign-in form or the signed-in account menu. **Settings → Social** controls whether the button appears. Its interactive area uses the titlebar's user role. [Social Tools](social.md)
 
-Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, Library, Collections, Archived, and Settings together. The three lists use the shared viewport to virtualize rows. [SidebarGamePanel](library.md#avalonialglauncherdesktopsidebargamepanelcs) prepares an extra row on each side of the viewport for both game lists where available. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
+Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, Library, Collections, Archived, and Settings together. [SidebarRowPanel](library.md#avalonialglauncherdesktopsidebarrowpanelcs) prepares one adjacent row above the viewport and buffers two standard row heights below for Library, Collections, and Archived. The shared viewport clips the buffered rows, and row automation peers use the clip to report when they are offscreen. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
 
 On game details, the matched Steam App ID button appears beside Last Launched and Modded in the wrapping stats row. It opens the matched app's SteamDB page in the default browser. `RenderDetails` hides the button and clears its destination for unmatched games. Last Launched uses the Library date-format preference. The tooltip and other date displays keep the standard local date format.
 
@@ -88,7 +88,9 @@ Game Details uses its own vertical viewport. The hero artwork fades into the can
 
 The collection list wires realized rows to the shared context menu so users can open the icon picker directly from the sidebar.
 
-- **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, `SidebarGamePanel`, and the generated `Launcher` partial.
+The Profile heading uses the full-width title style with a compact pencil action immediately beside the label. Community posts show an accent Back action above the page heading. The render dispatcher clears that action when rendering other destinations. [Profile page](social.md#avalonialglauncherdesktoplaunchercommunityprofilecs) · [Community navigation](community.md#avalonialglauncherdesktoplaunchercommunitynavigationcs)
+
+- **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, `SidebarRowPanel`, and the generated `Launcher` partial.
 - **Used by** `Launcher.axaml.cs` and the other `Launcher.*.cs` files that render or handle events on named controls. Desktop visual tests also resolve these controls by name.
 
 [Main window markup](../../../avalonia/LGLauncher.Desktop/Launcher.axaml) · [Library](library.md) · [Preferences](settings.md)
@@ -101,9 +103,13 @@ Home hosts the complete library in a virtualised grid. Home and collection membe
 
 When the last tracked game exits, `EndSession` saves the game-return count with playtime and uses the normal tray restore path to show and activate the launcher. It then checks whether a contribution reminder is due.
 
+When the player quits while a tracked game is still running, the launcher saves the elapsed duration to the lifetime total and records its interval for the local 14-day playtime view. If saving fails, it restores both values before offering to discard the unsaved changes.
+
 When the window opens minimised after an update, it acknowledges the restart before awaiting library discovery. It shows the update result once the launcher is ready to display status.
 
 Startup queues the missing-executable review after initialisation and file recovery. A minimised launch presents the review after the window is restored. [Library maintenance](#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
+The Settings index uses the shared navigation rows. Storage uses the Lucide hard-drive icon, and File Viewer uses the folder icon.
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
