@@ -104,12 +104,42 @@ export function createCommunityMedia(projectUrl: string, headers: Headers, send:
             void stored.body?.cancel().catch(() => {});
             throw new Error("Community media download failed");
         }
-        const bytes = new Uint8Array(await stored.arrayBuffer());
-        if (bytes.length !== size) throw new Error("Unexpected community object size");
+        const bytes = new Uint8Array(size);
+        const reader = stored.body.getReader();
+        let length = 0;
+        try {
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value.length > size - length) {
+                    void reader.cancel().catch(() => {});
+                    throw new Error("Unexpected community object size");
+                }
+                bytes.set(value, length);
+                length += value.length;
+            }
+        } finally {
+            reader.releaseLock();
+        }
+        if (length !== size) throw new Error("Unexpected community object size");
         return { mediaType, data: bytes.toBase64() };
     }
 
-    return async (command: Fields, signal: AbortSignal): Promise<PostResult> => {
+    async function stage(command: Fields, images: Image[], endpoint: PostRpc, signal: AbortSignal): Promise<PostResult | null> {
+        const preparation = { ...command, storagePrepare: true };
+        let prepared = await endpoint(preparation, signal);
+        if (prepared.status === 409) {
+            await cleanup(signal);
+            prepared = await endpoint(preparation, signal);
+        }
+        if (prepared.status !== 200 || !Array.isArray(prepared.staged)) return prepared;
+        if (prepared.staged.length !== images.length) throw new Error("Incomplete community media reservation");
+        const staged = prepared.staged;
+        await Promise.all(images.map((image, index) => upload(staged[index], image, signal)));
+        return null;
+    }
+
+    async function posts(command: Fields, signal: AbortSignal): Promise<PostResult> {
         const { action } = command;
         if (typeof action !== "string" || !actions.has(action)) {
             return { status: 422, error: "invalid_community_action" };
@@ -136,16 +166,8 @@ export function createCommunityMedia(projectUrl: string, headers: Headers, send:
         }
 
         if (images.length) {
-            const preparation = { ...command, storagePrepare: true };
-            let prepared = await rpc(preparation, signal);
-            if (prepared.status === 409) {
-                await cleanup(signal);
-                prepared = await rpc(preparation, signal);
-            }
-            if (prepared.status !== 200 || !Array.isArray(prepared.staged)) return prepared;
-            if (prepared.staged.length !== images.length) throw new Error("Incomplete community media reservation");
-            const staged = prepared.staged;
-            await Promise.all(images.map((image, index) => upload(staged[index], image, signal)));
+            const failed = await stage(command, images, rpc, signal);
+            if (failed) return failed;
         }
 
         const result = await rpc(command, signal);
@@ -160,8 +182,38 @@ export function createCommunityMedia(projectUrl: string, headers: Headers, send:
         }
         if (result.status === 200 && action === "profile" && isRecord(result.profile) && result.profile.banner) {
             const { banner, ...profile } = result.profile;
+            if (command.includeBanner === false) return { ...result, profile };
             return { ...result, profile: { ...profile, banner: await download(banner, signal) } };
         }
         return result;
-    };
+    }
+
+    async function catalogue(command: Fields, endpoint: PostRpc, signal: AbortSignal): Promise<PostResult> {
+        command = { ...command, storagePrepare: false };
+        if (command.action === "artwork") {
+            const result = await endpoint(command, signal);
+            return result.status === 200 ? { status: 200, ...await download(result.object, signal) } : result;
+        }
+
+        const images: Image[] = [];
+        for (const kind of ["banner", "logo"]) {
+            if (command[kind] === undefined || command[kind] === null) continue;
+            const image = communityImage(command[kind], false);
+            if (!image) return { status: 422, error: "invalid_community_image" };
+            images.push(image);
+            command[kind] = await descriptor(image);
+        }
+        if (images.length) {
+            if (typeof command.requestId !== "string" || !objectId.test(command.requestId)) {
+                return { status: 422, error: "invalid_community_image" };
+            }
+            const failed = await stage(command, images, endpoint, signal);
+            if (failed) return failed;
+        }
+        const result = await endpoint(command, signal);
+        if (result.status === 201 && images.length) await cleanup(signal);
+        return result;
+    }
+
+    return { posts, catalogue };
 }

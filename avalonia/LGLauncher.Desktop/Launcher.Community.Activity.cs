@@ -6,7 +6,7 @@ internal sealed partial class Launcher
 {
     private static readonly TimeSpan ReviewActiveSyncInterval = TimeSpan.FromMinutes(5);
     private readonly Dictionary<Guid, (long Seconds, DateTimeOffset SyncedAt)> _communityReviewTotals = [];
-    private readonly HashSet<string> _communityRecentPending = [];
+    private readonly Dictionary<string, GamePlaySegment[]> _communityRecentPending = [];
     private string? _communityPlayedAudience;
     private DateTimeOffset _communityProfileRetryAt;
 
@@ -47,6 +47,17 @@ internal sealed partial class Launcher
         QueueSocialFriendsRefresh();
     }
 
+    private void QueueRecentCommunityPlay(Game game)
+    {
+        if (!HasCommunitySession || _communityPlayedAudience == "private" ||
+            game.RecentPlaySegments?.LastOrDefault() is not { } segment) return;
+        if (_communityRecentPending.Count >= 12 && !_communityRecentPending.ContainsKey(game.Id))
+            _communityRecentPending.Remove(_communityRecentPending.Keys.First());
+        var pending = _communityRecentPending.GetValueOrDefault(game.Id) ?? [];
+        _communityRecentPending[game.Id] = pending.Append(segment).TakeLast(GamePlaySegment.MaximumCount).ToArray();
+        QueueSocialFriendsRefresh();
+    }
+
     private long CommunityPlaytime(Game game)
     {
         var active = _sessions.CurrentTime().GetValueOrDefault(game.Id);
@@ -63,7 +74,7 @@ internal sealed partial class Launcher
             if (_communityPlayedAudience == null && _communityRecentPending.Count > 0 && now >= _communityProfileRetryAt)
             {
                 _communityProfileRetryAt = now.AddMinutes(10);
-                var own = await client.CommunityCommand<CommunityProfileResult>(session, "posts", new { action = "profile" }, token);
+                var own = await client.CommunityCommand<CommunityProfileResult>(session, "posts", new { action = "profile", includeBanner = false }, token);
                 if (!IsCurrent()) return;
                 _communityPlayedAudience = own.Profile.PlayedAudience ?? "private";
             }
@@ -72,16 +83,18 @@ internal sealed partial class Launcher
 
             if (_communityPlayedAudience is "friends" or "public")
             {
-                foreach (var id in _communityRecentPending.Take(4).ToArray())
+                foreach (var (id, playSegments) in _communityRecentPending.Take(4).ToArray())
                 {
                     var game = _library.Games.Find(item => item.Id == id);
                     if (game != null && await CommunityIdentity(game) is { } gameId)
                     {
                         if (!IsCurrent()) return;
-                        await client.CommunityCommand<CommunityAcknowledgement>(session, "posts", new { action = "played", gameId }, token);
+                        await client.CommunityCommand<CommunityAcknowledgement>(session, "posts",
+                            new { action = "played", gameId, playSegments }, token);
                     }
                     if (!IsCurrent()) return;
-                    _communityRecentPending.Remove(id);
+                    if (_communityRecentPending.TryGetValue(id, out var current) && ReferenceEquals(playSegments, current))
+                        _communityRecentPending.Remove(id);
                 }
             }
         }

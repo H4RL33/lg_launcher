@@ -23,7 +23,7 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
             create table storage.objects (name text, bucket_id text, metadata jsonb, primary key (bucket_id, name));
             alter table storage.objects enable row level security;
             grant usage on schema storage to service_role;
-            grant select on storage.objects to service_role;
+            grant select, insert, delete on storage.objects to service_role;
         `);
         for (
             const filename of [
@@ -77,6 +77,8 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
             const filename of [
                 "20261208100000_loosey_community_catalogue.sql",
                 "20261208100001_loosey_community_reviews.sql",
+                "20261208110000_loosey_community_posts_profiles.sql",
+                "20261208130000_loosey_community_catalogue_artwork.sql",
             ]
         ) {
             await database.exec(
@@ -102,6 +104,13 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
             "Catalogue moderation or review history is exposed directly",
         );
         let steamRequests = 0;
+        const storage = new Map<string, File>();
+        const artwork = {
+            mediaType: "image/avif",
+            data: Uint8Array.fromHex(
+                "000000146674797061766966000000006d6966310000000c6d65746100000000000000096d64617401",
+            ).toBase64(),
+        };
         const handler = createSocialHandler({
             projectUrl: "https://fixture.example",
             serviceKey: "fixture-key",
@@ -141,10 +150,67 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
                     });
                 }
                 const name = target.pathname.split("/").at(-1);
+                if (target.pathname.startsWith("/storage/v1/object/")) {
+                    check(
+                        name &&
+                            target.pathname.split("/").includes(
+                                "loosey-community-media",
+                            ),
+                        "Unexpected storage path",
+                    );
+                    if (init?.method === "POST") {
+                        const file = (init.body as FormData).get("");
+                        check(
+                            file instanceof File &&
+                                new Headers(init.headers).get("x-upsert") ===
+                                    "false",
+                            "Expected immutable upload",
+                        );
+                        if (storage.has(name)) {
+                            return Response.json({}, { status: 409 });
+                        }
+                        storage.set(name, file);
+                        await database.query(
+                            "insert into storage.objects values ($1, 'loosey-community-media', $2::jsonb)",
+                            [
+                                name,
+                                JSON.stringify({
+                                    size: file.size,
+                                    mimetype: file.type,
+                                }),
+                            ],
+                        );
+                        return Response.json({});
+                    }
+                    if (init?.method === "DELETE") {
+                        const { prefixes } = JSON.parse(String(init.body));
+                        for (const id of prefixes) {
+                            storage.delete(id);
+                            await database.query(
+                                "delete from storage.objects where name = $1",
+                                [id],
+                            );
+                        }
+                        return Response.json([]);
+                    }
+                    check(
+                        target.pathname.includes("/authenticated/"),
+                        "Expected authenticated Storage download",
+                    );
+                    const file = storage.get(name);
+                    return file
+                        ? new Response(file)
+                        : new Response(null, { status: 404 });
+                }
                 check(
                     name === "loosey_catalogue_v1" ||
-                        name === "loosey_reviews_v1",
+                        name === "loosey_reviews_v1" ||
+                        name === "loosey_posts_v1",
                     "Unexpected RPC",
+                );
+                check(
+                    !String(init?.body).includes(artwork.data),
+                    "Artwork bytes were sent to the database RPC",
                 );
                 const { command } = JSON.parse(String(init?.body));
                 const result = await database.query<{ response: unknown }>(
@@ -338,6 +404,38 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
         const manual = await call("catalogue", ownerToken, 201, {
             ...submit,
             title: "Local Fixture Game",
+            requestId: crypto.randomUUID(),
+            banner: artwork,
+            logo: artwork,
+        });
+        const { rows: [pendingArt] } = await database.query<
+            { banner_media_id: string; logo_media_id: string }
+        >(
+            "select banner_media_id, logo_media_id from social_private.community_game_submissions where id = $1",
+            [manual.submissionId],
+        );
+        check(
+            pendingArt.banner_media_id && pendingArt.logo_media_id,
+            "The submitted offers were not staged privately",
+        );
+        const { rows: [inspection] } = await database.query<
+            { response: { object: { id: string } } }
+        >(
+            "select public.loosey_catalogue_moderation_v1($1::jsonb) as response",
+            [JSON.stringify({
+                action: "artwork",
+                submissionId: manual.submissionId,
+                kind: "logo",
+            })],
+        );
+        check(
+            inspection.response.object.id === pendingArt.logo_media_id,
+            "Operator cannot inspect pending artwork",
+        );
+        await call("catalogue", viewerToken, 404, {
+            action: "artwork",
+            gameId: manual.submissionId,
+            kind: "banner",
         });
         const { rows: [approval] } = await database.query<
             { response: { status: number; gameId: string } }
@@ -346,6 +444,7 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
             [JSON.stringify({
                 action: "approve",
                 submissionId: manual.submissionId,
+                artwork: ["banner"],
             })],
         );
         check(
@@ -357,10 +456,72 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
             gameId: approval.response.gameId,
         });
         check(
+            curated.game.hasBanner === true && curated.game.hasLogo === false,
+            "Approved hub did not retain exactly the artwork selected by the operator",
+        );
+        const published = await call("catalogue", viewerToken, 200, {
+            action: "artwork",
+            gameId: curated.game.id,
+            kind: "banner",
+        });
+        check(
+            published.data === artwork.data,
+            "Approved artwork bytes changed",
+        );
+        await call("catalogue", viewerToken, 404, {
+            action: "artwork",
+            gameId: curated.game.id,
+            kind: "logo",
+        });
+        const { rows: [retired] } = await database.query<{ state: string }>(
+            "select state from social_private.community_media where id = $1",
+            [pendingArt.logo_media_id],
+        );
+        check(
+            retired.state === "deleting",
+            "Unapproved artwork was left live after moderation",
+        );
+        await call("catalogue", viewerToken, 201, {
+            ...submit,
+            title: "Another local game",
+            requestId: crypto.randomUUID(),
+            logo: artwork,
+        });
+        check(
+            !storage.has(pendingArt.logo_media_id) &&
+                storage.has(pendingArt.banner_media_id),
+            "Storage reconciliation removed the approved image or retained an unapproved image",
+        );
+        check(
             curated.game.steamAppId === null &&
                 curated.game.platform === "Windows" &&
                 curated.game.releaseYear === 2019,
             "Approved non-Steam hub omitted matching information",
+        );
+
+        const poll = {
+            action: "create",
+            kind: "poll",
+            requestId: crypto.randomUUID(),
+            gameId: game.id,
+            title: "Fixture poll",
+            visibility: "public",
+        };
+        const duplicate = await call("posts", ownerToken, 422, {
+            ...poll,
+            options: ["Fuck", "Shit"],
+        });
+        check(
+            duplicate.code === "invalid_poll_options",
+            "Masking must preserve the distinct poll choices check",
+        );
+        const oversize = await call("posts", ownerToken, 422, {
+            ...poll,
+            options: ["ＳＨＩＴ ".repeat(14), "Another choice"],
+        });
+        check(
+            oversize.code === "invalid_poll_options",
+            "Masking must not make oversized user input pass validation",
         );
 
         const save = {
@@ -471,7 +632,8 @@ Deno.test("catalogue approvals and review revisions respect identity, audience, 
             [ownerId],
         );
         check(
-            Number(quota.storage_used_bytes) === 10,
+            Number(quota.storage_used_bytes) ===
+                10 + Uint8Array.fromBase64(artwork.data).length,
             "Review deletion failed to reclaim the retained revisions",
         );
     } finally {

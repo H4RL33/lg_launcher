@@ -49,15 +49,15 @@ Accepted friends can open the other player's full profile from their row. The se
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs`
 
-Renders account and peer profiles in the normal launcher page area. Own profiles link to the username, bio, and avatar editor, Friends, and Social settings. The profile shows its optional banner, recently played games, community activity, and links to friends' profiles. Older service versions still supply the local account's original profile through the earlier endpoint.
+Renders account and peer profiles in the normal launcher page area. The pencil beside the signed-in player's Profile title opens the existing username, bio, and avatar editor. The Friends panel has a symbolic Manage friends action at the right of its title. A profile shows community activity, friends, and up to three recently played games. Each recent row uses Home's horizontal artwork sources and shows tracked playtime from the past 14 days. A row links to the profile owner's review when the viewer can read it. Older services still supply the owner's account details and accepted friends, and the profile shows local playtime with a service availability message for sharing and review links.
 
-Under Social settings, the profile sharing panel saves the audience for recently played games, activity, and friends. Each supports Only me, Friends only, and Signed-in players. A user can upload or remove a banner in the same save. The banner uses the shared community image encoder. Review playtime sharing is configured separately in each review.
+Under Social settings, the profile sharing panel saves the audience for recently played games, activity, and friends. Each supports Only me, Friends only, and Signed-in players. Review playtime sharing is configured separately in each review.
 
 [Profile page and sharing settings](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Activity.cs`
 
-Publishes recent play for resolved games only when the signed-in profile authorizes an audience. Tracks opted-in review playtime separately, with an account-scoped local consent record that survives restart. Sends the tracked cumulative total after a session and at bounded intervals during active play. The publisher uses the existing Social refresh and ends when the account session is cancelled.
+Publishes completed tracked sessions for resolved games only when the signed-in profile authorizes an audience. The launcher queues newly completed intervals and retries them through the existing Social refresh while the account session is active. Tracks opted-in review playtime separately, with an account-scoped local consent record that survives restart. Review synchronization sends the cumulative total after a session and at bounded intervals during active play.
 
 [Community activity publishing](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Activity.cs)
 

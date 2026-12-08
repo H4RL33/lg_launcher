@@ -16,13 +16,13 @@ internal sealed partial class Launcher
     private const int CommunityAttachmentLimit = 1_000_000;
     private const int CommunityAttachmentCount = 3;
 
-    private Control BuildCommunityComposer(CommunityHubLocation location)
+    private Control BuildCommunityComposer(CommunityHubLocation location, ModalDialog dialog, Action<CommunityHubLocation> published)
     {
         var status = CommunityStatus("Loading composer…");
         var form = new StackPanel { Name = "CommunityComposerForm", Spacing = 14 };
         var page = new StackPanel
         {
-            Name = "CommunityComposerPage", Spacing = 16, MaxWidth = 760,
+            Name = "CommunityComposerPage", Spacing = 16,
             Children = { status, form }
         };
         WithCommunityPage(page, status, async (client, session, token) =>
@@ -32,7 +32,7 @@ internal sealed partial class Launcher
             if (game == null)
             {
                 status.Text = "Link this game to the catalogue before posting.";
-                form.Children.Add(ActionButton("Open Community Hub", () => OpenHub(location), "quiet"));
+                dialog.Footer.Children.Add(ActionButton("Close", () => dialog.Close(), "quiet"));
                 return;
             }
 
@@ -56,7 +56,7 @@ internal sealed partial class Launcher
             var verdictField = new StackPanel { Spacing = 5 };
             var reload = ActionButton("Reload latest review", null, "quiet");
             var publish = ActionButton("Publish post", null, "primary");
-            var cancel = ActionButton("Cancel", () => MoveInHistory(-1), "quiet");
+            var cancel = ActionButton("Cancel", () => dialog.Close(), "quiet");
             var gameTitle = Label(game.Title, muted: true);
             var audience = "friends";
             var verdict = "recommended";
@@ -91,7 +91,9 @@ internal sealed partial class Launcher
             form.Children.Add(optionRows);
             form.Children.Add(reviewFields);
             form.Children.Add(visibilityField);
-            form.Children.Add(Actions(cancel, publish, reload));
+            dialog.Footer.Children.Add(reload);
+            dialog.Footer.Children.Add(cancel);
+            dialog.Footer.Children.Add(publish);
             foreach (var slot in imageSlots) mediaRows.Children.Add(slot);
             if (OperatingSystem.IsWindows())
                 mediaRows.Children.Add(PreferenceRow("Preserve HDR in JPEG XR images", preserveHdr));
@@ -113,7 +115,6 @@ internal sealed partial class Launcher
                 {
                     if (isReview && !reviewLoaded) await LoadReview();
                     token.ThrowIfCancellationRequested();
-                    PageTitle.Text = isReview ? current == null ? "Write a review" : "Edit review" : "Create post";
                     publish.Content = isReview ? current == null ? "Publish review" : "Save review" : "Publish post";
                     reviewFields.IsVisible = isReview;
                     optionRows.IsVisible = mode == "poll";
@@ -280,7 +281,7 @@ internal sealed partial class Launcher
                         }, token);
                         postId = created.Post.Id;
                     }
-                    if (!token.IsCancellationRequested) OpenCommunityPost(hub with { PostId = postId, Review = mode == "review" });
+                    if (!token.IsCancellationRequested) published(hub with { PostId = postId, Review = mode == "review" });
                 }
                 catch (SocialAccountException error) when (error.Status == HttpStatusCode.PreconditionFailed)
                 {

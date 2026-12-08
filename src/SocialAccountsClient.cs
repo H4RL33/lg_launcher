@@ -40,6 +40,7 @@ internal sealed class SocialAccountException(HttpStatusCode status, TimeSpan? re
 {
     internal HttpStatusCode Status { get; } = status;
     internal TimeSpan? RetryAfter { get; } = retryAfter;
+    internal bool IsUnknownRoute => Status == HttpStatusCode.NotFound && code == "unknown_route";
     internal bool IsStorageQuotaExceeded => Status == HttpStatusCode.Conflict &&
         code is "storage_quota_exceeded" or "screenshot_quota_exceeded";
     internal bool IsSessionLimitReached => Status == HttpStatusCode.Conflict && code == "session_limit_reached";
@@ -227,13 +228,13 @@ internal sealed partial class SocialAccountsClient : IDisposable
         if (response.StatusCode == expected || (expected == null && response.IsSuccessStatusCode)) return response;
         using (response)
         {
-            var code = response.StatusCode == HttpStatusCode.Conflict
-                ? await ReadConflictCode(response, token).ConfigureAwait(false) : null;
+            var code = response.StatusCode == HttpStatusCode.Conflict || (expected == null && response.StatusCode == HttpStatusCode.NotFound)
+                ? await ReadErrorCode(response, token).ConfigureAwait(false) : null;
             throw new SocialAccountException(response.StatusCode, response.Headers.RetryAfter?.Delta, code);
         }
     }
 
-    private async Task<string?> ReadConflictCode(HttpResponseMessage response, CancellationToken token)
+    private async Task<string?> ReadErrorCode(HttpResponseMessage response, CancellationToken token)
     {
         if (response.Content.Headers.ContentType?.MediaType != "application/json") return null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);

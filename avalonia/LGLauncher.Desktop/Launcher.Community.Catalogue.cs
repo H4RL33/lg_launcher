@@ -1,5 +1,7 @@
 using System.Globalization;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using ImageMagick;
 
 namespace LGLauncher;
 
@@ -18,6 +20,12 @@ internal sealed partial class Launcher
         var platform = CommunityTextField(null, "Platform", 80);
         var release = CommunityTextField(null, "Release year", 4);
         var notes = CommunityTextField(null, "Notes", 500, multiline: true);
+        var bannerPath = ManagedArtworkPath(localGame.CustomArtworkId);
+        var logoPath = _library.Preferences.UseGameLogos ? ManagedArtworkPath(localGame.CustomLogoId) : null;
+        var shareBanner = CompactToggle();
+        var shareLogo = CompactToggle();
+        var artworkRequest = Guid.NewGuid();
+        var previousOffers = (Banner: false, Logo: false);
         var reference = CommunityTextField(null, "Submission reference", 36);
         var submit = ActionButton("Submit for approval", null, "primary");
         var check = ActionButton("Check status", null, "quiet");
@@ -32,6 +40,21 @@ internal sealed partial class Launcher
         Field(requestForm, "Platform (optional)", platform);
         Field(requestForm, "Release year (optional)", release);
         Field(requestForm, "Notes (optional)", notes);
+        if (bannerPath != null || logoPath != null)
+        {
+            requestForm.Children.Add(Label("Offer artwork for review", muted: true));
+            if (bannerPath != null)
+            {
+                AutomationProperties.SetName(shareBanner, "Offer current game banner");
+                requestForm.Children.Add(PreferenceRow("Offer current game banner", shareBanner, localGame.CustomArtworkFileName));
+            }
+            if (logoPath != null)
+            {
+                AutomationProperties.SetName(shareLogo, "Offer current game logo");
+                requestForm.Children.Add(PreferenceRow("Offer current game logo", shareLogo, localGame.CustomLogoFileName));
+            }
+            requestForm.Children.Add(Label("An approved offer may appear on the shared game hub.", muted: true));
+        }
         requestForm.Children.Add(submit);
         var checkForm = new StackPanel { Spacing = 8, IsVisible = false };
         Field(checkForm, "Submission reference", reference);
@@ -79,7 +102,7 @@ internal sealed partial class Launcher
 
         async Task Submit()
         {
-            if (!submit.IsEnabled || token.IsCancellationRequested) return;
+            if (!requestForm.IsEnabled || token.IsCancellationRequested) return;
             if (OptionalText(title) is not { } titleText)
             {
                 status.Text = "Enter the game title.";
@@ -95,20 +118,46 @@ internal sealed partial class Launcher
                 }
                 releaseYear = parsed;
             }
-            submit.IsEnabled = false;
+            var offers = (Banner: bannerPath != null && shareBanner.IsChecked == true,
+                Logo: logoPath != null && shareLogo.IsChecked == true);
+            if (offers != previousOffers)
+            {
+                artworkRequest = Guid.NewGuid();
+                previousOffers = offers;
+            }
+            var command = new Dictionary<string, object?>
+            {
+                ["action"] = "submit",
+                ["title"] = titleText,
+                ["platform"] = OptionalText(platform),
+                ["releaseYear"] = releaseYear,
+                ["notes"] = OptionalText(notes)
+            };
+            requestForm.IsEnabled = false;
             try
             {
-                var submitted = await client.CommunityCommand<CommunitySubmission>(session, "catalogue", new
+                if (offers.Banner || offers.Logo)
                 {
-                    action = "submit", title = titleText, platform = OptionalText(platform), releaseYear, notes = OptionalText(notes)
-                }, token);
+                    status.Text = "Preparing artwork for review…";
+                    command["requestId"] = artworkRequest;
+                    if (offers.Banner && bannerPath != null)
+                        command["banner"] = await Task.Run(() => EncodeCatalogueArtwork(bannerPath, 1600, token), token);
+                    if (offers.Logo && logoPath != null)
+                        command["logo"] = await Task.Run(() => EncodeCatalogueArtwork(logoPath, 900, token), token);
+                }
+                var submitted = await client.CommunityCommand<CommunitySubmission>(session, "catalogue", command, token);
                 token.ThrowIfCancellationRequested();
                 reference.Text = submitted.SubmissionId.ToString();
                 requestForm.IsVisible = false;
+                shareBanner.IsChecked = shareLogo.IsChecked = false;
+                previousOffers = default;
+                artworkRequest = Guid.NewGuid();
                 status.Text = "Request submitted for approval. Keep the submission reference to check its status.";
             }
+            catch (InvalidDataException error) { Report(error, error.Message); }
+            catch (MagickException) { if (!token.IsCancellationRequested) status.Text = "Could not encode the offered artwork."; }
             catch (Exception error) when (IsCommunityError(error)) { Report(error, "Could not submit the game request."); }
-            finally { submit.IsEnabled = true; }
+            finally { requestForm.IsEnabled = true; }
         }
 
         async Task ReadStatus()
@@ -152,6 +201,37 @@ internal sealed partial class Launcher
         {
             if (!token.IsCancellationRequested) status.Text = CommunityPageError(error, fallback);
         }
+
+        string? ManagedArtworkPath(string? artworkId)
+        {
+            var path = _store.CustomArtworkPath(artworkId);
+            return path != null && File.Exists(path) ? path : null;
+        }
+    }
+
+    private static CommunityMedia EncodeCatalogueArtwork(string path, uint longestEdge, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var original = File.OpenRead(path);
+        if (original.Length is < 12 or > 60_000_000) throw new InvalidDataException("The offered artwork must be under 60 MB.");
+        Span<byte> header = stackalloc byte[12];
+        original.ReadExactly(header);
+        var format = MagickFormat.Unknown;
+        if (header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) format = MagickFormat.Png;
+        else if (header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff) format = MagickFormat.Jpeg;
+        else if (header[..4].SequenceEqual("RIFF"u8) && header[8..].SequenceEqual("WEBP"u8)) format = MagickFormat.WebP;
+        if (format == MagickFormat.Unknown) throw new InvalidDataException("Game artwork offers support PNG, JPEG, and WebP images.");
+
+        while (longestEdge >= 400)
+        {
+            token.ThrowIfCancellationRequested();
+            original.Position = 0;
+            var encoded = CommunityScreenshotImage.EncodeSdr(original, longestEdge, 80, format);
+            if (encoded.Bytes.Length is > 0 and <= CommunityAttachmentLimit)
+                return new CommunityMedia(encoded.MediaType, Convert.ToBase64String(encoded.Bytes));
+            longestEdge = longestEdge * 3 / 4;
+        }
+        throw new InvalidDataException("The offered artwork is too large after resizing.");
     }
 
     private sealed record CommunityCatalogueStatus(string SubmissionStatus, Guid? GameId);

@@ -200,7 +200,16 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             friendsAudience: "friends",
             banner: image,
         };
-        const played = { action: "played", gameId: game };
+        const utcOffset = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+        const played = {
+            action: "played",
+            gameId: game,
+            playSegments: [
+                { startUtc: utcOffset(-7200), endUtc: utcOffset(-1800) },
+                { startUtc: utcOffset(-3600), endUtc: utcOffset(-1800) },
+                { startUtc: utcOffset(-15 * 86400), endUtc: utcOffset(-15 * 86400 + 60) },
+            ],
+        };
         await call("author", 204, played);
         await call("author", 204, settings);
         const { profile: initial } = await call("friend", 200, { action: "profile", profileId: author });
@@ -222,9 +231,17 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         check(throughFriendship.id === author, "Accepted relations resolve to the other profile");
         await call("reader", 404, { action: "profile", relationshipId: relationship.id });
         check(
-            view.recentlyPlayed.length === 1 && view.banner.data === image.data,
+            view.recentlyPlayed.length === 1 && view.recentlyPlayed[0].twoWeekPlaySeconds === 5400 &&
+                view.banner.data === image.data,
             "Expected one recent game and the banner",
         );
+        const { profile: withoutBanner } = await call("friend", 200, {
+            action: "profile",
+            profileId: author,
+            includeBanner: false,
+        });
+        check(!Object.hasOwn(withoutBanner, "banner") && withoutBanner.recentlyPlayed.length === 1,
+            "New clients can omit the profile banner while preserving other profile fields");
         const { profile: stranger } = await call("reader", 200, { action: "profile", profileId: author });
         check(
             stranger.recentlyPlayed.length === 0 && stranger.friends.length === 0 &&
@@ -240,6 +257,18 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             verdict: "recommended",
             visibility: "friends",
         }, "reviews");
+        const { profile: reviewVisible } = await call("friend", 200, { action: "profile", profileId: author });
+        check(
+            reviewVisible.recentlyPlayed[0].reviewId === review.id,
+            "Recent rows link an accessible review by the profile owner",
+        );
+        await call("author", 204, { ...settings, banner: undefined, playedAudience: "public" });
+        const { profile: reviewHidden } = await call("reader", 200, { action: "profile", profileId: author });
+        check(
+            reviewHidden.recentlyPlayed[0].reviewId === undefined,
+            "Public play history cannot reveal a friends-only review",
+        );
+        await call("author", 204, { ...settings, banner: undefined });
         await call("reader", 404, { action: "read", postId: review.id });
         await call("friend", 201, { action: "comment", postId: review.id, body: "Thanks for your review" });
         const discussion = await call("author", 200, { action: "read", postId: review.id });

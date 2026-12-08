@@ -27,7 +27,7 @@ Bring the Steam social experience to a universal scope. Set up an account with n
 
 Game Community Hubs are full launcher pages for signed-in players to post text, image galleries, polls, and reviews. Steam-linked games share a hub by App ID. Games from other sources can link to an approved Loosey catalogue entry or be submitted for approval.
 
-Reviews support Recommended, Mixed, and Not Recommended verdicts, optional system specs and game source, and independent playtime snapshots and live sharing. Each saved edit has a revision. Full-page profiles show a banner, recently played games, community activity, and friends according to the owner's Social sharing settings.
+Reviews support Recommended, Mixed, and Not Recommended verdicts, optional system specs and game source, and independent playtime snapshots and live sharing. Each saved edit has a revision. Full-page profiles show recently played games, community activity, and friends according to the owner's Social sharing settings.
 
 ### Built-in Browser, Transfer Manager, and File Manager
 

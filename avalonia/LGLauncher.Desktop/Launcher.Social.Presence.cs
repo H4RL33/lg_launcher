@@ -79,11 +79,6 @@ internal sealed partial class Launcher
     private void SocialGameStarted(Game game)
     {
         RecordSocialGameActivity(game, game.LastPlayedUtc == null && game.PlaySeconds == 0 ? "first_played" : "played");
-        if (HasCommunitySession && _communityPlayedAudience != "private")
-        {
-            if (_communityRecentPending.Count >= 12) _communityRecentPending.Remove(_communityRecentPending.First());
-            _communityRecentPending.Add(game.Id);
-        }
         var normalized = SocialAccountsClient.NormalizePresenceGame(game.Title ?? "");
         var title = normalized.Length == 0 ? "Game" : normalized;
         var activityId = Guid.NewGuid();

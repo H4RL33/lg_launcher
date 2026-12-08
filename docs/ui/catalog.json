@@ -1204,7 +1204,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with the configured tile-width threshold and column limit. Preloads one additional row of portraits on each side of the viewport where available. Retains fractional cell widths so the outer tile fits inside the row. Sorting from the Home or sidebar picker preserves Home's vertical scroll position. The Ready to play switch filters archives and games awaiting setup.",
+      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows and preserves scroll position when sorting or filtering. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1390,9 +1390,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
-      "summary": "Shows a player's banner, avatar, recent games, community activity, and friends on a full page. Social settings provides standard audience pickers and banner actions.",
-      "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "CommunityProfilePage"],
-      "related": ["component.social-avatar", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
+      "summary": "Shows a player's avatar, up to three recent games with horizontal artwork, community activity, and friends. The account owner's pencil appears beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage"],
+      "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
     },
     {
       "id": "component.social-avatar",
@@ -1435,7 +1435,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs",
-      "summary": "Shows the full-page feed of posts, reviews, and legacy screenshots beside the game information at wider widths, with a stacked layout at narrow widths.",
+      "summary": "Shows the full-page feed beside the game information at wider widths, with a stacked layout at narrow widths. The page title offers Create and F5 refreshes the feed.",
       "symbols": ["BuildCommunityHub", "CommunityFeedPanel", "CommunityHubFeed", "CommunityHubLayout"],
       "related": ["pattern.desktop.game-details", "style.section", "token.surface", "pattern.desktop.capture-manager", "pattern.desktop.community-post", "pattern.desktop.community-composer", "pattern.desktop.community-catalogue"]
     },
@@ -1453,18 +1453,18 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs",
-      "summary": "Uses launcher fields, menus, file pickers, and switches for text posts, galleries, polls, and reviews.",
+      "summary": "Uses the shared modal, fields, menus, file pickers, and switches to compose text posts, galleries, polls, and reviews.",
       "symbols": ["BuildCommunityComposer", "CommunityComposerForm", "CreateAttachmentSlot"],
-      "related": ["pattern.desktop.community-post", "component.media-file-field", "style.choice-picker", "style.text-box", "style.toggle-switch"]
+      "related": ["pattern.desktop.community-post", "component.modal-dialog", "component.media-file-field", "style.choice-picker", "style.text-box", "style.toggle-switch"]
     },
     {
       "id": "pattern.desktop.community-catalogue",
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs",
-      "summary": "Offers title and alias search, game linking, and approval requests using the launcher field and confirmation styles.",
+      "summary": "Offers title and alias search, game linking, and approval requests. Independent compact switches let users offer the current game banner or logo for review.",
       "symbols": ["BuildCommunityCatalogueMatch", "CommunityCatalogueMatch"],
-      "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "component.modal-dialog", "style.text-box"]
+      "related": ["pattern.desktop.community-hub", "pattern.desktop.common-builders", "component.modal-dialog", "style.text-box", "style.toggle-switch"]
     },
     {
       "id": "pattern.desktop.capture-manager",

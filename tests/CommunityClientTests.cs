@@ -18,6 +18,15 @@ internal static class CommunityClientTests
         await client.CommunityCommand<CommunityAcknowledgement>(session, "reviews",
             new { action = "sync", gameId = Fixture.Submission, seconds = 100L }, CancellationToken.None);
         check(transport.SyncRequests == 1, "Review playtime sync accepts an empty acknowledgement over the authenticated service");
+        try
+        {
+            await client.CommunityCommand<CommunityProfileResult>(session, "posts", new { action = "profile" }, CancellationToken.None);
+            check(false, "An unavailable hosted community route reports its service error");
+        }
+        catch (SocialAccountException error)
+        {
+            check(error.IsUnknownRoute, "The community client distinguishes an undeployed route from a missing post or player");
+        }
     }
 
     private sealed class Fixture : HttpMessageHandler
@@ -41,6 +50,11 @@ internal static class CommunityClientTests
                 SyncRequests++;
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
+            if (request.RequestUri?.AbsolutePath == "/social/v1/community/posts")
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent("""{"code":"unknown_route"}""", System.Text.Encoding.UTF8, "application/json")
+                };
             throw new InvalidOperationException("Unexpected community fixture request.");
         }
     }

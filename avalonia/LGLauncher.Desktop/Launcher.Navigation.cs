@@ -93,7 +93,7 @@ internal sealed partial class Launcher
         Page.Game => view.Game != null && _library.Games.Contains(view.Game),
         Page.Collections => view.Collection == null || _library.Collections.Contains(view.Collection),
         Page.RssArticle => view.Article != null && RssSubscriptions.Any(feed => feed.Enabled && feed.Id == view.Article.FeedId),
-        Page.CommunityHub or Page.CommunityPost or Page.CommunityComposer or Page.CommunityProfile => HasCommunitySession,
+        Page.CommunityHub or Page.CommunityPost or Page.CommunityProfile => HasCommunitySession,
         _ => true
     };
 

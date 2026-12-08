@@ -22,7 +22,7 @@ The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the 
 
 Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
 
-`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
+`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. Completed sessions also save optional `RecentPlaySegments` with bounded, UTC start and end times. Profile playtime measures the overlap of those segments with the current 14-day window, counting overlapping intervals once. Older profiles have no recent-play segment history until the launcher records a new tracked session. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
@@ -103,7 +103,7 @@ Lists, publishes and manages screenshot posts for a Steam App ID using the exist
 
 ## `src/SocialAccountsClient.Hubs.cs`
 
-Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots.
+Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots. Profile recent-game entries support optional Steam App IDs, two-week playtime totals, and authored review IDs. The client distinguishes the hosted service's unknown-route response from a missing community record.
 
 [Community pages client](../../src/SocialAccountsClient.Hubs.cs)
 

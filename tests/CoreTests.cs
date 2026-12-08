@@ -163,6 +163,14 @@ internal static class CoreTests
         game.PlaySeconds = upper;
         game.RecordPlaytime(60);
         Check(game.PlaySeconds == Int64.MaxValue, "A long-running total does not overflow");
+        Check(game.RecentPlaySeconds(launched) == null, "Legacy lifetime totals do not fabricate recent playtime");
+        var tracked = new Game { PlaySeconds = 10000 };
+        tracked.RecordTrackedPlaytime(120, launched.AddDays(-14).AddSeconds(30));
+        tracked.RecordTrackedPlaytime(90, launched.AddSeconds(-30));
+        tracked.RecordTrackedPlaytime(90, launched);
+        Check(tracked.PlaySeconds == 10300 && tracked.RecentPlaySeconds(launched) == 150,
+            "Recent playtime clips the rolling cutoff and counts overlapping intervals once");
+        Check(tracked.RecentPlaySeconds(launched.AddDays(15)) == 0, "Recent playtime expires automatically");
     }
 
     private static void VerifyRecentlyPlayed(string root)
@@ -182,8 +190,11 @@ internal static class CoreTests
                 new Game { Title = "A", LastPlayedUtc = now.AddDays(-5) }
             ]
         };
+        library.Games[0].RecordTrackedPlaytime(60, now);
         store.Save(library);
         library = store.Load();
+        Check(library.Games.Single(game => game.Title == "Boundary").RecentPlaySeconds(now) == 60,
+            "Recent tracked intervals round-trip through the saved library");
         Check(library.Preferences.RecentlyPlayedMonths == null && library.Preferences.RecentlyPlayedWindow == 3 &&
             library.RecentlyPlayed(now).Select(game => game.Title).SequenceEqual(["Newest", "A", "B", "Boundary"]),
             "Legacy profiles use a three-calendar-month window without a count cap");

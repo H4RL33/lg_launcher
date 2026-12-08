@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace LGLauncher;
 
 internal sealed record CommunityGame(Guid Id, uint? SteamAppId, string Title, string? Description,
-    DateOnly? ReleaseDate, string? Platform, string[]? Aliases = null, int? ReleaseYear = null);
+    DateOnly? ReleaseDate, string? Platform, string[]? Aliases = null, int? ReleaseYear = null, bool HasBanner = false, bool HasLogo = false);
 internal sealed record CommunityGameResult(CommunityGame? Game);
 internal sealed record CommunityGameList(CommunityGame[] Games);
 internal sealed record CommunitySubmission(Guid SubmissionId);
@@ -34,10 +34,11 @@ internal sealed record CommunityReviewHistory(CommunityReviewRevision[] Revision
 internal sealed record CommunityDiscussion(CommunityPost? Post, CommunityReview? Review, CommunityComment[] Comments);
 internal sealed record CommunityAcknowledgement;
 internal sealed record CommunityProfileResult(CommunityProfile Profile);
-internal sealed record CommunityProfile(Guid Id, string Username, string Bio, CommunityMedia? Avatar, CommunityMedia? Banner,
+internal sealed record CommunityProfile(Guid Id, string Username, string Bio, CommunityMedia? Avatar,
     bool Own, string? PlayedAudience, string? ActivityAudience, string? FriendsAudience, CommunityPlayedGame[]? RecentlyPlayed,
     CommunityProfileActivity[]? Activity, CommunityProfileFriend[]? Friends);
-internal sealed record CommunityPlayedGame(Guid GameId, string Title, DateTimeOffset PlayedAt);
+internal sealed record CommunityPlayedGame(Guid GameId, string Title, DateTimeOffset PlayedAt, uint? SteamAppId = null,
+    long? TwoWeekPlaySeconds = null, Guid? ReviewId = null);
 internal sealed record CommunityProfileActivity(Guid GameId, Guid PostId, string Title, string Kind, DateTimeOffset CreatedAt,
     string? ActivityKind = null);
 internal sealed record CommunityProfileFriend(Guid Id, string Username);

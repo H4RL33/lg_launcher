@@ -4,13 +4,21 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using LGLauncher.Components;
 
 namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    private void EditCurrentCommunityProfile() => _ = ShowCommunityProfileEditor();
+
+    private async Task ShowCommunityProfileEditor()
+    {
+        await ShowSocialTools();
+        if (_page == Page.CommunityProfile && _communityProfileId == null && _communityRelationshipId == null)
+            Render();
+    }
+
     private Control BuildCommunityProfile(Guid? profileId, Guid? relationshipId)
     {
         var status = Label("Loading profile…", muted: true);
@@ -35,17 +43,17 @@ internal sealed partial class Launcher
             try
             {
                 var response = await client.CommunityCommand<CommunityProfileResult>(session, "posts",
-                    new { action = "profile", profileId, relationshipId }, token);
+                    new { action = "profile", profileId, relationshipId, includeBanner = false }, token);
                 if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession)) return;
                 var profile = response.Profile ?? throw new InvalidDataException("The community profile was missing.");
-                await ShowProfile(profile);
+                ShowProfile(profile);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (SocialAccountException error) when (error.Status == HttpStatusCode.NotFound && profileId == null && relationshipId == null &&
                 ReferenceEquals(session, _socialSession))
             {
                 if (token.IsCancellationRequested) return;
-                await ShowLegacyProfile();
+                await ShowLegacyProfile(error.IsUnknownRoute);
             }
             catch (Exception error) when (IsCommunityError(error) || error is FormatException)
             {
@@ -53,17 +61,25 @@ internal sealed partial class Launcher
             }
         }
 
-        async Task ShowLegacyProfile()
+        async Task ShowLegacyProfile(bool oldService)
         {
             try
             {
                 var original = await client.GetProfile(session, token);
                 var pixels = original.HasAvatar ? await client.GetAvatar(session, token) : null;
+                if (_socialFriends == null)
+                {
+                    try { await RefreshSocialFriends(token); }
+                    catch (Exception error) when (IsCommunityError(error)) { }
+                }
                 if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession)) return;
                 var avatar = pixels == null ? null : new CommunityMedia("application/octet-stream", Convert.ToBase64String(pixels));
-                await ShowProfile(new CommunityProfile(Guid.Empty, original.Username, original.Bio, avatar, null,
-                    true, null, null, null, null, null, null));
-                if (!token.IsCancellationRequested) content.Children.Add(Label("Community profile sharing is unavailable on this service.", muted: true));
+                ShowProfile(new CommunityProfile(Guid.Empty, original.Username, original.Bio, avatar,
+                    true, null, null, null, null, null, null), _socialFriends?.Friends);
+                if (!token.IsCancellationRequested)
+                    content.Children.Add(Label(oldService
+                        ? "This service version does not support profile sharing or review links."
+                        : "Profile sharing and review links are unavailable from this service.", muted: true));
             }
             catch (Exception error) when (IsCommunityError(error))
             {
@@ -71,35 +87,13 @@ internal sealed partial class Launcher
             }
         }
 
-        async Task ShowProfile(CommunityProfile profile)
+        void ShowProfile(CommunityProfile profile, SocialFriend[]? legacyFriends = null)
         {
-            byte[]? banner = null;
-            if (profile.Banner is { MediaType: SocialAccountsClient.AvifMediaType } source && source.Data.Length <= 1_335_000)
-            {
-                try
-                {
-                    banner = await Task.Run(() => CommunityScreenshotImage.AvifPreview(Convert.FromBase64String(source.Data)), token);
-                }
-                catch (Exception error) when (IsCommunityError(error) || error is FormatException) { }
-            }
             if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession)) return;
             if (profile.Own) _communityPlayedAudience = profile.PlayedAudience ?? "private";
             content.Children.Clear();
             DisposePictures();
             var identity = new StackPanel { Spacing = 8 };
-            if (banner != null)
-            {
-                using var bytes = new MemoryStream(banner, writable: false);
-                var bitmap = new Bitmap(bytes);
-                pictures.Add(bitmap);
-                var bannerFrame = new Border
-                {
-                    ClipToBounds = true, Height = 174,
-                    Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill }
-                };
-                bannerFrame.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.PanelRadius"));
-                identity.Children.Add(bannerFrame);
-            }
             var avatar = new SocialAvatarView(72);
             if (profile.Avatar is { MediaType: "application/octet-stream" } avatarMedia &&
                 avatarMedia.Data.Length == ((SocialAccountsClient.AvatarPixelBytes + 2) / 3) * 4)
@@ -118,24 +112,12 @@ internal sealed partial class Launcher
             var title = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 12, Children = { avatar, labels } };
             Grid.SetColumn(labels, 1);
             identity.Children.Add(title);
-            if (profile.Own)
-            {
-                var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
-                actions.Children.Add(ActionButton("Edit profile", async () =>
-                {
-                    await ShowSocialTools();
-                    if (!token.IsCancellationRequested) await Load();
-                }));
-                actions.Children.Add(ActionButton("Manage friends", () => _ = ShowSocialFriends(), "quiet"));
-                actions.Children.Add(ActionButton("Social settings", () => Navigate(Page.SocialSettings), "quiet"));
-                identity.Children.Add(actions);
-            }
             content.Children.Add(identity);
             var primary = new StackPanel { Spacing = 12 };
             var social = new StackPanel { Spacing = 12 };
             AddRecentlyPlayed(profile, primary);
             AddCommunityActivity(profile, primary);
-            AddProfileFriends(profile, social);
+            AddProfileFriends(profile, social, legacyFriends);
             var sections = new Grid { ColumnSpacing = 12, RowSpacing = 12, Children = { primary, social } };
             content.Children.Add(sections);
             sections.SizeChanged += (_, args) => PositionSections(args.NewSize.Width);
@@ -157,24 +139,116 @@ internal sealed partial class Launcher
 
         void AddRecentlyPlayed(CommunityProfile profile, StackPanel destination)
         {
-            var rows = new StackPanel { Spacing = 5 };
+            var rows = new StackPanel { Spacing = 9 };
+            var nowUtc = DateTime.UtcNow;
             if (profile.Own)
             {
-                foreach (var game in _library.Games.Where(item => item.LastPlayedUtc.HasValue)
-                    .OrderByDescending(item => item.LastPlayedUtc).Take(12))
+                foreach (var game in _library.Games.Where(item => item.LastPlayedUtc <= nowUtc)
+                    .OrderByDescending(item => item.LastPlayedUtc).Take(3))
                 {
-                    rows.Children.Add(ProfileLink(game.Title, () => SelectGame(game)));
+                    var published = profile.RecentlyPlayed?.FirstOrDefault(item =>
+                        item.GameId == game.CurrentCommunityGameId || (game.SteamId > 0 && item.SteamAppId == (uint)game.SteamId));
+                    var gameId = published?.GameId ?? game.CurrentCommunityGameId;
+                    var activityReview = profile.Activity?.FirstOrDefault(item => item.GameId == gameId &&
+                        (item.ActivityKind ?? item.Kind) == "review");
+                    rows.Children.Add(RecentGameRow(game.Title, game.SteamId, game.CustomArtworkId, game.Archive != null,
+                        game.RecentPlaySeconds(nowUtc), () => SelectGame(game), gameId,
+                        published?.ReviewId ?? activityReview?.PostId, profile.Id != Guid.Empty ? game : null));
                 }
             }
             else
             {
-                foreach (var recent in profile.RecentlyPlayed ?? [])
-                    rows.Children.Add(ProfileLink(recent.Title, () => OpenHub(new CommunityHubLocation(recent.GameId))));
+                foreach (var recent in (profile.RecentlyPlayed ?? []).Take(3))
+                {
+                    var local = _library.Games.FirstOrDefault(game => game.CurrentCommunityGameId == recent.GameId ||
+                        (game.SteamId > 0 && recent.SteamAppId == (uint)game.SteamId));
+                    var steamId = local?.SteamId ?? (recent.SteamAppId is > 0 and <= Int32.MaxValue ? (int)recent.SteamAppId.Value : 0);
+                    rows.Children.Add(RecentGameRow(recent.Title, steamId, local?.CustomArtworkId, local?.Archive != null,
+                        recent.TwoWeekPlaySeconds, () => OpenHub(new CommunityHubLocation(recent.GameId)), recent.GameId, recent.ReviewId));
+                }
             }
             if (rows.Children.Count > 0 || profile.Own)
             {
                 if (rows.Children.Count == 0) rows.Children.Add(Label("No recently played games.", muted: true));
                 destination.Children.Add(Section("Recently played", rows));
+            }
+        }
+
+        Control RecentGameRow(string title, int steamId, string? artworkId, bool archived, long? seconds, Action navigate,
+            Guid? gameId, Guid? reviewId, Game? ownGame = null)
+        {
+            var image = new Image { Stretch = Stretch.UniformToFill, IsVisible = false };
+            var placeholder = Symbol("LG.Icon.Game", 24);
+            var picture = new Border
+            {
+                Width = 96, Height = 54, ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top,
+                Child = new Grid { Children = { placeholder, image } }
+            };
+            picture.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ArtworkInsetRadius"));
+            picture.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.SurfaceRaised"));
+            var titleButton = ProfileLink(title, navigate);
+            titleButton.Padding = new Thickness(0, 3);
+            var duration = seconds switch
+            {
+                null => "Unavailable",
+                > 0 and < 60 => "Less than 1 min",
+                _ => CommunityPlaytime(seconds.Value)
+            };
+            var labels = new StackPanel
+            {
+                Spacing = 2,
+                Children = { titleButton, Label("Playtime last two weeks: " + duration, muted: true) }
+            };
+            if (gameId is { } id && reviewId is { } review)
+                AddReviewLink(id, review);
+            else if (ownGame != null)
+                _ = FindOwnReview(ownGame, gameId);
+            var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 10, Children = { picture, labels } };
+            Grid.SetColumn(labels, 1);
+            _ = LoadArtwork();
+            return row;
+
+            void AddReviewLink(Guid targetGameId, Guid postId)
+            {
+                var link = ProfileLink("View review", () => OpenCommunityPost(new CommunityHubLocation(targetGameId, PostId: postId, Review: true)));
+                link.Padding = new Thickness(0, 3);
+                labels.Children.Add(link);
+            }
+
+            async Task FindOwnReview(Game game, Guid? knownGameId)
+            {
+                try
+                {
+                    var resolved = knownGameId ?? (game.SteamId > 0
+                        ? (await client.CommunityCommand<CommunityGameResult>(session, "catalogue",
+                            new { action = "resolve", steamAppId = game.SteamId, title = game.Title }, token)).Game?.Id
+                        : null);
+                    if (resolved is not { } canonicalId || token.IsCancellationRequested) return;
+                    var response = await client.CommunityCommand<CommunityReviewResult>(session, "reviews",
+                        new { action = "own", gameId = canonicalId }, token);
+                    if (!token.IsCancellationRequested && ReferenceEquals(session, _socialSession) && response.Review is { } review)
+                        AddReviewLink(canonicalId, review.Id);
+                }
+                catch (Exception error) when (IsCommunityError(error)) { }
+            }
+
+            async Task LoadArtwork()
+            {
+                try
+                {
+                    var bitmap = await LoadRecentlyPlayedArtwork(steamId, artworkId, archived, 288, 162, token);
+                    if (bitmap == null) return;
+                    if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession))
+                    {
+                        bitmap.Dispose();
+                        return;
+                    }
+                    pictures.Add(bitmap);
+                    image.Source = bitmap;
+                    image.IsVisible = true;
+                    placeholder.IsVisible = false;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             }
         }
 
@@ -201,19 +275,37 @@ internal sealed partial class Launcher
             }
         }
 
-        void AddProfileFriends(CommunityProfile profile, StackPanel destination)
+        void AddProfileFriends(CommunityProfile profile, StackPanel destination, SocialFriend[]? legacyFriends)
         {
             var friends = new StackPanel { Spacing = 5 };
-            foreach (var person in profile.Friends ?? [])
+            if (legacyFriends != null)
             {
-                var name = String.IsNullOrWhiteSpace(person.Username) ? "Loosey player" : person.Username;
-                friends.Children.Add(ProfileLink(name, () => OpenCommunityProfile(person.Id)));
+                foreach (var person in legacyFriends)
+                    friends.Children.Add(Label(DisplayName(person.Username)));
             }
+            foreach (var person in profile.Friends ?? [])
+                friends.Children.Add(ProfileLink(DisplayName(person.Username), () => OpenCommunityProfile(person.Id)));
             if (friends.Children.Count > 0 || profile.Own)
             {
                 if (friends.Children.Count == 0) friends.Children.Add(Label("No friends to show.", muted: true));
-                destination.Children.Add(Section("Friends", friends));
+                var section = Section("Friends", friends);
+                if (profile.Own)
+                {
+                    var manage = CommunityGalleryArrow("Manage friends", "LG.Icon.Settings");
+                    manage.Classes.Add("quiet");
+                    if (manage.Content is SymbolIcon icon && LucideIconCatalog.Find("users-round") is { } people)
+                        icon.Data = people.Geometry;
+                    manage.Click += (_, _) => _ = ShowSocialFriends();
+                    var caption = new TextBlock { Text = "Friends", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                    caption.Bind(TextBlock.FontSizeProperty, this.GetResourceObservable("LG.Font.17"));
+                    var header = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), Children = { caption, manage } };
+                    Grid.SetColumn(manage, 1);
+                    section.Header = header;
+                }
+                destination.Children.Add(section);
             }
+
+            static string DisplayName(string username) => String.IsNullOrWhiteSpace(username) ? "Loosey player" : username;
         }
 
         void DisposePictures()
@@ -255,7 +347,8 @@ internal sealed partial class Launcher
         {
             try
             {
-                var response = await client.CommunityCommand<CommunityProfileResult>(session, "posts", new { action = "profile" }, token);
+                var response = await client.CommunityCommand<CommunityProfileResult>(session, "posts",
+                    new { action = "profile", includeBanner = false }, token);
                 if (token.IsCancellationRequested || !ReferenceEquals(_socialSession, session)) return;
                 ShowControls(response.Profile);
             }
@@ -275,45 +368,6 @@ internal sealed partial class Launcher
             rows.Children.Add(Audience("Recently played", played, value => played = value));
             rows.Children.Add(Audience("Community activity", activity, value => activity = value));
             rows.Children.Add(Audience("Friends list", friends, value => friends = value));
-            var bannerName = Label(profile.Banner == null ? "No profile banner" : "Profile banner saved", muted: true);
-            CommunityMedia? banner = null;
-            var bannerChanged = false;
-            var remove = ActionButton("Remove banner", null, "quiet");
-            remove.IsEnabled = profile.Banner != null;
-            remove.Click += (_, _) =>
-            {
-                bannerChanged = true;
-                banner = null;
-                remove.IsEnabled = false;
-                bannerName.Text = "Banner will be removed when saved.";
-            };
-            var choose = ActionButton("Choose banner…", async () =>
-            {
-                rows.IsEnabled = false;
-                try
-                {
-                    var path = await PickLocalPath("Choose a profile banner", null, AvatarFiles);
-                    if (path == null || token.IsCancellationRequested) return;
-                    var prepared = await Task.Run(() => EncodeCommunityAttachment(path, token), token);
-                    if (token.IsCancellationRequested) return;
-                    if (prepared.MediaType != SocialAccountsClient.AvifMediaType)
-                        throw new InvalidDataException("Choose an SDR banner.");
-                    banner = prepared;
-                    bannerChanged = true;
-                    remove.IsEnabled = true;
-                    bannerName.Text = Path.GetFileName(path);
-                    status.Text = "";
-                }
-                catch (Exception error) when (IsCommunityError(error) || IsArtworkError(error))
-                {
-                    if (!token.IsCancellationRequested) status.Text = "Could not prepare the banner. Choose a smaller PNG or JPEG.";
-                }
-                finally
-                {
-                    if (!token.IsCancellationRequested) rows.IsEnabled = true;
-                }
-            });
-            rows.Children.Add(SettingsActionRow(bannerName, Actions(choose, remove)));
             var save = ActionButton("Save profile sharing", null, "primary");
             save.Click += async (_, _) =>
             {
@@ -321,17 +375,12 @@ internal sealed partial class Launcher
                 status.Text = "Saving profile sharing…";
                 try
                 {
-                    var command = new Dictionary<string, object?>
+                    await client.CommunityCommand<CommunityAcknowledgement>(session, "posts", new
                     {
-                        ["action"] = "profile_settings", ["playedAudience"] = played, ["activityAudience"] = activity,
-                        ["friendsAudience"] = friends
-                    };
-                    if (bannerChanged) command["banner"] = banner;
-                    await client.CommunityCommand<CommunityAcknowledgement>(session, "posts", command, token);
+                        action = "profile_settings", playedAudience = played, activityAudience = activity, friendsAudience = friends
+                    }, token);
                     if (token.IsCancellationRequested || !ReferenceEquals(_socialSession, session)) return;
                     _communityPlayedAudience = played;
-                    bannerChanged = false;
-                    bannerName.Text = remove.IsEnabled ? "Profile banner saved" : "No profile banner";
                     status.Text = "Profile sharing saved.";
                 }
                 catch (Exception error) when (IsCommunityError(error))

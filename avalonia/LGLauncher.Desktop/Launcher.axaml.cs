@@ -23,7 +23,7 @@ internal sealed partial class Launcher : Window
     {
         Home, Web, Collections, Discoveries, Rss, RssArticle, Settings, Appearance, Widgets, Behaviour, RssSettings,
         LibrarySettings, Storage, BrowserSettings, TransferSettings, FileViewerSettings, SocialSettings, Mods, About, Game,
-        CommunityHub, CommunityPost, CommunityComposer, CommunityProfile
+        CommunityHub, CommunityPost, CommunityProfile
     }
 
     private readonly LibraryStore _store;
@@ -256,7 +256,11 @@ internal sealed partial class Launcher : Window
             DisposeGameLogos();
             DisposeImages();
         };
-        _sessions.Ended += (id, seconds) => Dispatcher.UIThread.Post(() => EndSession(id, seconds));
+        _sessions.Ended += (id, _) =>
+        {
+            var endedUtc = DateTime.UtcNow;
+            Dispatcher.UIThread.Post(() => EndSession(id, endedUtc));
+        };
         Render();
     }
 
@@ -267,6 +271,12 @@ internal sealed partial class Launcher : Window
         if (args.Key == Key.Escape && _footerPopup.IsOpen && !_footerFlyoutClosing) { CloseFooterFlyout(); args.Handled = true; return; }
         if (_updateHandoff) { args.Handled = true; return; }
         if (DialogHost.HasModal || _stoppingWebTransfers) return;
+        if (_page == Page.CommunityHub && args.Key == Key.F5 && args.KeyModifiers == KeyModifiers.None)
+        {
+            _refreshCommunityHub?.Invoke();
+            args.Handled = true;
+            return;
+        }
         if (args.Key is Key.BrowserBack or Key.BrowserForward)
         {
             MoveInHistory(args.Key == Key.BrowserBack ? -1 : 1);
@@ -313,6 +323,12 @@ internal sealed partial class Launcher : Window
         UpdateThemeMusic();
         ContentScroll.IsVisible = !Details.IsVisible && !webPage;
         RequestModButton.IsVisible = ModRequestScope.IsVisible = _page == Page.Mods;
+        if (_page != Page.CommunityProfile)
+        {
+            ProfilePageHeader.IsVisible = false;
+            PageTitle.IsVisible = true;
+        }
+        if (_page != Page.CommunityHub) CommunityCreateButton.IsVisible = false;
         ApplyArtworkAccent();
         RefreshArtworkGlass();
         if (SearchDropdown.IsVisible) ShowSearchResults();
@@ -366,7 +382,6 @@ internal sealed partial class Launcher : Window
             case Page.RssArticle: RenderRssArticle(); break;
             case Page.CommunityHub:
             case Page.CommunityPost:
-            case Page.CommunityComposer:
             case Page.CommunityProfile:
                 RenderCommunityPage();
                 break;
@@ -499,7 +514,7 @@ internal sealed partial class Launcher : Window
     private bool ReorderCards(Action applySort)
     {
         var previousPositions = _cardGrid is { } previous && CanAnimate(previous)
-            ? previous.Children.Where(tile => tile.Tag != null).ToDictionary(tile => tile.Tag!, tile => tile.TranslatePoint(default, PageBody))
+            ? CaptureCardPositions(previous.Children)
             : null;
         applySort();
         _offset = 0;
@@ -507,14 +522,22 @@ internal sealed partial class Launcher : Window
         if (previousPositions == null || _cardGrid is not { } reordered) return true;
 
         UpdateLayout();
-        foreach (var tile in reordered.Children)
+        AnimateCardPositions(reordered.Children, previousPositions);
+        return true;
+    }
+
+    private Dictionary<object, Point?> CaptureCardPositions(IEnumerable<Control> tiles) =>
+        tiles.Where(tile => tile.Tag != null).ToDictionary(tile => tile.Tag!, tile => tile.TranslatePoint(default, PageBody));
+
+    private void AnimateCardPositions(IEnumerable<Control> tiles, Dictionary<object, Point?> previousPositions)
+    {
+        foreach (var tile in tiles)
         {
             if (tile.Tag == null || previousPositions.GetValueOrDefault(tile.Tag) is not { } from ||
                 tile.TranslatePoint(default, PageBody) is not { } to) continue;
             Vector offset = from - to;
             if (offset.SquaredLength > .25) AnimateMotion(tile, token => ViewMotion.Move(tile, offset, token));
         }
-        return true;
     }
 
     private IEnumerable<Game> SortedGames(IEnumerable<Game> games, int sort) => sort switch
@@ -933,20 +956,21 @@ internal sealed partial class Launcher : Window
         }
     }
 
-    private void EndSession(string id, long seconds)
+    private void EndSession(string id, DateTime endedUtc)
     {
         if (_closed || _allowClose || !_playing.Remove(id)) return;
         UpdateCaptureTracking();
         SocialGameEnded(id);
         ApplyGameplayTransferPreference();
         ApplyGameplayArchivePreference();
-        seconds = _sessions.Acknowledge(id);
+        var seconds = _sessions.Acknowledge(id);
         var returnedFromPlay = _playing.Count == 0;
         if (returnedFromPlay) RecordGameReturn();
         var game = _library.Games.Find(entry => entry.Id == id);
-        game?.RecordPlaytime(seconds);
+        game?.RecordTrackedPlaytime(seconds, endedUtc);
         if (game != null) QueueReviewPlaytime(game);
         var saved = (game != null || returnedFromPlay) && Save();
+        if (saved && game != null && seconds > 0) QueueRecentCommunityPlay(game);
         if (saved && game != null && TrackPlaytime) Status("Saved playtime for " + game.Title + ".");
         if (returnedFromPlay)
         {

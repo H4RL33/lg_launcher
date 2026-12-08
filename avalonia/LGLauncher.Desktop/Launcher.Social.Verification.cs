@@ -208,7 +208,9 @@ internal sealed partial class Launcher
             PageBody.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
             "The titlebar menu did not open a full profile page.");
         Capture(Path.Combine(captures, "social-profile-from-menu.png"));
-        Press(PageBody.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Edit profile")));
+        Require(ProfileEditHost.Content is Button edit && AutomationProperties.GetName(edit) == "Edit profile",
+            "The own Profile header should offer the symbolic profile editor");
+        Press((Button)ProfileEditHost.Content!);
         await WaitFor(() => ActiveModDialog is { } shown &&
             shown.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
             "The profile page did not open editing.");

@@ -253,8 +253,14 @@
                         <StackPanel Spacing="6">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="PageTitle" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold" TextWrapping="Wrap"/>
+                                <StackPanel x:Name="ProfilePageHeader" Orientation="Horizontal" Spacing="10" IsVisible="False">
+                                    <TextBlock Text="Profile" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold"/>
+                                    <ContentControl x:Name="ProfileEditHost" VerticalAlignment="Center"/>
+                                </StackPanel>
                                 <Button x:Name="RequestModButton" Grid.Column="1" Classes="lg" Margin="12,0,0,0" VerticalAlignment="Center"
                                         Content="Request a mod" IsVisible="False"/>
+                                <Button x:Name="CommunityCreateButton" Grid.Column="1" Classes="lg primary" Margin="12,0,0,0"
+                                        VerticalAlignment="Center" Content="+ Create" AutomationProperties.Name="Create post" IsVisible="False"/>
                             </Grid>
                             <TextBlock x:Name="ModRequestScope" Classes="lg-muted" TextWrapping="Wrap" IsVisible="False"
                                        Text="Loosey Launcher accepts requests only for game-agnostic mods that work across multiple games. For granular, per-game mod management, use a dedicated tool like Vortex."/>

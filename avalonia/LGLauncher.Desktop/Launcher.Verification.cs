@@ -741,18 +741,29 @@ internal sealed partial class Launcher
         var archived = new Game { Title = "Archived filter fixture", Archive = new GameArchiveRecord() };
         var downloading = new Game { Title = "Downloading filter fixture", SetupTransferId = "ready-filter-fixture" };
         var originalSize = (Width, Height);
+        var originalMotion = _motion;
+        var originalSort = _librarySort;
         _library.Games.AddRange([archived, downloading]);
         try
         {
+            _librarySort = 0;
             Navigate(Page.Home);
             var header = PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader");
             var toggle = header.Children.OfType<ToggleSwitch>().Single();
             var library = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
             IEnumerable<Game> Cards() => library.Items.Cast<Game[]>().SelectMany(row => row);
             Require(Cards().Contains(archived) && Cards().Contains(downloading), "Home filtered games with Ready to play off.");
+            header.BringIntoView();
+            UpdateLayout();
+            _motion = true;
             toggle.IsChecked = true;
             Require(Cards().All(game => game.Archive == null && game.SetupTransferId == null) &&
                 _store.Load().Preferences.HomeReadyToPlayOnly, "Ready to play did not filter or save.");
+            Require(library.GetVisualDescendants().OfType<GameCard>().Any(card => _viewMotion.ContainsKey(card)),
+                "Ready to play did not animate the remaining cards to their new positions.");
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, "home-ready-to-play-motion.png"));
+            _motion = false;
+            CancelMotion();
             var reports = Path.GetDirectoryName(preview)!;
             foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) })
             {
@@ -767,12 +778,16 @@ internal sealed partial class Launcher
             }
             toggle.IsChecked = false;
             Require(Cards().Contains(archived) && Cards().Contains(downloading), "Turning off Ready to play did not show all games.");
+            Require(library.GetVisualDescendants().OfType<GameCard>().All(card => !_viewMotion.ContainsKey(card)),
+                "Ready to play animated cards with motion disabled.");
         }
         finally
         {
             _library.Games.Remove(archived);
             _library.Games.Remove(downloading);
             _library.Preferences.HomeReadyToPlayOnly = false;
+            _librarySort = originalSort;
+            _motion = originalMotion;
             Save();
             (Width, Height) = originalSize;
             Render();

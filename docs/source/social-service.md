@@ -20,7 +20,17 @@ Configure `LOOSEY_UIN_HMAC_KEY` as a random 32-byte value encoded with 64 hex ch
 
 [Request handler](../../supabase/functions/social/handler.ts)
 
-The handler also dispatches signed-in JSON commands sent to `POST /v1/community/catalogue`, `POST /v1/community/reviews`, and `POST /v1/community/posts`. It limits the streamed bodies to 8 KiB, 64 KiB, and 4,050,000 bytes respectively. The database receives the session digest and network admission scope from the handler. The handler returns the public result with private cache headers.
+The handler also dispatches signed-in JSON commands sent to `POST /v1/community/catalogue`, `POST /v1/community/reviews`, and `POST /v1/community/posts`. It limits streamed bodies to 2,700,000 bytes, 64 KiB, and 4,050,000 bytes respectively. The database receives the session digest and network admission scope from the handler. The handler returns the public result with private cache headers.
+
+## `supabase/functions/social/language_filter.ts`
+
+Masks matching terms with asterisks before saving user-entered display text. It covers profile names and bios, game titles shared in presence, community posts, poll labels, comments, review text and optional context, and submitted catalogue titles and platforms. The filter matches whole words from a curated English list. The comparison folds Unicode compatibility characters and handles common number substitutions and punctuation between letters. Other text keeps its original spelling and punctuation.
+
+The database still validates the stored fields and charges their retained bytes. Poll choices must stay distinct after masking. Account IDs, review revisions, Steam metadata, and private catalogue notes follow their existing paths. The filter applies to new writes. Existing records and image content retain their original content. [Language filter](../../supabase/functions/social/language_filter.ts)
+
+## `supabase/functions/social/language_filter_test.ts`
+
+Runs the write routes with a fixture transport and checks that shared text is masked while valid word substrings, request and revision IDs, trust boundaries, and private moderator notes retain their expected values. Run `deno test supabase/functions/social/language_filter_test.ts` from the repository root. [Language filter tests](../../supabase/functions/social/language_filter_test.ts)
 
 ## `supabase/functions/social/proof.ts`
 
@@ -228,6 +238,8 @@ Accepts the existing base64 post image and banner payloads, validates their form
 
 [Community media handler](../../supabase/functions/social/community_media.ts)
 
+The catalogue uses the same staged reservation and object transport for AVIF artwork offers. The database receives descriptors with size, MIME type, and digest. Only the private Storage transport receives the image bytes.
+
 ## `supabase/migrations/20261208110000_loosey_community_posts_profiles.sql`
 
 Provides the service-only `loosey_posts_v1` RPC for `POST /v1/community/posts`. The Edge Function derives the account from the opaque bearer. The database verifies the session, applies admission limits, and filters each post, review discussion, and attachment through its current audience. Public posts and profiles require a signed-in viewer. Friends-only content requires ownership or a current accepted friendship.
@@ -244,7 +256,7 @@ Provides the service-only `loosey_posts_v1` RPC for `POST /v1/community/posts`. 
 | `media` | Send `postId` and a zero-based image `index`. Returns `mediaType` and base64 `data` for an authorized attachment. |
 | `profile` | Send an optional `profileId` or an accepted `relationshipId` to view another account's profile. Omit both to view your own. |
 | `profile_settings` | Set `playedAudience`, `activityAudience`, and `friendsAudience` to `private`, `friends`, or `public`. Send an AVIF `banner` to replace it, null to remove it, or omit the field to keep it. |
-| `played` | Send a canonical `gameId` to update its place in the account's 12 most recent played games. Private accounts discard play submissions. Switching recent games to private clears the stored list. |
+| `played` | Send a canonical `gameId` and optional `playSegments` with UTC `startUtc` and `endUtc` intervals. The service keeps the last 12 game entries and returns the newest three in profiles. Private accounts discard play submissions. Switching recent games to private clears the stored list. |
 
 A text post can hold one image. A gallery holds one to three ordered images. Each image is limited to 1,000,000 decoded bytes and accepts still AVIF or JPEG XR. Polls contain two to six distinct choices. The existing screenshot route continues to serve legacy posts. Post text, poll labels, attachments, comments, and profile banners count toward the existing account storage limit. PostgreSQL keeps media metadata and reserves capacity before the upload. A post or banner can use its media only after Storage confirms the reserved objects have the expected sizes and media types. Post retries reuse the same staging batch while its five-minute lease is open.
 
@@ -252,7 +264,19 @@ Deleting or replacing content retires its Storage objects. Community media mutat
 
 Profile sections default to private. Published activity returns links to posts, reviews, comments, and polls only while the viewer can access the underlying content. The `activityKind` field distinguishes authored posts, reviews, comments, and poll votes. Poll activity leaves out the selected answer. Profile friends entries carry account IDs. A profile's optional avatar payload contains the existing raw RGBA derivative and requires ownership or an accepted friendship. Banner data is available to signed-in profile viewers.
 
+Recent rows include a Steam App ID when available. The service clips tracked intervals to the current 14-day window and merges overlaps so retries and multiple devices cannot double-count the same interval. Older entries without submitted intervals omit the playtime total. A row includes the profile owner's review ID when its audience permits the current viewer.
+
 [Posts, discussions, and profiles migration](../../supabase/migrations/20261208110000_loosey_community_posts_profiles.sql)
+
+## `supabase/migrations/20261208130000_loosey_community_catalogue_artwork.sql`
+
+The hosted Loosey Accounts project applied the four community migrations in order before deploying Social Edge Function version 13. Supabase recorded their hosted versions as `20261208080339` (catalogue), `20261208080346` (reviews), `20261208080352` (posts and profiles), and `20261208080403` (catalogue artwork). Match hosted names to the corresponding repository filenames when checking migration status. Social version 14 includes masked text on new writes and the profile response's opt-out of legacy banner media.
+
+Links the catalogue's banner and logo slots to the private Community Media bucket. A catalogue `submit` command may include a `requestId` and optional `banner` and `logo` AVIF objects. Each object has a `mediaType` and base64 `data` field. The service charges staged bytes to the submitting account. A request becomes pending after every offered object has been stored. Repeated requests for the same pending selection return the original submission ID.
+
+The moderator queue reports `hasBanner` and `hasLogo` for each pending request. Service operators can call `loosey_catalogue_moderation_v1` with `action: "artwork"`, the `submissionId` and a `kind` of `banner` or `logo` to obtain its private Storage descriptor. Use the authenticated Storage object endpoint for the review. When approving or matching, include an explicit selection such as `artwork: ["banner"]` to publish that image to an empty slot. Rejecting a request or leaving an image unselected retires the corresponding object. Storage reconciliation releases the original account's charge when it confirms removal.
+
+Canonical game responses report `hasBanner` and `hasLogo`. Signed-in clients can read approved artwork through the catalogue `artwork` action with the canonical `gameId` and `kind`. These requests return the bounded media object with private cache headers. [Catalogue artwork migration](../../supabase/migrations/20261208130000_loosey_community_catalogue_artwork.sql)
 
 ## `supabase/tests/community_posts_profiles.ts`
 

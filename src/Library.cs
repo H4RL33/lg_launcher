@@ -29,6 +29,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string ReviewPlaytimeSharingAccount { get; set; }
         [DataMember] public long PlaySeconds;
         [DataMember] public DateTime? LastPlayedUtc;
+        [DataMember(EmitDefaultValue = false)] public GamePlaySegment[] RecentPlaySegments { get; private set; }
         [DataMember] public List<string> CollectionIds = new List<string>();
         [DataMember(EmitDefaultValue = false)] public string CustomArtworkId;
         [DataMember(EmitDefaultValue = false)] public string CustomArtworkFileName { get; set; }
@@ -63,6 +64,46 @@ namespace LGLauncher
             PlaySeconds = PlaySeconds > Int64.MaxValue - seconds ? Int64.MaxValue : PlaySeconds + seconds;
         }
 
+        internal void RecordTrackedPlaytime(long seconds, DateTime endedUtc)
+        {
+            if (seconds <= 0) return;
+            RecordPlaytime(seconds);
+            var cutoff = GetRecentPlayCutoff(endedUtc);
+            var secondsWithinWindow = Math.Min(seconds, (long)(endedUtc - cutoff).TotalSeconds);
+            if (secondsWithinWindow <= 0) return;
+            var segment = new GamePlaySegment(endedUtc.AddSeconds(-secondsWithinWindow), endedUtc);
+            RecentPlaySegments = GetRecentPlaySegments(endedUtc).Append(segment)
+                .OrderBy(item => item.EndUtc).TakeLast(GamePlaySegment.MaximumCount).ToArray();
+        }
+
+        internal GamePlaySegment[] GetRecentPlaySegments(DateTime nowUtc)
+        {
+            var cutoff = GetRecentPlayCutoff(nowUtc);
+            return (RecentPlaySegments ?? Array.Empty<GamePlaySegment>())
+                .Where(item => item != null && item.EndUtc > cutoff && item.StartUtc < item.EndUtc &&
+                    item.EndUtc <= nowUtc)
+                .Select(item => item.StartUtc < cutoff ? item with { StartUtc = cutoff } : item)
+                .ToArray();
+        }
+
+        internal long? RecentPlaySeconds(DateTime nowUtc)
+        {
+            if (RecentPlaySegments == null) return null;
+            var time = TimeSpan.Zero;
+            var countedThrough = GetRecentPlayCutoff(nowUtc);
+            foreach (var segment in GetRecentPlaySegments(nowUtc).OrderBy(item => item.StartUtc))
+            {
+                if (segment.EndUtc <= countedThrough) continue;
+                var start = segment.StartUtc > countedThrough ? segment.StartUtc : countedThrough;
+                time += segment.EndUtc - start;
+                countedThrough = segment.EndUtc;
+            }
+            return (long)time.TotalSeconds;
+        }
+
+        private static DateTime GetRecentPlayCutoff(DateTime nowUtc) =>
+            nowUtc.Ticks <= GamePlaySegment.Window.Ticks ? DateTime.MinValue : nowUtc - GamePlaySegment.Window;
+
         internal static bool TryParsePlaytime(string hoursText, string minutesText, out long seconds)
         {
             seconds = 0;
@@ -91,6 +132,13 @@ namespace LGLauncher
         {
             return HasSteamTags ? SteamTags : Enumerable.Empty<string>();
         }
+    }
+
+    [DataContract]
+    internal sealed record GamePlaySegment([property: DataMember] DateTime StartUtc, [property: DataMember] DateTime EndUtc)
+    {
+        internal const int MaximumCount = 4096;
+        internal static readonly TimeSpan Window = TimeSpan.FromDays(14);
     }
 
     internal enum GameScale { Unspecified, Indie, AA, AAA }

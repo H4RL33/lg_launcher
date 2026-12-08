@@ -4,7 +4,7 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Navigation.cs`
 
-Opens hubs, posts, composers, and player profiles as normal launcher destinations. A confirmed catalogue match is stored locally against the game's current Steam identity. Changing that identity invalidates the old match. Failed saves restore the previous link and review-sharing state.
+Opens hubs, posts, and player profiles as normal launcher destinations. The hub header opens a composer modal with Create. Editing a review also opens the composer modal. The launcher opens the published post after the modal closes. A confirmed catalogue match is stored locally against the game's current Steam identity. Changing that identity invalidates the old match. Failed saves restore the previous link and review-sharing state.
 
 [Community navigation source](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Navigation.cs)
 
@@ -36,21 +36,25 @@ The Social-only smoke check starts from disposable PNG and synthetic HDR origina
 
 Review images follow the empty hub, local capture selection, prepared preview, quota rejection, published post, updated storage usage, visibility change, and deletion. The fixture shows both keeping HDR in JPEG XR and preparing a tone-mapped SDR AVIF. Pass `-SocialOnly -CaptureOriginal <PNG>` to `tests/Verify-AvaloniaMigration.ps1` to publish a copy of the game fixture's real capture through the mock transport instead of using the bundled sample image.
 
-The full-page fixture opens the Hub from Game Details. It captures the responsive Hub, composer, and a linked profile at each available fixture width. It opens a gallery, advances its image, checks its comment, and follows the author link. It votes in a poll and checks the resulting totals. The composer fixture exercises all four post types, rejects the first publish, retains the draft, and opens the published post after a retry with the same request ID.
+The full-page fixture opens the Hub from Game Details and checks F5 refresh. It captures the responsive Hub, composer modal, and a linked profile at each available fixture width. It opens a gallery, advances its image, checks its comment, and follows the author link. It votes in a poll and checks the resulting totals. The composer fixture exercises all four post types, rejects the first publish, retains the draft, and opens the published post after a retry with the same request ID.
+
+The catalogue fixture opens a request for an unmatched game with two disposable managed images. It captures the independent offer switches at the same widths and verifies that submitting the selected banner sends an AVIF derivative and preserves both local originals.
 
 [Community verification](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs`
 
-Builds the full-page hub in the launcher shell. The feed combines regular posts, latest reviews and legacy screenshots. Each stream retains its own pagination cursor. The page displays one feed column at narrow widths and uses a two- or three-column mosaic as space permits. The shortest available column receives the next item. The children stay in feed order for keyboard navigation. The game panel stacks above the feed at narrow widths and sits at the right otherwise.
+Builds the full-page hub in the launcher shell. Press F5 to refresh the feed. It combines regular posts, latest reviews and legacy screenshots. Each stream retains its own pagination cursor. The page displays one feed column at narrow widths and uses a two- or three-column mosaic as space permits. The shortest available column receives the next item. The children stay in feed order for keyboard navigation. The game panel stacks above the feed at narrow widths and sits at the right otherwise. While matching a title, the search and game panels start on the same row. My captures stays in Game Details.
 
-The game panel uses cached Steam artwork and logos where available, catalogue metadata and the local game's Steam release date as a fallback. The two review sections retain their own data sources and labels. Steam's public summary is loaded on demand. The Loosey review total comes from the service's latest public verdicts. Network work tracks the active Social session and the page's visual lifetime.
+Opening a Steam match resolves or creates its canonical hub automatically when the updated service verifies the App ID. The game panel loads approved catalogue artwork or the available local and Steam artwork. This artwork and the available local release date remain visible when the hosted community routes are unavailable. Steam's public summary is loaded on demand. The Loosey review total comes from the service's latest public verdicts. Network work tracks the active Social session and the page's visual lifetime.
 
 [Hub pages](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs) · [Steam catalogue](../core.md#srcsteamcatalogcs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs`
 
 Offers title and alias search when a local game has no canonical match. Search results show platform, release year and aliases when available. Confirming a match saves the canonical ID with the local game's current Steam assignment. The request form submits unmatched games for review. Players can check the returned submission reference and confirm a link after approval.
+
+The form offers separate switches for the local game's managed banner and enabled logo when the corresponding file exists. Each switch starts off. Selected PNG, JPEG, or WebP files are transcoded to metadata-stripped AVIF derivatives up to 1 MB each. The form keeps the local source files as they were. Offered images stay private while the request is reviewed and can appear on the shared hub after an operator approves them.
 
 [Catalogue matching](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Catalogue.cs)
 

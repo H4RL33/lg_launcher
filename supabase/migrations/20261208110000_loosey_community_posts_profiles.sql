@@ -147,6 +147,7 @@ create table social_private.community_recent_games (
     owner_id uuid not null references social_private.accounts (id) on delete cascade,
     game_id uuid not null references social_private.community_games (id),
     played_at timestamptz not null,
+    play_segments tstzmultirange,
     primary key (owner_id, game_id)
 );
 
@@ -482,6 +483,8 @@ declare
     banner_media social_private.community_media;
     banner_batch uuid;
     relationship_id uuid;
+    submitted_history tstzmultirange;
+    rolling_window tstzmultirange := tstzmultirange(tstzrange(request_at - interval '336 hours', request_at, '[)'));
     new_played_audience text := command ->> 'playedAudience';
     new_activity_audience text := command ->> 'activityAudience';
     new_friends_audience text := command ->> 'friendsAudience';
@@ -532,10 +535,31 @@ begin
         -- Serialize play writes with audience changes across sessions.
         select a.* into owner from social_private.accounts a where a.id = actor for no key update;
         if owner.played_audience <> 'private' then
-            insert into social_private.community_recent_games as recent_game (owner_id, game_id, played_at)
-            values (actor, requested_game_id, request_at)
+            if command ? 'playSegments' then
+                if jsonb_typeof(command -> 'playSegments') is distinct from 'array'
+                    or jsonb_array_length(command -> 'playSegments') > 4096 then
+                    return jsonb_build_object('status', 422, 'error', 'invalid_profile_playtime');
+                end if;
+                with segments as materialized (
+                    select (value ->> 'startUtc')::timestamptz as start_at,
+                        (value ->> 'endUtc')::timestamptz as end_at
+                    from jsonb_array_elements(command -> 'playSegments')
+                )
+                select coalesce(range_agg(tstzrange(start_at, end_at, '[)')), '{}'::tstzmultirange) * rolling_window
+                into submitted_history
+                from segments
+                where isfinite(start_at) and isfinite(end_at) and start_at < end_at;
+                if isempty(submitted_history) then return jsonb_build_object('status', 204); end if;
+            end if;
+            insert into social_private.community_recent_games as recent_game (owner_id, game_id, played_at, play_segments)
+            values (actor, requested_game_id, coalesce(upper(submitted_history), request_at), submitted_history)
             on conflict on constraint community_recent_games_pkey do update
-            set played_at = greatest(recent_game.played_at, excluded.played_at);
+            set played_at = greatest(recent_game.played_at, excluded.played_at),
+                play_segments = case
+                    when recent_game.play_segments is null then excluded.play_segments
+                    when excluded.play_segments is null then recent_game.play_segments * rolling_window
+                    else (recent_game.play_segments + excluded.play_segments) * rolling_window
+                end;
             delete from social_private.community_recent_games r
             using (
                 select latest.game_id from social_private.community_recent_games latest
@@ -561,15 +585,23 @@ begin
     if not found then return jsonb_build_object('status', 404, 'error', 'community_profile_not_found'); end if;
 
     if social_private.can_view_community_audience(owner.played_audience, profile_id, actor) then
-        select coalesce(jsonb_agg(jsonb_build_object('gameId', g.game_id, 'title', g.title, 'playedAt', g.played_at)
+        select coalesce(jsonb_agg(jsonb_build_object('gameId', g.game_id, 'title', g.title, 'playedAt', g.played_at,
+            'steamAppId', g.steam_app_id, 'reviewId', g.review_id,
+            'twoWeekPlaySeconds', case when g.play_segments is not null then coalesce((
+                select floor(sum(extract(epoch from (upper(segment) - lower(segment)))))::bigint
+                from unnest(g.play_segments * rolling_window) as segment
+            ), 0) end)
             order by g.played_at desc, g.game_id), '[]'::jsonb)
         into recent
         from (
-            select recent_game.game_id, game.title, recent_game.played_at
+            select recent_game.game_id, game.title, game.steam_app_id, recent_game.played_at,
+                recent_game.play_segments, review.id as review_id
             from social_private.community_recent_games recent_game
             join social_private.community_games game on game.id = recent_game.game_id
+            left join social_private.community_reviews review on review.owner_id = profile_id and review.game_id = game.id
+                and social_private.can_view_review(review, actor)
             where recent_game.owner_id = profile_id
-            order by recent_game.played_at desc, recent_game.game_id limit 12
+            order by recent_game.played_at desc, recent_game.game_id limit 3
         ) g;
     end if;
 

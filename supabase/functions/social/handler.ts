@@ -2,6 +2,7 @@ import { defaultProofThreshold, issueChallenge, type ProofAction, verifyProof } 
 import { gameActivityFields } from "./game_activity.ts";
 import { createScreenshotHandler } from "./screenshots.ts";
 import { createCommunityMedia } from "./community_media.ts";
+import { maskBoundedLanguage, maskLanguage } from "./language_filter.ts";
 
 type FriendAction = "request" | "accept" | "remove" | "sync" | "avatar";
 type Action = ProofAction | "challenge" | "verify_proof" | "activate" | "get" | "patch" | "revoke" | "game_activity" | FriendAction;
@@ -96,7 +97,7 @@ const routes = new Map<string, Action>([
 ]);
 
 const communityCommands = new Map([
-    ["/v1/community/catalogue", { rpc: "loosey_catalogue_v1", bodyLimit: 8 * 1024 }],
+    ["/v1/community/catalogue", { rpc: "loosey_catalogue_v1", bodyLimit: 2_700_000 }],
     ["/v1/community/reviews", { rpc: "loosey_reviews_v1", bodyLimit: 64 * 1024 }],
     ["/v1/community/posts", { rpc: "loosey_posts_v1", bodyLimit: 4_050_000 }],
 ]);
@@ -423,7 +424,7 @@ function friendFields(
     ) {
         return invalidFriend;
     }
-    return { status, game: title, activityId: id };
+    return { status, game: maskLanguage(title), activityId: id };
 }
 
 function isAvatar(value: unknown): value is string {
@@ -464,7 +465,46 @@ function patchFields(request: Request, body: ParsedBody): Partial<Command> {
     ) {
         return { revision, ...invalidProfile };
     }
-    return { revision, username: normalizedName, bio: normalizedBio, avatar };
+    return {
+        revision,
+        username: normalizedName === undefined ? undefined : maskLanguage(normalizedName),
+        bio: normalizedBio === undefined ? undefined : maskLanguage(normalizedBio),
+        avatar,
+    };
+}
+
+function filterCommunityText(endpoint: string, fields: Record<string, unknown>): Record<string, unknown> {
+    if (endpoint === "loosey_posts_v1") {
+        if (fields.action === "create") {
+            const { title, body, options } = fields;
+            return {
+                ...fields,
+                title: maskBoundedLanguage(title, 512),
+                body: maskBoundedLanguage(body, 16_384),
+                options: Array.isArray(options) && options.length <= 6
+                    ? options.map((option: unknown) => maskBoundedLanguage(option, 160))
+                    : options,
+            };
+        }
+        if (fields.action === "comment") return { ...fields, body: maskBoundedLanguage(fields.body, 4096) };
+    }
+    if (endpoint === "loosey_reviews_v1" && fields.action === "save") {
+        return {
+            ...fields,
+            title: maskBoundedLanguage(fields.title, 320),
+            body: maskBoundedLanguage(fields.body, 16_000),
+            specs: maskBoundedLanguage(fields.specs, 2048),
+            gameSource: maskBoundedLanguage(fields.source, 320),
+        };
+    }
+    if (endpoint === "loosey_catalogue_v1" && fields.action === "submit") {
+        return {
+            ...fields,
+            title: maskBoundedLanguage(fields.title, 320),
+            platform: maskBoundedLanguage(fields.platform, 120),
+        };
+    }
+    return fields;
 }
 
 function wantsNumericFriendCodes(request: Request): boolean {
@@ -566,7 +606,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         return await response.json();
     };
     const postsRpcUrl = new URL("/rest/v1/rpc/loosey_posts_v1", projectUrl).href;
-    const communityPosts = createCommunityMedia(projectUrl, rpcHeaders, send, (command, signal) =>
+    const communityMedia = createCommunityMedia(projectUrl, rpcHeaders, send, (command, signal) =>
         rpc(command, signal, postsRpcUrl) as Promise<RpcResult & Record<string, unknown>>
     );
 
@@ -771,6 +811,10 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
 
     async function catalogueCommand(command: Record<string, unknown>, signal: AbortSignal, endpoint: string): Promise<RpcResult> {
         if (command.action === "cache_steam") return { status: 422 };
+        if (command.action === "submit" || command.action === "artwork") {
+            return await communityMedia.catalogue(command, (fields, abort) =>
+                rpc(fields, abort, endpoint) as Promise<RpcResult & Record<string, unknown>>, signal);
+        }
         const existing = await rpc(command, signal, endpoint);
         const appId = command.steamAppId;
         const needsLookup = existing.error === "steam_metadata_required" || existing.needsSteamMetadata === true;
@@ -810,12 +854,10 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
             return error(422, "invalid_community_request");
         }
         const endpoint = new URL("/rest/v1/rpc/" + route.rpc, projectUrl).href;
-        const command = route.rpc === "loosey_reviews_v1" && fields.action === "save"
-            ? { ...fields, gameSource: fields.source, ...session }
-            : { ...fields, ...session };
+        const command = { ...filterCommunityText(route.rpc, fields), ...session };
         let result: RpcResult;
         if (route.rpc === "loosey_catalogue_v1") result = await catalogueCommand(command, signal, endpoint);
-        else if (route.rpc === "loosey_posts_v1") result = await communityPosts(command, signal);
+        else if (route.rpc === "loosey_posts_v1") result = await communityMedia.posts(command, signal);
         else result = await rpc(command, signal, endpoint);
         const { status, error: rejection, retryAfter, actor, source, network, sessionDigest, needsSteamMetadata, ...response } =
             result as RpcResult & Record<string, unknown>;
@@ -846,7 +888,7 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         inFlight++;
         try {
             const communityCommand = communityCommands.get(path);
-            const timeout = communityCommand?.rpc === "loosey_posts_v1" ? 20_000 : 5_000;
+            const timeout = communityCommand && communityCommand.rpc !== "loosey_reviews_v1" ? 20_000 : 5_000;
             const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]);
             if (communityCommand) {
                 if (request.method !== "POST" || url.search) return error(404, "unknown_route");

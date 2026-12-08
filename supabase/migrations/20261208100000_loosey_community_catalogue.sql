@@ -6,7 +6,9 @@ create table social_private.community_games (
     release_date date,
     release_year integer check (release_year between 1900 and 2200),
     platform text check (octet_length(platform) <= 120),
-    needs_title boolean not null default false
+    needs_title boolean not null default false,
+    banner_media_id uuid unique,
+    logo_media_id uuid unique
 );
 
 create table social_private.community_game_aliases (
@@ -23,6 +25,8 @@ create table social_private.community_game_submissions (
     platform text,
     release_year integer,
     notes text,
+    banner_media_id uuid unique,
+    logo_media_id uuid unique,
     status text not null default 'pending' check (status in ('pending', 'approved', 'matched', 'rejected')),
     game_id uuid references social_private.community_games (id),
     created_at timestamptz not null default statement_timestamp(),
@@ -89,6 +93,7 @@ language sql stable security invoker set search_path = '' as $$
     select jsonb_build_object(
         'id', game.id, 'steamAppId', game.steam_app_id, 'title', game.title,
         'description', game.description, 'platform', game.platform, 'releaseDate', game.release_date,
+        'hasBanner', game.banner_media_id is not null, 'hasLogo', game.logo_media_id is not null,
         'releaseYear', coalesce(game.release_year, extract(year from game.release_date)::integer),
         'aliases', coalesce((select jsonb_agg(a.alias order by a.alias_key)
             from social_private.community_game_aliases a where a.game_id = game.id), '[]'::jsonb)
@@ -112,6 +117,9 @@ declare
     query_text text;
     matches jsonb;
     retry_after integer;
+    artwork_images jsonb;
+    artwork_ids uuid[];
+    upload_batch uuid;
 begin
     if actor is null then return admission; end if;
 
@@ -166,6 +174,8 @@ begin
                 limit 30
             ) found;
             return jsonb_build_object('status', 200, 'games', matches);
+        elsif action = 'artwork' then
+            return social_private.read_catalogue_artwork((command ->> 'gameId')::uuid, command ->> 'kind', false);
         elsif action = 'submit' then
             submitted_year := (command ->> 'releaseYear')::integer;
             if jsonb_typeof(command -> 'title') is distinct from 'string' or submitted_title is null
@@ -185,13 +195,32 @@ begin
                 and s.release_year is not distinct from submitted_year
             limit 1;
             if found then return jsonb_build_object('status', 200, 'submissionId', submission.id); end if;
-            retry_after := social_private.spend_bucket('community:submissions', actor::text, 8, request_at);
-            if retry_after > 0 then return jsonb_build_object('status', 429, 'retryAfter', retry_after); end if;
             if (select count(*) from social_private.community_game_submissions s where s.requester = actor and s.status = 'pending') >= 20 then
                 return jsonb_build_object('status', 409, 'error', 'submissions_limit');
             end if;
-            insert into social_private.community_game_submissions (requester, title, platform, release_year, notes)
-            values (actor, submitted_title, submitted_platform, submitted_year, submitted_notes) returning * into submission;
+            select coalesce(jsonb_agg(item order by position), '[]'::jsonb) into artwork_images
+            from jsonb_array_elements(jsonb_build_array(command -> 'banner', command -> 'logo')) with ordinality a(item, position)
+            where item <> 'null'::jsonb;
+            if jsonb_array_length(artwork_images) > 0 then
+                upload_batch := (command ->> 'requestId')::uuid;
+                if upload_batch is null or exists (
+                    select 1 from jsonb_array_elements(artwork_images) item
+                    where item ->> 'mediaType' is distinct from 'image/avif'
+                ) then return jsonb_build_object('status', 422); end if;
+                if command -> 'storagePrepare' = 'true'::jsonb then
+                    return social_private.stage_community_media(actor, upload_batch, 'catalogue_artwork', artwork_images);
+                end if;
+                artwork_ids := social_private.claim_community_media(actor, upload_batch, 'catalogue_artwork', artwork_images);
+            end if;
+            retry_after := social_private.spend_bucket('community:submissions', actor::text, 8, request_at);
+            if retry_after > 0 then raise sqlstate 'LQ006'; end if;
+            insert into social_private.community_game_submissions (
+                requester, title, platform, release_year, notes, banner_media_id, logo_media_id
+            ) values (
+                actor, submitted_title, submitted_platform, submitted_year, submitted_notes,
+                case when jsonb_typeof(command -> 'banner') = 'object' then artwork_ids[1] end,
+                case when jsonb_typeof(command -> 'logo') = 'object' then artwork_ids[jsonb_array_length(artwork_images)] end
+            ) returning * into submission;
             return jsonb_build_object('status', 201, 'submissionId', submission.id);
         elsif action = 'status' then
             select * into submission from social_private.community_game_submissions where requester = actor
@@ -204,6 +233,11 @@ begin
     exception when invalid_text_representation or numeric_value_out_of_range or invalid_datetime_format
         or datetime_field_overflow or check_violation then
         return jsonb_build_object('status', 422);
+    when sqlstate 'LQ002' then return jsonb_build_object('status', 409, 'error', 'storage_quota_exceeded');
+    when sqlstate 'LQ003' then return jsonb_build_object('status', 409, 'error', 'catalogue_artwork_pending');
+    when sqlstate 'LQ004' then return jsonb_build_object('status', 422, 'error', 'invalid_community_image');
+    when sqlstate 'LQ005' then return jsonb_build_object('status', 409, 'error', 'catalogue_artwork_conflict');
+    when sqlstate 'LQ006' then return jsonb_build_object('status', 429, 'retryAfter', retry_after);
     end;
 end;
 $$;
@@ -218,10 +252,15 @@ declare
     rows_json jsonb;
 begin
     if action = 'pending' then
-        select coalesce(jsonb_agg(to_jsonb(s) order by s.created_at, s.id), '[]'::jsonb) into rows_json
+        select coalesce(jsonb_agg(
+            (to_jsonb(s) - 'banner_media_id' - 'logo_media_id')
+                || jsonb_build_object('hasBanner', s.banner_media_id is not null, 'hasLogo', s.logo_media_id is not null)
+            order by s.created_at, s.id), '[]'::jsonb) into rows_json
         from (select * from social_private.community_game_submissions
             where status = 'pending' order by created_at, id limit 50) s;
         return jsonb_build_object('status', 200, 'submissions', rows_json);
+    elsif action = 'artwork' then
+        return social_private.read_catalogue_artwork((command ->> 'submissionId')::uuid, command ->> 'kind', true);
     end if;
     select * into submission from social_private.community_game_submissions
     where id = (command ->> 'submissionId')::uuid for update;
@@ -250,14 +289,19 @@ begin
         return jsonb_build_object('status', 422);
     end if;
 
+    if submission.banner_media_id is not null or submission.logo_media_id is not null or command ? 'artwork' then
+        perform social_private.moderate_catalogue_artwork(submission, target_game, command -> 'artwork');
+    end if;
     update social_private.community_game_submissions
     set status = case action when 'approve' then 'approved' when 'match' then 'matched' else 'rejected' end,
-        game_id = target_game, decided_at = statement_timestamp()
+        game_id = target_game, decided_at = statement_timestamp(), banner_media_id = null, logo_media_id = null
     where id = submission.id returning * into submission;
     return jsonb_build_object('status', 200, 'submissionId', submission.id,
         'submissionStatus', submission.status, 'gameId', submission.game_id);
 exception when invalid_text_representation or numeric_value_out_of_range then
     return jsonb_build_object('status', 422);
+when sqlstate 'LQ007' then return jsonb_build_object('status', 422, 'error', 'invalid_catalogue_artwork');
+when sqlstate 'LQ008' then return jsonb_build_object('status', 409, 'error', 'catalogue_artwork_slot_occupied');
 end;
 $$;
 

@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Threading;
+using LGLauncher.Components;
 
 namespace LGLauncher;
 
@@ -13,11 +15,12 @@ internal sealed partial class Launcher
     private Guid? _communityProfileId;
     private Guid? _communityRelationshipId;
     private Vector? _communityScrollToRestore;
+    private Action? _refreshCommunityHub;
 
     private bool HasCommunitySession => !_closed && SocialEnabled && _socialAccounts != null &&
         _socialSession is { ExpiresAt: var expires } && expires > DateTimeOffset.UtcNow;
 
-    private bool IsCommunityPage => _page is Page.CommunityHub or Page.CommunityPost or Page.CommunityComposer or Page.CommunityProfile;
+    private bool IsCommunityPage => _page is Page.CommunityHub or Page.CommunityPost or Page.CommunityProfile;
 
     private void OpenHub(CommunityHubLocation location) => NavigateCommunity(Page.CommunityHub, location with
     {
@@ -28,7 +31,24 @@ internal sealed partial class Launcher
 
     private void OpenCommunityPost(CommunityHubLocation location) => NavigateCommunity(Page.CommunityPost, location);
 
-    private void OpenCommunityComposer(CommunityHubLocation location) => NavigateCommunity(Page.CommunityComposer, location);
+    private void OpenCommunityComposer(CommunityHubLocation location) => _ = ShowCommunityComposer(location);
+
+    private async Task ShowCommunityComposer(CommunityHubLocation location)
+    {
+        if (!HasCommunitySession || DialogHost.HasModal || _socialFriendsLifetime is not { } account) return;
+        var dialog = new ModalDialog(location.PostId.HasValue && location.Review ? "Edit review" : "Create post", 760)
+        {
+            Width = double.NaN, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        CommunityHubLocation? published = null;
+        dialog.Body.Children.Add(BuildCommunityComposer(location, dialog, result =>
+        {
+            published = result;
+            dialog.Close(true);
+        }));
+        using var closeOnSignOut = account.Token.Register(() => Dispatcher.UIThread.Post(() => dialog.Close()));
+        if (await ShowModal(dialog) && published is { } post) OpenCommunityPost(post);
+    }
 
     private void OpenCommunityProfile(Guid? profileId = null, Guid? relationshipId = null)
     {
@@ -46,7 +66,6 @@ internal sealed partial class Launcher
         PageTitle.Text = _page switch
         {
             Page.CommunityHub => "Community hub",
-            Page.CommunityComposer => "Create post",
             Page.CommunityProfile => "Profile",
             _ => "Community post"
         };
@@ -57,16 +76,21 @@ internal sealed partial class Launcher
         }
         if (_page == Page.CommunityProfile)
         {
+            ProfilePageHeader.IsVisible = true;
+            PageTitle.IsVisible = false;
+            ProfileEditHost.Content = null;
+            if (_communityProfileId == null && _communityRelationshipId == null)
+            {
+                var edit = CommunityGalleryArrow("Edit profile", "LG.Icon.Edit");
+                edit.Classes.Add("quiet");
+                Click(edit, EditCurrentCommunityProfile);
+                ProfileEditHost.Content = edit;
+            }
             PageBody.Children.Add(BuildCommunityProfile(_communityProfileId, _communityRelationshipId));
             return;
         }
         if (_communityLocation is not { } location) return;
-        Control content = _page switch
-        {
-            Page.CommunityHub => BuildCommunityHub(location),
-            Page.CommunityPost => BuildCommunityPost(location),
-            _ => BuildCommunityComposer(location)
-        };
+        var content = _page == Page.CommunityHub ? BuildCommunityHub(location) : BuildCommunityPost(location);
         PageBody.Children.Add(content);
     }
 
