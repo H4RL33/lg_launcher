@@ -19,6 +19,11 @@ internal static class GameArchiveVerification
             "custom budget can use processors above the old worker ceiling");
         Require(GameArchiveCompression.WorkerCount(1024, GameArchiveCompression.SystemMemoryBudget, 12288, 32) == 8,
             "system memory mode leaves a 4 GiB reserve");
+        Require(GameArchiveCompression.DecodeWorkerCount(1024, null, 32) == 5 &&
+            GameArchiveCompression.DecodeWorkerCount(8192, null, 32) == 31 &&
+            GameArchiveCompression.DecodeWorkerCount(GameArchiveCompression.SystemMemoryBudget, 4480, 32) == 2 &&
+            GameArchiveCompression.DecodeWorkerCount(GameArchiveCompression.SystemMemoryBudget, 4479, 32) == 1,
+            "decode pipeline processor ceiling, memory budget, and reserve");
         Require(GameArchiveCompression.LeavesLessThanReserve(6145, 10240) &&
             !GameArchiveCompression.LeavesLessThanReserve(6144, 10240),
             "custom memory warning starts below the 4 GiB reserve");
@@ -45,7 +50,7 @@ internal static class GameArchiveVerification
         foreach (var algorithm in Enum.GetValues<ArchiveAlgorithm>())
         {
             await Task.Run(() => VerifyCheckpointsAsync(algorithm, payload, token), token);
-            await VerifyParallelFramesAsync(algorithm, token);
+            await VerifyParallelFramesAsync(algorithm, fixture.FullName, token);
             var suffix = algorithm == ArchiveAlgorithm.Lzma2 ? ".tar.xz" : ".tar.zst";
             var archive = Path.Combine(fixture.FullName, algorithm + suffix);
             var restored = Path.Combine(fixture.FullName, "restored-" + algorithm);
@@ -180,7 +185,7 @@ internal static class GameArchiveVerification
         Require(reported == 3, "growing the system pool preserves all frames");
     }
 
-    private static async Task VerifyParallelFramesAsync(ArchiveAlgorithm algorithm, CancellationToken token)
+    private static async Task VerifyParallelFramesAsync(ArchiveAlgorithm algorithm, string fixture, CancellationToken token)
     {
         var frameSize = CheckpointGameArchiveStream.FrameSize(algorithm);
         var frame = new byte[frameSize];
@@ -203,6 +208,8 @@ internal static class GameArchiveVerification
             "parallel archive frame order");
         Require(GameArchiveCompression.WorkerCount(algorithm, ArchiveEffort.Maximum, 1024) == 1,
             "minimum budget limits maximum effort to one worker");
+        if (Environment.ProcessorCount > 2)
+            await VerifyParallelDecodeAsync(archive.ToArray(), frame, first, Path.Combine(fixture, $"{algorithm}-frames.looseyarchive"), token);
 
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var partial = new MemoryStream();
@@ -219,6 +226,59 @@ internal static class GameArchiveVerification
         {
             Require(partial.Length == CheckpointGameArchiveStream.Magic.Length + 1, "canceled worker output was discarded");
         }
+    }
+
+    private static async Task VerifyParallelDecodeAsync(byte[] archive, byte[] frame, byte[] restored, string path,
+        CancellationToken token)
+    {
+        await File.WriteAllBytesAsync(path, archive, token);
+        Task? resumeTask = null;
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var input = File.OpenRead(path))
+        await using (var reader = GameArchiveCompression.OpenReader(input, out _, token,
+            readToken => resumeTask?.WaitAsync(readToken) ?? Task.CompletedTask, decodeMemoryMiB: 384))
+        {
+            Require(reader is ParallelArchiveFrameReader, "parallel framed decode selected for file-backed verification");
+            await reader.ReadExactlyAsync(restored.AsMemory(0, 256), token);
+            resumeTask = resume.Task;
+            var remainder = reader.ReadExactlyAsync(restored.AsMemory(256), token).AsTask();
+            Require(!remainder.IsCompleted, "parallel decode waits at a partially consumed frame");
+            resume.SetResult();
+            await remainder.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Require(restored.AsSpan().SequenceEqual(frame), "parallel decode resumes at the exact cursor");
+            await reader.ReadExactlyAsync(restored.AsMemory(0, frame.Length - 1), token);
+            Require(restored.AsSpan(0, frame.Length - 1).SequenceEqual(frame.AsSpan(1)) && reader.ReadByte() == -1,
+                "parallel decode maintains frame order across a pause");
+        }
+
+        using (var canceled = CancellationTokenSource.CreateLinkedTokenSource(token))
+        using (var input = File.OpenRead(path))
+        {
+            await using var reader = GameArchiveCompression.OpenReader(input, out _, canceled.Token, decodeMemoryMiB: 384);
+            await reader.ReadExactlyAsync(restored.AsMemory(0, 1), token);
+            canceled.Cancel();
+            try
+            {
+                await reader.ReadExactlyAsync(restored.AsMemory(0, 1), canceled.Token);
+                throw new InvalidOperationException("A canceled parallel reader returned bytes.");
+            }
+            catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+        }
+
+        var header = CheckpointGameArchiveStream.Magic.Length + 1;
+        var secondFrame = header + CheckpointGameArchiveStream.FrameHeaderSize +
+            BinaryPrimitives.ReadInt32LittleEndian(archive.AsSpan(header + sizeof(int)));
+        archive[secondFrame + CheckpointGameArchiveStream.FrameHeaderSize] ^= 0x10;
+        await File.WriteAllBytesAsync(path, archive, token);
+        await ExpectRejectedAsync(async () =>
+        {
+            using var input = File.OpenRead(path);
+            await using var reader = GameArchiveCompression.OpenReader(input, out _, token, decodeMemoryMiB: 384);
+            await reader.ReadExactlyAsync(restored, token);
+            Require(restored.AsSpan().SequenceEqual(frame), "corruption does not reorder an earlier verified frame");
+            var read = await reader.ReadAsync(restored.AsMemory(0, 1), token);
+            throw new InvalidOperationException($"A damaged frame returned {read} bytes without reporting corruption.");
+        });
     }
 
     [SupportedOSPlatform("windows")]
