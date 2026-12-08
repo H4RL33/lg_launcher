@@ -1,19 +1,26 @@
-# Loosey Launcher v0.2.1-next.3
+# Loosey Launcher v0.2.1-next.4
 
 To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Archive, Restore, and Move in Operations have icon buttons for Pause, Resume, and Cancel. Pause waits for a safe checkpoint.
+- Game Community Hubs and player profiles open as full pages. Hubs support text posts, galleries, polls, and reviews. Profiles can show friends, recent games, and community activity according to Social sharing settings.
+- Reviews support Recommended, Mixed, and Not Recommended verdicts, optional detected hardware and OS information, tracked playtime, and expandable revision history.
+- Open **Browse SteamGridDB** in **Manage metadata** to search for portraits, backdrops, logos, and game icons. Local icon files are supported too.
+- Home has a **Ready to play** filter. Collections have their own tile column and minimum width settings.
+- Storage can report archives on other drives and clear cached optimised Steam artwork so it can be fetched again.
 
 ## Changed
 
-- Restore and archive verification decode independent frames in parallel within the memory budget. Older single-stream archives use the sequential reader.
-- **Use system memory** can add compression workers during an archive when you free up RAM. It accounts for the existing workers and keeps a 4 GiB reserve.
-- Operations estimates the time left to compress using the last ten seconds of completed frame throughput and the remaining bytes.
-- Archiving skips a redundant directory scan on the standard path and reuses the verified manifest for the staged source check.
-- Move archive keeps the source through the SHA-256 comparison and library save. The copy and checksum stages report progress, and interrupted moves can recheck the destination before deleting the original.
+- Downloading games use their matched Steam title and icon when available. Colour reveals the completed portion of their artwork, with a progress bar along the portrait edge. Adjust or disable blur under **Settings → Library → Game Tiles**.
+- Archived artwork, logos, and icons use grayscale. Game Details keeps the original artwork-derived accent when enabled.
+- Community cards open from anywhere on the card. Full-page posts show the author's avatar and an accent Back button. Reviews put specs and playtime beside the review at wider sizes.
+- New qBittorrent transfers save directly into the chosen destination folder.
 
 ## Fixed
 
-- Operations and Notifications use equal left and right insets.
+- Community Hub image posts work with the hosted Social service.
+
+- Home keeps the Ready to play movement separate from the hover effect, shows the full playtime pill, and hides the controller placeholder when artwork is present.
+- Library scrolling reuses prepared archived and downloading artwork and defers the executable check until the game menu opens.
+- Collections, Library, and Archived prepare sidebar rows before they enter view so the bottom edge stays populated while scrolling.
