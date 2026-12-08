@@ -1,3 +1,4 @@
+import { encodeBase64, toHex } from "./encoding.ts";
 import { communityImage } from "./screenshots.ts";
 
 type Fields = Record<string, unknown>;
@@ -24,7 +25,7 @@ function parseObject(value: unknown): { id: string; mediaType: string; size: num
 }
 
 async function descriptor(image: Image): Promise<Fields> {
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", image.bytes)).toHex();
+    const digest = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", image.bytes)));
     return { mediaType: image.mediaType, size: image.bytes.length, digest };
 }
 
@@ -122,7 +123,7 @@ export function createCommunityMedia(projectUrl: string, headers: Headers, send:
             reader.releaseLock();
         }
         if (length !== size) throw new Error("Unexpected community object size");
-        return { mediaType, data: bytes.toBase64() };
+        return { mediaType, data: encodeBase64(bytes) };
     }
 
     async function stage(command: Fields, images: Image[], endpoint: PostRpc, signal: AbortSignal): Promise<PostResult | null> {

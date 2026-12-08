@@ -1,3 +1,5 @@
+import { decodeBase64 } from "./encoding.ts";
+
 interface ScreenshotOptions {
     projectUrl: string;
     headers: HeadersInit;
@@ -430,12 +432,7 @@ export function communityImage(value: unknown, allowJxr: boolean): { mediaType: 
     ) {
         return null;
     }
-    try {
-        const bytes = Uint8Array.fromBase64(data, { lastChunkHandling: "strict" });
-        if (bytes.length > 1_000_000 || !(mediaType === "image/avif" ? isAvif(bytes) : isJxr(bytes))) return null;
-        return { mediaType, bytes };
-    } catch (error) {
-        if (error instanceof SyntaxError) return null;
-        throw error;
-    }
+    const bytes = decodeBase64(data);
+    if (!bytes || bytes.length > 1_000_000 || !(mediaType === "image/avif" ? isAvif(bytes) : isJxr(bytes))) return null;
+    return { mediaType, bytes };
 }

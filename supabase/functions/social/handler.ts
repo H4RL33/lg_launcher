@@ -2,6 +2,7 @@ import { defaultProofThreshold, issueChallenge, type ProofAction, verifyProof } 
 import { gameActivityFields } from "./game_activity.ts";
 import { createScreenshotHandler } from "./screenshots.ts";
 import { createCommunityMedia } from "./community_media.ts";
+import { toHex } from "./encoding.ts";
 import { maskBoundedLanguage, maskLanguage } from "./language_filter.ts";
 
 type FriendAction = "request" | "accept" | "remove" | "sync" | "avatar";
@@ -164,10 +165,6 @@ function rpcRejection(result: RpcResult, publicRejection: string): Response {
         default:
             return error(503, "unavailable");
     }
-}
-
-function toHex(bytes: Uint8Array): string {
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function fromHex(value: string): Uint8Array<ArrayBuffer> {

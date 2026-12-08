@@ -240,6 +240,10 @@ Accepts the existing base64 post image and banner payloads, validates their form
 
 The catalogue uses the same staged reservation and object transport for AVIF artwork offers. The database receives descriptors with size, MIME type, and digest. Only the private Storage transport receives the image bytes.
 
+## `supabase/functions/social/encoding.ts`
+
+Encodes request and media digests as lowercase hexadecimal and converts bounded Community images between bytes and base64. The base64 helpers use Web APIs available on the hosted Deno 2.1 runtime. Decoding accepts ASCII whitespace and requires canonical padding and zero trailing bits. Deploy the updated Social Edge Function to enable this compatibility fix for post attachments, profile banners, and catalogue artwork. It requires no database migration. [Service encoding helpers](../../supabase/functions/social/encoding.ts)
+
 ## `supabase/migrations/20261208110000_loosey_community_posts_profiles.sql`
 
 Provides the service-only `loosey_posts_v1` RPC for `POST /v1/community/posts`. The Edge Function derives the account from the opaque bearer. The database verifies the session, applies admission limits, and filters each post, review discussion, and attachment through its current audience. Public posts and profiles require a signed-in viewer. Friends-only content requires ownership or a current accepted friendship.
@@ -280,7 +284,7 @@ Canonical game responses report `hasBanner` and `hasLogo`. Signed-in clients can
 
 ## `supabase/tests/community_posts_profiles.ts`
 
-Exercises the community posts route through the real Edge handler and migrations on a disposable PostgreSQL database with a fixture Storage API. It verifies service-only execution, visibility and media validation, upload recovery, expired object cleanup, comment and poll permissions, review discussions, profile audiences, and storage quota changes.
+Exercises the community posts route through the real Edge handler and migrations on a disposable PostgreSQL database with a fixture Storage API. It verifies service-only execution, visibility and media validation, upload recovery, expired object cleanup, comment and poll permissions, review discussions, profile audiences, and storage quota changes. The fixture disables the newer typed-array codecs on newer Deno versions so it covers the hosted runtime's media path. The same fixture can be run with Deno 2.1.4 and `--no-check` to use its runtime with these TypeScript sources.
 
 ```powershell
 deno test --allow-read --no-lock supabase/tests/community_posts_profiles.ts

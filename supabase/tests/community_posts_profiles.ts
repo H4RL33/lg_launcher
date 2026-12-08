@@ -10,7 +10,8 @@ const image = { mediaType: "image/avif", data: "AAAAFGZ0eXBhdmlmAAAAAGF2aWYAAAAM
 const tokens = { author: "a".repeat(64), friend: "b".repeat(64), reader: "c".repeat(64) };
 
 async function digest(token: string): Promise<string> {
-    return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toHex();
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function check(value: unknown, message: string): asserts value {
@@ -129,13 +130,26 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         const call = async (who: keyof typeof tokens | null, expected: number, command: object, route = "posts") => {
             const headers = new Headers({ "cf-connecting-ip": "192.0.2.7", "content-type": "application/json" });
             if (who) headers.set("authorization", "Bearer " + tokens[who]);
-            const response = await handler(
-                new Request("https://fixture.example/social/v1/community/" + route, {
-                    method: "POST",
-                    headers,
-                    body: JSON.stringify(command),
-                }),
-            );
+            const request = new Request("https://fixture.example/social/v1/community/" + route, {
+                method: "POST",
+                headers,
+                body: JSON.stringify(command),
+            });
+            // The deployed Deno 2.1 runtime lacks these codecs. Keep exercising that environment on newer test runners.
+            const codecs = [
+                { target: Uint8Array, name: "fromBase64" },
+                { target: Uint8Array.prototype, name: "toBase64" },
+                { target: Uint8Array.prototype, name: "toHex" },
+            ].map(({ target, name }) => ({ target, name, descriptor: Object.getOwnPropertyDescriptor(target, name) }));
+            let response: Response;
+            try {
+                for (const { target, name } of codecs) Reflect.deleteProperty(target, name);
+                response = await handler(request);
+            } finally {
+                for (const { target, name, descriptor } of codecs) {
+                    if (descriptor) Object.defineProperty(target, name, descriptor);
+                }
+            }
             const body = response.status === 204 ? {} : await response.json();
             check(
                 response.status === expected,
@@ -159,6 +173,8 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             images: [image],
         };
         await call("author", 422, { ...draft, images: [{ ...image, data: "aW52YWxpZA==" }] });
+        await call("author", 422, { ...draft, images: [{ ...image, data: image.data.slice(0, -1) }] });
+        await call("author", 422, { ...draft, images: [{ ...image, data: image.data.slice(0, -2) + "B=" }] });
         await call("author", 422, { action: "storage_cleanup" });
         loseUploadReply = true;
         await call("author", 503, draft);
