@@ -191,22 +191,23 @@ internal sealed partial class Launcher
         // The core fixture resolves two sample volumes through the storage scanner. The desktop fixture
         // visualizes a sample breakdown so it can also run on Windows hosts with a single writable drive.
         var archive = new ProfileStorage.ArchiveVolume(@"D:\", 80L << 30, 376L << 30, 512L << 30);
-        var external = BuildArchiveVolumeUsage(archive);
-        volume.Children.Add(external);
         foreach (var size in new[] { (730, 645), (1230, 800), (1600, 900) })
         {
             (Width, Height) = size;
             await Task.Delay(100);
+            // Refreshes can rebuild the panel between sizes. Add the sample only for this capture.
+            var external = BuildArchiveVolumeUsage(archive);
+            volume.Children.Add(external);
             ContentScroll.Offset = new Vector(0, 0);
             UpdateLayout();
             VerifyStorageVolumeBar(installedBytes, archiveBytes);
-            VerifyArchiveVolumeBar(external, archive.Root, archive.Archives, archive.Other, archive.Free);
+            VerifyArchiveVolumeBar(volume, archive.Root, archive.Archives, archive.Other, archive.Free);
             Capture(Path.Combine(reports, $"storage-{size.Item1}.png"));
             ContentScroll.Offset = new Vector(0, Math.Max(0, ContentScroll.Extent.Height - ContentScroll.Viewport.Height));
             UpdateLayout();
             Capture(Path.Combine(reports, $"storage-artwork-{size.Item1}.png"));
+            volume.Children.Remove(external);
         }
-        volume.Children.Remove(external);
     }
 
     private async Task VerifyLockedArtworkRetry(DirectoryInfo logos, byte[] original)
