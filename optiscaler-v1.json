@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 5,
-  "revision": "a6807a0e5b509b4064c305a79dda33202c928639",
+  "version": 6,
+  "revision": "2784b0a40ef13fec988f1efa86354061a23691bc",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -692,7 +692,8 @@
     {"title":"Voodoo Fishin'","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Set Dxgi=false as spoofing isn't required for DLSS inputs. DX12 cannot be forced."},
     {"title":"Voyagers of Nera","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"Wanted: Dead","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
-    {"title":"Warhammer 40,000: Darktide","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3, XeSS","note":""},
+    {"title":"Warhammer 40,000: Darktide","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3.1, XeSS","note":""},
+    {"title":"Warhammer 40,000: Dawn of War IV","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"DLSS requires spoofing enabled to work (despite always being selectable)."},
     {"title":"Warhammer 40,000: Space Marine 2","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1","note":"Disable EAC to load OptiScaler."},
     {"title":"Watch Dogs 2","steamId":0,"status":"Notes","page":"Watch-Dogs-2","inputs":"DLSS","note":"The wiki lists this game under third-party upscaler mods. Requires Luma Framework mod and carefully reading the compatibility entry"},
     {"title":"Watch Dogs: Legion","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
