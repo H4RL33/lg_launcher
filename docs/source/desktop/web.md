@@ -110,6 +110,8 @@ Hosts the shared Files view in a titleless, fixed-height modal with its own sele
 
 [File and folder picker source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Files.Picker.cs)
 
+The Web fixture checks that **New Directory** stays visible and enabled in the folder picker toolbar at narrow, typical, and wide window sizes, and captures each state.
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Web.Files.QuickAccess.cs`
 
 Shows a fixed Downloads shortcut alongside user-pinned folders in the Files sidebar. Folder and shortcut menus use the launcher’s shared animated context menu. The launcher resolves a folder before pinning it and saves shortcuts in `web/quick-access.json`. It loads the pins independently of the game library.

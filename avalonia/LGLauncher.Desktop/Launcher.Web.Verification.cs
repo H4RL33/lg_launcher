@@ -126,8 +126,9 @@ internal sealed partial class Launcher
             await WaitFor(() => _webTransfers?.Items.Any(item => item.Snapshot.OutputPath != null) == true,
                 "The WebView2 download was not published by the Downloads manager.");
             var downloaded = WebTransferQueue.Items.Single().Snapshot.OutputPath!;
-            Require(await File.ReadAllTextAsync(downloaded) == "Loosey Launcher web download fixture",
+            Require(await File.ReadAllTextAsync(downloaded) == WebFixtureDownloadContent,
                 "The completed download contents did not match the server response.");
+            var expectedSize = $"{Encoding.UTF8.GetByteCount(WebFixtureDownloadContent)} B";
             GoTo(root + "/notes");
             await WaitFor(() => WebTransferQueue.Items.Count(item => item.Snapshot.OutputPath != null) == 2,
                 "The second download did not reach the transfer table.");
@@ -204,7 +205,7 @@ internal sealed partial class Launcher
                     ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio", "Seeds", "Peers"], Path.GetFileName(downloaded));
                 var transferValues = transferRow.GetVisualDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
                 Require(transferValues.Contains("Browser") && transferValues.Contains("Completed") &&
-                    transferValues.Contains("100%") && transferValues.Contains("32 B"), "The transfer row did not show completed download details.");
+                    transferValues.Contains("100%") && transferValues.Contains(expectedSize), "The transfer row did not show completed download details.");
                 var transferScroll = _webDownloads!.GetVisualDescendants().OfType<ScrollViewer>()
                     .Single(control => control.Name == "WebTransferScroll");
                 Require(width != 730 || transferScroll.Extent.Width > transferScroll.Viewport.Width + 1,
@@ -241,7 +242,7 @@ internal sealed partial class Launcher
                     buttonPosition.X + newDirectory.Bounds.Width <= filesAddressBar.Bounds.Width,
                     $"New Directory did not fit the Files toolbar at {width} DIPs.");
                 var fileValues = fileRow.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
-                Require(fileValues.Length == 3 && fileValues[0] == "TXT file" && fileValues[1] == "32 B" &&
+                Require(fileValues.Length == 3 && fileValues[0] == "TXT file" && fileValues[1] == expectedSize &&
                     !string.IsNullOrWhiteSpace(fileValues[2]) && fileValues[2] != "—",
                     "The file row did not show file type, byte count, and modification time.");
                 Capture(Path.Combine(directory, $"web-files-{width}.png"));
@@ -329,7 +330,7 @@ internal sealed partial class Launcher
         NavigateWebAddress(_activeWebTab!, new Uri(root + "/file"));
         await WaitFor(() => WebTransferQueue.Items.Any(item => item.TargetDirectory == folder &&
             item.Snapshot.OutputPath == Path.Combine(folder, "web-fixture.txt")), "A browser download did not use the new directory.");
-        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == "Loosey Launcher web download fixture",
+        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == WebFixtureDownloadContent,
             "The browser did not publish the downloaded file into the configured directory.");
         await ChooseFolder(original);
         Require(WebDownloadDirectory == original && _store.Load().Preferences.WebDownloadsDirectory == null,
@@ -378,6 +379,7 @@ internal sealed partial class Launcher
     }
 
     private const int WebFixtureSlowBytes = 512 * 1024;
+    private const string WebFixtureDownloadContent = "Loosey Launcher web download fixture";
     private const string WebFixtureSlowName = "slow-fixture.bin";
 
     private async Task VerifyWebSettings(string captures)
@@ -1245,6 +1247,7 @@ internal sealed partial class Launcher
         ReleaseHistoryButton(forward: false);
         Require(_webView == WebView.Downloads, "The selected torrent folder did not keep Downloads in history.");
         await WebTransferQueue.RemoveAsync(transfer, deleteFiles: false);
+        await VerifyWebFolderPickerToolbar(destination, captures);
 
         SelectWebView(WebView.Browser);
         await ClickMagnetLink(browser);
@@ -1278,6 +1281,39 @@ internal sealed partial class Launcher
         await WaitFor(() => DialogHost.HasModal, "Turning off Always open did not restore the Magnet confirmation.");
         DialogHost.DismissTop();
         await WaitFor(() => !_confirmingWebMagnet, "The restored Magnet confirmation did not dismiss.");
+    }
+
+    private async Task VerifyWebFolderPickerToolbar(string destination, string captures)
+    {
+        const string title = "Choose download folder";
+        var originalSize = (Width, Height);
+        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => FitVerificationWindow(size.Item1, size.Item2)).Distinct();
+        try
+        {
+            foreach (var size in sizes)
+            {
+                (Width, Height) = size;
+                await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 2, "The launcher did not resize for the folder picker.");
+                var selection = PickLocalPath(title, destination, fileType: null, downloadFolder: true);
+                var picker = DialogHost.Children.OfType<ModalDialog>().Single(dialog => AutomationProperties.GetName(dialog) == title);
+                var toolbar = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                var create = toolbar.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesCreateDirectory");
+                await WaitFor(() => create.IsEnabled, "The folder picker did not finish loading its toolbar.");
+                UpdateLayout();
+                Require(create.IsEffectivelyVisible && create.TranslatePoint(default, this) is { X: >= 0 } position &&
+                    position.X + create.Bounds.Width <= ClientSize.Width + 1,
+                    $"New Directory did not fit the folder picker toolbar at {size.Width} DIPs.");
+                Capture(Path.Combine(captures, $"web-folder-picker-toolbar-{size.Width}.png"));
+                DialogHost.DismissTop();
+                Require(await selection == null, "Dismissing the toolbar fixture selected a folder.");
+            }
+        }
+        finally
+        {
+            (Width, Height) = originalSize;
+        }
+        await WaitFor(() => Math.Abs(ClientSize.Width - originalSize.Width) < 2, "The folder picker did not restore its window width.");
     }
 
     private async Task VerifyWebFolderPicker(string destination, string childFolder, string? preview = null)
@@ -2301,7 +2337,7 @@ internal sealed partial class Launcher
                 var download = downloadName != null;
                 var title = target == "/two" ? "Web fixture two" : "Web fixture one";
                 var content = download
-                    ? "Loosey Launcher web download fixture"
+                    ? WebFixtureDownloadContent
                     : $"<!doctype html><title>{title}</title><style>body{{background:#151929;color:#f1f2fc;font:16px Segoe UI;padding:32px}} a{{color:#bfb0ff}}</style><h1>{title}</h1><p><a href=/two>Open page two</a></p><p><a href=/file>Download the fixture</a></p><p><a id=magnet href='magnet:?xt=urn:btih:0123456789012345678901234567890123456789'>Open Magnet link</a></p>";
                 if (target?.StartsWith("/auto-popup?", StringComparison.Ordinal) == true)
                     content = "<!doctype html><title>Automatic pop-up</title><script>setTimeout(() => { window.open('/two'); document.title = 'Popup attempted'; }, 0);</script>";
