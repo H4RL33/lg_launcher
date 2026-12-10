@@ -273,19 +273,22 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             stranger.canViewRecentlyPlayed === false && stranger.canViewFriends === false &&
                 stranger.canViewActivity === true && stranger.recentlyPlayed.length === 0 && stranger.friends.length === 0 &&
                 stranger.activity.length === 1 && stranger.activity[0].postId === ballot.id &&
-                stranger.activity[0].activityKind === "post",
+                stranger.activity[0].activityKind === "post" &&
+                Array.isArray(stranger.activeCommunities) && stranger.activeCommunities.length === 1 &&
+                stranger.activeCommunities[0].gameId === game && stranger.activeCommunities[0].title === "Fixture game",
             "Public activity must not widen post or profile section access",
         );
         await call("author", 204, { ...settings, banner: undefined, activityAudience: "friends", friendsAudience: "public" });
         const { profile: limitedViewer } = await call("reader", 200, { action: "profile", profileId: author });
         check(
-            limitedViewer.canViewActivity === false && limitedViewer.activity.length === 0 &&
+            limitedViewer.canViewActivity === false && limitedViewer.activity.length === 0 && limitedViewer.activeCommunities.length === 0 &&
                 limitedViewer.canViewFriends === true && limitedViewer.friends[0].id === friend,
             "A signed-in stranger can see a public friends list but cannot see friends-only activity",
         );
         const { profile: activityViewer } = await call("friend", 200, { action: "profile", profileId: author });
         check(
-            activityViewer.canViewActivity === true && activityViewer.activity.some((item: { postId: string }) => item.postId === ballot.id),
+            activityViewer.canViewActivity === true && activityViewer.activeCommunities[0].gameId === game &&
+                activityViewer.activity.some((item: { postId: string }) => item.postId === ballot.id),
             "Accepted friends can see friends-only community activity",
         );
         await call("author", 204, { ...settings, banner: undefined });
@@ -341,7 +344,7 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         const { profile: privateProfile } = await call("reader", 200, { action: "profile", profileId: author });
         check(privateProfile.canViewRecentlyPlayed === false && privateProfile.canViewActivity === false &&
             privateProfile.canViewFriends === false && privateProfile.recentlyPlayed.length === 0 &&
-            privateProfile.activity.length === 0 && privateProfile.friends.length === 0,
+            privateProfile.activity.length === 0 && privateProfile.activeCommunities.length === 0 && privateProfile.friends.length === 0,
             "Private sections expose a visibility flag without exposing their contents");
         check(storage.size === 0, "Post and banner deletion remove their backing Storage objects");
         await call("author", 204, { action: "delete", postId: ballot.id });
@@ -390,8 +393,6 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         );
         for (const id of testIds) await call("author", 204, { action: "delete", postId: id });
 
-        await database.query("delete from social_private.sessions where account_id = $1", [reader]);
-        await call("reader", 401, { action: "list", gameId: game });
         const { rows: usage } = await database.query<{ released: boolean }>(
             "select storage_used_bytes = social_private.profile_storage_bytes(accounts) as released from social_private.accounts",
         );
@@ -399,6 +400,76 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             usage.every((account) => account.released),
             "Removing posts and banners should release all associated storage",
         );
+
+        const rankedGame = (number: number) => `20000000-0000-0000-0000-${String(number).padStart(12, "0")}`;
+        await database.query(`
+            insert into social_private.community_games (id, title, steam_app_id)
+            select ('20000000-0000-0000-0000-' || lpad(number::text, 12, '0'))::uuid,
+                'Ranking game ' || number, case when number = 3 then 12345 end
+            from generate_series(2, 11) number
+        `);
+        const rankingPost = async (number: number, daysAgo: number, owner: string, visibility = "public", kind = "text") => {
+            const { rows: [row] } = await database.query<{ id: string }>(`
+                insert into social_private.community_posts
+                    (game_id, owner_id, request_id, request_fingerprint, kind, title, body, visibility, created_at, storage_bytes)
+                values ($1, $2, gen_random_uuid(), ''::bytea, $3, 'Ranking post', '', $4, now() - $5::int * interval '1 day', 1)
+                returning id
+            `, [rankedGame(number), owner, kind, visibility, daysAgo]);
+            return row.id;
+        };
+        const thread = await rankingPost(2, 30, friend);
+        for (const day of [2, 3, 4]) await rankingPost(3, day, author);
+        await database.exec("begin");
+        await rankingPost(4, 5, author);
+        await rankingPost(5, 5, author);
+        await database.exec("commit");
+        await rankingPost(6, 10, author);
+        await rankingPost(7, 20, author);
+        await rankingPost(8, 30, author);
+        for (const day of [91, 92, 93, 94]) await rankingPost(9, day, author);
+        const rankingPoll = await rankingPost(9, 1, friend, "public", "poll");
+        const hiddenThread = await rankingPost(10, 1, author, "friends");
+        await database.query("insert into social_private.community_poll_options values ($1, 0, 'First')", [rankingPoll]);
+        await database.query("insert into social_private.community_poll_votes values ($1, $2, 0, now())", [rankingPoll, author]);
+        await database.query(`
+            insert into social_private.community_comments (post_id, owner_id, body, created_at)
+            values ($1, $2, 'Recent post comment', now() - interval '3 days'), ($3, $2, 'Hidden post comment', now())
+        `, [thread, author, hiddenThread]);
+        const rankingReview = async (number: number, visibility: string) => {
+            const { rows: [row] } = await database.query<{ review_id: string }>(`
+                with review as (
+                    insert into social_private.community_reviews (game_id, owner_id, visibility, current_revision_id, updated_at)
+                    values ($1, $2, $3, gen_random_uuid(), now() - interval '4 days')
+                    returning id, current_revision_id
+                )
+                insert into social_private.community_review_revisions (id, review_id, created_at, title, body, verdict)
+                select current_revision_id, id, now() - interval '4 days', 'Current review', 'Body', 'recommended' from review
+                union all
+                select gen_random_uuid(), id, now() - interval '5 days', 'Earlier review', 'Body', 'recommended' from review
+                returning review_id
+            `, [rankedGame(number), author, visibility]);
+            return row.review_id;
+        };
+        const visibleRankingReview = await rankingReview(2, "public");
+        const hiddenRankingReview = await rankingReview(11, "private");
+        await database.query(`
+            insert into social_private.community_comments (review_id, owner_id, body, created_at)
+            values ($1, $2, 'Recent review comment', now() - interval '3 days'), ($3, $2, 'Hidden review comment', now() - interval '1 day')
+        `, [visibleRankingReview, author, hiddenRankingReview]);
+        await call("author", 204, { ...settings, banner: undefined });
+        const { profile: ranked } = await call("reader", 200, { action: "profile", profileId: author });
+        check(
+            ranked.activeCommunities.map((row: { gameId: string }) => row.gameId).join() === [3, 2, 4, 5, 6, 7].map(rankedGame).join() &&
+                ranked.activeCommunities[0].steamAppId === 12345,
+            "Rank at most six visible communities by recent authored events, newest event, then game ID",
+        );
+        const { profile: rankedOwner } = await call("author", 200, { action: "profile" });
+        check(
+            rankedOwner.activeCommunities.map((row: { gameId: string }) => row.gameId).join() === [3, 2, 10, 11, 4, 5].map(rankedGame).join(),
+            "The owner can count activity from their own friends-only post and private review",
+        );
+        await database.query("delete from social_private.sessions where account_id = $1", [reader]);
+        await call("reader", 401, { action: "list", gameId: game });
     } finally {
         await database.close();
     }

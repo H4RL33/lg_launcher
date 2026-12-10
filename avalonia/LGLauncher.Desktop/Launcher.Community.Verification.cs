@@ -314,10 +314,13 @@ internal sealed partial class Launcher
         await WaitFor(() => TextVisible("Image 2 of 2") && FindPageButton("Next image")?.IsEnabled == false,
             "The gallery did not advance to its final image.");
         Capture(Path.Combine(captures, "community-page-gallery.png"));
+        await VerifyCommunitySharing();
 
+        var icons = Directory.CreateDirectory(Path.Combine(_store.ArtworkDirectory, "icons"));
+        await File.WriteAllBytesAsync(Path.Combine(icons.FullName, CommunityFixture.RemoteSteamAppId + ".jpg"), FixtureScreenshot());
         PressPageButton(FindPageButton("Fixture Player")!);
-        await WaitFor(() => TextVisible("A profile from the fixture.") && FindPageButton("Posted · A gallery of captures") != null,
-            "The gallery author did not open a profile with community activity.");
+        await WaitFor(() => TextVisible("A profile from the fixture.") && FindActiveCommunityButton(CommunityFixture.NonSteamTitle) != null,
+            "The gallery author did not open a profile with active communities.");
         Require(TextVisible("Playtime last two weeks: 1 h 30 min") && FindPageButton("View review") != null &&
             FindPageButton("Fourth fixture game") == null, "Recently played did not show its two-week time, review, and three-game limit.");
         Require(PageBody.GetVisualDescendants().OfType<LandscapeGameCard>().Count(card => card.Width == 176 && !card.IsArchived) == 3,
@@ -328,7 +331,23 @@ internal sealed partial class Launcher
             "The peer profile did not layer the approved non-Steam hero and logo.");
         var friends = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(section => Equals(section.Header, "Friends"));
         var activity = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
-            .Single(section => Equals(section.Header, "Community activity"));
+            .Single(section => Equals(section.Header, "Active in these communities"));
+        var communityLinks = activity.GetVisualDescendants().OfType<Button>().ToArray();
+        Require(communityLinks.Select(AutomationProperties.GetName).SequenceEqual(
+            ["Fixture Community Game", CommunityFixture.NonSteamTitle, CommunityFixture.RemoteSteamTitle]),
+            "The profile did not keep the service ranking in its community links.");
+        await WaitFor(() => communityLinks[2].GetVisualDescendants().OfType<Image>().Any(image => image.Source != null),
+            "The profile did not load the cached Steam icon for a game outside the local library.");
+        Require(communityLinks[1].GetVisualDescendants().OfType<SymbolIcon>().Any(icon => icon.IsEffectivelyVisible),
+            "The non-Steam community did not display its fallback game icon.");
+        foreach (var link in communityLinks)
+        {
+            var icon = link.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("lg-game-icon"));
+            var label = link.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == AutomationProperties.GetName(link));
+            Require(icon.ClipToBounds && Equals(icon.CornerRadius, this.FindResource("LG.ControlRadius")) &&
+                label.TranslatePoint(default, icon) is { } position && position.X > icon.Bounds.Width,
+                "The community row did not place its rounded game icon to the left of the title.");
+        }
         var recentlyPlayed = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
             .Single(section => Equals(section.Header, "Recently played"));
         var friendGrid = friends.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "CommunityProfileFriends");
@@ -348,7 +367,7 @@ internal sealed partial class Launcher
             if (sections.Bounds.Width < 740)
             {
                 Require(activity.TranslatePoint(default, friends) is { } position && position.Y >= friends.Bounds.Height + 11,
-                    "Community activity did not follow Friends in the stacked layout.");
+                    "Active communities did not follow Friends in the stacked layout.");
                 Require(friendGrid.Bounds.Width < 372 || Grid.GetColumn(friendGrid.Children[1]) == 1,
                     "The stacked Friends panel did not use its available width for columns.");
             }
@@ -366,17 +385,14 @@ internal sealed partial class Launcher
                 UpdateLayout();
             }
             Capture(Path.Combine(captures, $"community-page-profile-{width}.png"));
-            if (width == sizes[0].Width)
-            {
-                activity.BringIntoView();
-                UpdateLayout();
-                Capture(Path.Combine(captures, $"community-page-profile-friends-{width}.png"));
-                ContentScroll.Offset = default;
-            }
+            activity.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"community-page-profile-communities-{width}.png"));
+            ContentScroll.Offset = default;
         }
         OpenCommunityProfile(relationshipId: fixture.ProfileRelationshipId);
         await WaitFor(() => TextVisible("Fixture Friend prefers not to share recently played games.") &&
-            TextVisible("Fixture Friend prefers not to share their friends list.") && TextVisible("No community activity."),
+            TextVisible("Fixture Friend prefers not to share their friends list.") && TextVisible("No active communities in the last 90 days."),
             "The peer profile did not distinguish withheld sections from an empty public section.");
         foreach (var (width, height) in sizes)
         {
@@ -384,16 +400,14 @@ internal sealed partial class Launcher
             await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The private peer profile did not resize.");
             UpdateLayout();
             var panels = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
-                .Where(section => section.Header is "Recently played" or "Community activity" or "Friends").ToArray();
+                .Where(section => section.Header is "Recently played" or "Active in these communities" or "Friends").ToArray();
             Require(panels.Length == 3 && panels.All(panel => panel.Bounds.Width > 0 && panel.Bounds.Height > 0),
                 "A withheld section lost its panel.");
             Capture(Path.Combine(captures, $"community-page-profile-visibility-{width}.png"));
         }
         MoveInHistory(-1);
         await WaitFor(() => FindPageButton("Fixture Friend") != null, "Back did not restore the shared peer profile.");
-        catalogueCard = PageBody.GetVisualDescendants().OfType<LandscapeGameCard>()
-            .Single(card => card.Title == CommunityFixture.NonSteamTitle);
-        PressPageButton(catalogueCard);
+        PressPageButton(FindActiveCommunityButton(CommunityFixture.NonSteamTitle)!);
         await WaitFor(() =>
         {
             var banner = PageBody.GetVisualDescendants().OfType<Border>().FirstOrDefault(control => control.Name == "CommunityGameBanner");
@@ -538,10 +552,69 @@ internal sealed partial class Launcher
         await VerifyCatalogueOffer();
 
         Control CurrentCommunitySurface() => (Control?)ActiveModDialog ?? PageBody;
+        async Task VerifyCommunitySharing()
+        {
+            var previousFriends = _socialFriends;
+            var previousRecipient = SocialNotificationRecipient;
+            const string recipient = "shared-post-fixture-recipient";
+            _socialFriends = new([new SocialFriend(fixture.ProfileRelationshipId, "Share Fixture Friend", "123456789",
+                "online", null, false, null)], [], [], []);
+            SetSocialNotificationRecipient(recipient);
+            try
+            {
+                var share = FindPageButton("Share") ?? throw new InvalidOperationException("The post did not offer Share.");
+                share.BringIntoView();
+                PressPageButton(share);
+                await WaitFor(() => FindPageButton("Friend") is { IsEnabled: true }, "The Share dialog did not show its friend picker.");
+                Require(FindPageButton("Send") is { IsEnabled: false } && FindPageButton("Copy link") == null,
+                    "Sharing required a recipient and offered only in-app delivery.");
+                foreach (var (width, height) in sizes)
+                {
+                    (Width, Height) = (width, height);
+                    await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The Share dialog did not resize.");
+                    Capture(Path.Combine(captures, $"community-share-{width}.png"));
+                }
+                await SelectPreferenceOption(FindPageButton("Friend")!, "Share Fixture Friend");
+                await WaitFor(() => FindPageButton("Send") is { IsEnabled: true }, "The friend choice did not enable Send.");
+                Capture(Path.Combine(captures, "community-share-selected.png"));
+                PressPageButton(FindPageButton("Send")!);
+                await WaitFor(() => ActiveModDialog == null && fixture.ShareSent, "Share did not send the post to the selected friend.");
+
+                await ReadCommunityShareNotices(_socialAccounts!, _socialSession!, CancellationToken.None);
+                await ReadCommunityShareNotices(_socialAccounts!, _socialSession!, CancellationToken.None);
+                var notification = _notifications.Items.Single(item => item.Kind == LauncherNotificationKind.FriendPostShared &&
+                    item.IsVisibleTo(recipient));
+                MoveInHistory(-1);
+                await WaitFor(() => _page == Page.CommunityHub, "Back did not restore the Hub before testing notification navigation.");
+                SetSocialNotificationRecipient("other-fixture-account");
+                OpenNotification(notification);
+                Require(_page == Page.CommunityHub, "A different signed-in account could open the notification.");
+                SetSocialNotificationRecipient(recipient);
+                var activeDialog = new ModalDialog("Open dialog fixture", 460);
+                var modal = ShowModal(activeDialog);
+                OpenNotification(notification, restore: true);
+                Require(_page == Page.CommunityHub && !_notifications.Items.Single(item => item.Key == notification.Key).Read,
+                    "A shared post was marked read before it could open behind a dialog.");
+                activeDialog.Close();
+                await modal;
+                await WaitFor(() => _page == Page.CommunityPost && PageTitle.Text == "A gallery of captures" &&
+                    _notifications.Items.Single(item => item.Key == notification.Key).Read,
+                    "The notification did not open the exact shared post.");
+            }
+            finally
+            {
+                _socialFriends = previousFriends;
+                SetSocialNotificationRecipient(previousRecipient);
+            }
+        }
+
         Button? FindPageButton(string label) => CurrentCommunitySurface().GetVisualDescendants().OfType<Button>()
             .Concat(ActiveModDialog == null ? [CommunityCreateButton] : Array.Empty<Button>())
             .FirstOrDefault(button => button.IsEffectivelyVisible &&
                 (Equals(button.Content, label) || AutomationProperties.GetName(button) == label));
+        Button? FindActiveCommunityButton(string label) => PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+            .FirstOrDefault(section => Equals(section.Header, "Active in these communities"))
+            ?.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => AutomationProperties.GetName(button) == label);
         bool TextVisible(string text) => CurrentCommunitySurface().GetVisualDescendants().OfType<TextBlock>()
             .Any(label => label.IsEffectivelyVisible && label.Text == text);
         static void PressPageButton(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -662,6 +735,8 @@ internal sealed partial class Launcher
     {
         internal const int ProfileBytes = 65_560;
         internal const string NonSteamTitle = "Fixture catalogue game";
+        internal const int RemoteSteamAppId = 1893210;
+        internal const string RemoteSteamTitle = "Fixture remote Steam game";
         private CommunityScreenshot? _post;
         internal bool RejectUploadForQuota { get; set; }
         internal byte[]? Uploaded { get; private set; }
@@ -675,10 +750,13 @@ internal sealed partial class Launcher
         internal JsonElement? CatalogueOffer { get; private set; }
         private readonly Guid _gameId = Guid.NewGuid();
         private readonly Guid _nonSteamGameId = Guid.NewGuid();
+        private readonly Guid _remoteSteamGameId = Guid.NewGuid();
         private readonly Guid _authorId = Guid.NewGuid();
         private readonly Guid _friendId = Guid.NewGuid();
         private readonly Guid _secondFriendId = Guid.NewGuid();
         internal Guid ProfileRelationshipId { get; } = Guid.NewGuid();
+        internal bool ShareSent { get; private set; }
+        private readonly Guid _shareId = Guid.NewGuid();
         private readonly Guid _galleryId = Guid.NewGuid();
         private readonly Guid _pollId = Guid.NewGuid();
         private readonly Guid _reviewId = Guid.NewGuid();
@@ -705,6 +783,24 @@ internal sealed partial class Launcher
             if (request.Method == HttpMethod.Post && uri.AbsolutePath == "/v1/games/activity")
             {
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new SocialGameActivity([], [])) };
+            }
+            if (request.Method == HttpMethod.Post && uri.AbsolutePath == "/v1/community/shares" && request.Content is { } share)
+            {
+                using var body = JsonDocument.Parse(await share.ReadAsStringAsync(cancellationToken));
+                var action = body.RootElement.GetProperty("action").GetString();
+                if (action == "list")
+                {
+                    CommunityShareNotice[] events = ShareSent ? [new(_shareId, _gameId, _galleryId, "post", "Fixture Player")] : [];
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { events }) };
+                }
+                if (action == "send" && body.RootElement.GetProperty("kind").GetString() == "post" &&
+                    body.RootElement.GetProperty("relationshipId").GetGuid() == ProfileRelationshipId &&
+                    body.RootElement.GetProperty("postId").GetGuid() == _galleryId)
+                {
+                    ShareSent = true;
+                    return new(HttpStatusCode.NoContent);
+                }
+                return new(HttpStatusCode.BadRequest);
             }
             if (request.Method == HttpMethod.Post && request.Content is { } command && FullPageMedia != null &&
                 uri.AbsolutePath is "/v1/community/catalogue" or "/v1/community/posts" or "/v1/community/reviews")
@@ -829,7 +925,7 @@ internal sealed partial class Launcher
                             return Json(new CommunityProfileResult(new CommunityProfile(_friendId, "Fixture Friend", "",
                                 new CommunityMedia("application/octet-stream", Convert.ToBase64String(pixels)),
                                 false, "private", "public", "private", [], [], [],
-                                CanViewRecentlyPlayed: false, CanViewActivity: true, CanViewFriends: false)));
+                                CanViewRecentlyPlayed: false, CanViewActivity: true, CanViewFriends: false, ActiveCommunities: [])));
                         }
                         return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Fixture Player", "A profile from the fixture.",
                             new CommunityMedia("application/octet-stream", Convert.ToBase64String(
@@ -844,7 +940,10 @@ internal sealed partial class Launcher
                             [new CommunityProfileActivity(_gameId, _galleryId, gallery.Title, "post", _created)],
                             [new CommunityProfileFriend(_friendId, "Fixture Friend"),
                                 new CommunityProfileFriend(_secondFriendId, "Another Fixture Friend")],
-                            CanViewRecentlyPlayed: true, CanViewActivity: true, CanViewFriends: true)));
+                            CanViewRecentlyPlayed: true, CanViewActivity: true, CanViewFriends: true,
+                            ActiveCommunities: [new CommunityProfileCommunity(_gameId, "Fixture Community Game", appId),
+                                new CommunityProfileCommunity(_nonSteamGameId, NonSteamTitle),
+                                new CommunityProfileCommunity(_remoteSteamGameId, RemoteSteamTitle, RemoteSteamAppId)])));
                     case "vote":
                         _vote = body.GetProperty("option").GetInt32();
                         return Json(new CommunityAcknowledgement());

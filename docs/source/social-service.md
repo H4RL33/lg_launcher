@@ -20,7 +20,7 @@ Configure `LOOSEY_UIN_HMAC_KEY` as a random 32-byte value encoded with 64 hex ch
 
 [Request handler](../../supabase/functions/social/handler.ts)
 
-The handler also dispatches signed-in JSON commands sent to `POST /v1/community/catalogue`, `POST /v1/community/reviews`, and `POST /v1/community/posts`. It limits streamed bodies to 2,700,000 bytes, 64 KiB, and 4,050,000 bytes respectively. The database receives the session digest and network admission scope from the handler. The handler returns the public result with private cache headers.
+The handler also dispatches signed-in JSON commands sent to `POST /v1/community/catalogue`, `POST /v1/community/reviews`, `POST /v1/community/posts`, and `POST /v1/community/shares`. It limits streamed bodies to 2,700,000 bytes, 64 KiB, 4,050,000 bytes, and 1 KiB respectively. The database receives the session digest and network admission scope from the handler. The handler returns the public result with private cache headers.
 
 ## `supabase/functions/social/language_filter.ts`
 
@@ -290,12 +290,40 @@ The profile request accepts the unused null `profileId` sent by earlier launcher
 
 The hosted Loosey Accounts project records this migration as `20261210104440_loosey_community_profile_visibility`, the version assigned by the Supabase migration connector.
 
+## `supabase/migrations/20261210130529_loosey_profile_active_communities.sql`
+
+Adds an `activeCommunities` array to the posts RPC's profile response. It includes up to six canonical game IDs and titles, with a `steamAppId` when available. The existing Community activity audience controls access. The service counts the profile owner's posts, latest review revisions, and comments in the 90 days ending at the request time. Each post or review must be readable by the viewer. A comment inherits access from its current post or review thread. Poll votes contribute no count. Games sort by event count, then most recent visible event, then ascending game ID.
+
+Shared sections with zero qualifying events and withheld sections both return an empty array. The existing `canViewActivity` flag distinguishes them. The older `activity` field remains available to earlier clients, and the existing Edge Function passes the ranking through. [Profile active communities migration](../../supabase/migrations/20261210130529_loosey_profile_active_communities.sql)
+
 ## `supabase/tests/community_posts_profiles.ts`
 
-Exercises the community posts route through the real Edge handler and migrations on a disposable PostgreSQL database with a fixture Storage API. It verifies service-only execution, visibility and media validation, upload recovery, expired object cleanup, comment and poll permissions, review discussions, profile audiences, and storage quota changes. The fixture disables the newer typed-array codecs on newer Deno versions so it covers the hosted runtime's media path. The same fixture can be run with Deno 2.1.4 and `--no-check` to use its runtime with these TypeScript sources.
+Exercises the community posts route through the real Edge handler and migrations on a disposable PostgreSQL database with a fixture Storage API. It verifies service-only execution, visibility and media validation, upload recovery, expired object cleanup, comment and poll permissions, review discussions, profile audiences, ranked communities, and storage quota changes. The fixture disables the newer typed-array codecs on newer Deno versions so it covers the hosted runtime's media path. The same fixture can be run with Deno 2.1.4 and `--no-check` to use its runtime with these TypeScript sources.
 
 ```powershell
 deno test --allow-read --no-lock supabase/tests/community_posts_profiles.ts
 ```
 
 [Community posts and profiles fixture](../../supabase/tests/community_posts_profiles.ts)
+
+## `supabase/migrations/20261210130728_loosey_community_share_events.sql`
+
+Stores private notification references when a player shares a community post or review with an accepted friend. The service derives the sender and recipient from the live bearer and selected relationship. It checks both accounts' access to the original item before sending and when the recipient polls. Removing the friendship or deleting the original item removes its notices. Visibility changes hide notices while either account has lost access to the item.
+
+`POST /v1/community/shares` accepts a JSON body of at most 1 KiB. Send with `{"action":"send","relationshipId":"<uuid>","postId":"<uuid>","kind":"post"}` and use `review` for a review. Send returns HTTP `204`. Repeating a send for the same item and friend within seven days preserves the original notice. The route uses Community admission and counts sends separately with a limit of 30 per account per 15-minute window.
+
+Poll with `{"action":"list"}`. The response is `{"events":[{"id":"<uuid>","gameId":"<uuid>","postId":"<uuid>","kind":"post","username":"<sender name>"}]}` with up to 100 notices, newest first. The game ID comes from the original content. To open it, clients use the existing authenticated Community read flow. Only the service role can call the invoker RPC. [Community share events migration](../../supabase/migrations/20261210130728_loosey_community_share_events.sql)
+
+## `supabase/migrations/20261210130737_schedule_loosey_community_share_retention.sql`
+
+Registers the `loosey-social-expire-community-shares` Supabase Cron job. It deletes up to 1,000 expired notification rows each minute. Seven-day expiry applies to polling even between cleanup runs. Apply both migrations before deploying the updated Social Edge Function. [Share retention schedule](../../supabase/migrations/20261210130737_schedule_loosey_community_share_retention.sql)
+
+## `supabase/tests/community_shares.ts`
+
+Exercises the hosted shares contract through the real Edge handler and a disposable PostgreSQL database. It verifies authorization for both sides of the friendship, recipient isolation, review and post visibility, deduplication, expiry, retention, and independent send admission. Run it from the repository root with Deno.
+
+```powershell
+deno test --allow-read --no-lock supabase/tests/community_shares.ts
+```
+
+[Community shares fixture](../../supabase/tests/community_shares.ts)
