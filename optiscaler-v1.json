@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 6,
-  "revision": "2784b0a40ef13fec988f1efa86354061a23691bc",
+  "version": 7,
+  "revision": "7cd977e02fbf0f44d034db54c07740146444c20e",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -544,6 +544,7 @@
     {"title":"Simulakros","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"SlavicPunk: Oldtimer","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"Slender: The Arrival","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
+    {"title":"Slitterhead","steamId":0,"status":"Notes","page":"Slitterhead","inputs":"FSR3","note":"FSR3 only, requires using OptiPatcher to work properly, check compatibility entry for more info"},
     {"title":"Smalland: Survive the Wilds","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR2","note":""},
     {"title":"Smile Protocol Demo","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"FSR FG output crashes. Use XeFG instead."},
     {"title":"Solasta II","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3.1, XeSS","note":""},
