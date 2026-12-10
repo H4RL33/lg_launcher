@@ -192,7 +192,7 @@ internal sealed partial class Launcher
             {
                 RecordNotifications(snapshot.RequestEvents.Select(request => LauncherNotifications.FriendRequest(recipient, request)));
             }
-            PollCommunityScreenshotNotices(client, session, sessionToken);
+            PollCommunityNotices(client, session, sessionToken);
             SocialFriendsChanged?.Invoke();
             await PublishSocialGameActivity(session, client, sessionToken);
             await PublishCommunityActivity(client, session, sessionToken);

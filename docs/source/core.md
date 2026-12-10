@@ -105,11 +105,13 @@ Sends, accepts, and removes friend requests and relations with the account's cur
 
 Lists, publishes and manages screenshot posts for a Steam App ID using the existing bearer session. Bounds JSON and image responses, validates identifiers and response media types, and preserves private image access through the account endpoint. Reads friend screenshot notifications separately from presence. [Community client](../../src/SocialAccountsClient.Community.cs) · [Hosted routes](social-service.md#supabasefunctionssocialscreenshotsts)
 
+Sends a post or review to an accepted friend by relationship ID. Reads up to 100 incoming share events from the authenticated Community shares endpoint and validates each event's destination before passing it to the notification history.
+
 ## `src/SocialAccountsClient.Hubs.cs`
 
 Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots. Profile recent-game entries support optional Steam App IDs, two-week playtime totals, and authored review IDs. The client distinguishes the hosted service's unknown-route response from a missing community record.
 
-Peer profile responses can include viewer-specific access flags for recently played games, community activity, and friends. The fields are optional for compatibility with earlier service versions.
+Peer profile responses can include viewer-specific access flags for recently played games, community activity, and friends. The optional `activeCommunities` array carries ranked game IDs, titles, and Steam App IDs when available. Earlier service versions can omit the array and access flags. The launcher still reads the legacy `activity` array to find review links when the recent-game response omits a review ID.
 
 [Community pages client](../../src/SocialAccountsClient.Hubs.cs)
 

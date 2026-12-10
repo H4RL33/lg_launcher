@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -114,9 +116,9 @@ internal sealed partial class Launcher
             content.Children.Add(identity);
             var recentlyPlayed = BuildRecentlyPlayed(profile);
             var friends = BuildProfileFriends(profile, legacyFriends);
-            var activity = BuildCommunityActivity(profile);
+            var communities = BuildActiveCommunities(profile);
             var primary = new StackPanel { Spacing = 12, Children = { recentlyPlayed } };
-            var sections = new Grid { ColumnSpacing = 12, RowSpacing = 12, Children = { primary, friends, activity } };
+            var sections = new Grid { ColumnSpacing = 12, RowSpacing = 12, Children = { primary, friends, communities } };
             foreach (var section in sections.Children) section.VerticalAlignment = VerticalAlignment.Top;
             content.Children.Add(sections);
             sections.SizeChanged += (_, args) => PositionSections(args.NewSize.Width);
@@ -129,18 +131,18 @@ internal sealed partial class Launcher
                 if (sections.ColumnDefinitions.Count == (useColumns ? 2 : 1)) return;
                 if (useColumns)
                 {
-                    sections.Children.Remove(activity);
-                    primary.Children.Add(activity);
+                    sections.Children.Remove(communities);
+                    primary.Children.Add(communities);
                 }
-                else if (primary.Children.Remove(activity))
+                else if (primary.Children.Remove(communities))
                 {
-                    sections.Children.Add(activity);
+                    sections.Children.Add(communities);
                 }
                 sections.ColumnDefinitions = ColumnDefinitions.Parse(useColumns ? "*,260" : "*");
                 sections.RowDefinitions = RowDefinitions.Parse(useColumns ? "Auto" : "Auto,Auto,Auto");
                 Grid.SetColumn(friends, useColumns ? 1 : 0);
                 Grid.SetRow(friends, useColumns ? 0 : 1);
-                Grid.SetRow(activity, 2);
+                Grid.SetRow(communities, 2);
             }
         }
 
@@ -290,27 +292,80 @@ internal sealed partial class Launcher
 
         }
 
-        Control BuildCommunityActivity(CommunityProfile profile)
+        Control BuildActiveCommunities(CommunityProfile profile)
         {
+            const string title = "Active in these communities";
+            var entries = profile.ActiveCommunities;
             if (ProfileSharingMessage(profile, profile.CanViewActivity, profile.ActivityAudience,
-                    profile.Activity is { Length: > 0 }, "their community activity") is { } message)
-                return Section("Community activity", Label(message, muted: true));
+                    entries is { Length: > 0 } || profile.Activity is { Length: > 0 }, "their community activity") is { } message)
+                return Section(title, Label(message, muted: true));
+            if (entries == null)
+                return Section(title, Label("Active communities are unavailable from this service.", muted: true));
             var rows = new StackPanel { Spacing = 5 };
-            foreach (var item in profile.Activity ?? [])
+            foreach (var item in entries.Where(entry => entry != null && entry.GameId != Guid.Empty &&
+                !String.IsNullOrWhiteSpace(entry.Title)).Take(6))
+                rows.Children.Add(ActiveCommunityLink(item));
+            if (rows.Children.Count == 0) rows.Children.Add(Label("No active communities in the last 90 days.", muted: true));
+            return Section(title, rows);
+        }
+
+        Button ActiveCommunityLink(CommunityProfileCommunity community)
+        {
+            var image = new Image { Stretch = Stretch.Uniform };
+            var fallback = Symbol("LG.Icon.Game", 19);
+            image.PropertyChanged += (_, args) =>
             {
-                var action = item.ActivityKind ?? item.Kind;
-                var label = action switch
-                {
-                    "review" => "Reviewed",
-                    "comment" or "review_comment" => "Commented on",
-                    "poll_vote" => "Voted in",
-                    _ => "Posted"
-                };
-                rows.Children.Add(ProfileLink($"{label} · {item.Title}", () => OpenCommunityPost(new CommunityHubLocation(
-                    item.GameId, PostId: item.PostId, Review: item.Kind == "review"))));
+                if (args.Property == Image.SourceProperty) fallback.IsVisible = image.Source == null;
+            };
+            var icon = new Border
+            {
+                Classes = { "lg-game-icon" },
+                Width = 26,
+                Height = 26,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new Panel { Children = { fallback, image } }
+            };
+            icon.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ControlRadius"));
+            var caption = Label(community.Title);
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(caption, 1);
+            var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 8, Children = { icon, caption } };
+            var link = ProfileLink(community.Title, () => OpenHub(new CommunityHubLocation(community.GameId)));
+            AutomationProperties.SetName(link, community.Title);
+            link.Content = row;
+
+            var local = _library.Games.FirstOrDefault(game => game.CurrentCommunityGameId == community.GameId ||
+                (game.SteamId > 0 && community.SteamAppId == (uint)game.SteamId));
+            if (local != null)
+            {
+                image.Bind(Image.SourceProperty, new Binding(nameof(LibraryEntry.SidebarIcon)) { Source = GetEntry(local) });
             }
-            if (rows.Children.Count == 0) rows.Children.Add(Label("No community activity.", muted: true));
-            return Section("Community activity", rows);
+            else if (community.SteamAppId is > 0 and <= Int32.MaxValue)
+            {
+                _ = LoadSteamIcon((int)community.SteamAppId.Value);
+            }
+            return link;
+
+            async Task LoadSteamIcon(int steamId)
+            {
+                try
+                {
+                    var cached = Path.Combine(_store.ArtworkDirectory, "icons", steamId.ToString(CultureInfo.InvariantCulture) + ".jpg");
+                    var path = File.Exists(cached) ? cached : CanFetch ? await _steam.GetIcon(steamId, token) : null;
+                    if (path == null) return;
+                    var bitmap = await Task.Run(() => TryReadBitmap(path, 40), token);
+                    if (bitmap == null) return;
+                    if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession))
+                    {
+                        bitmap.Dispose();
+                        return;
+                    }
+                    pictures.Add(bitmap);
+                    image.Source = bitmap;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (Exception error) when (IsArtworkError(error)) { }
+            }
         }
 
         Control BuildProfileFriends(CommunityProfile profile, SocialFriend[]? legacyFriends)
