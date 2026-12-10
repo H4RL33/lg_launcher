@@ -8,15 +8,19 @@ namespace LGLauncher;
 
 internal static class GameArchiveFileSystem
 {
+    private const string ZoneIdentifierStream = ":Zone.Identifier:$DATA";
+    private const int ZoneIdentifierLimit = 64 * 1024;
+
     public const FileAttributes SupportedAttributes = FileAttributes.Archive | FileAttributes.Directory |
         FileAttributes.Hidden | FileAttributes.Normal | FileAttributes.NotContentIndexed |
         FileAttributes.ReadOnly | FileAttributes.System | FileAttributes.Temporary;
 
-    public static string? ValidateSource(string path, bool directory, FileAttributes attributes, bool allowGameOwnerReplacement)
+    public static (string? AccessControl, string? ZoneIdentifier) ValidateSource(
+        string path, bool directory, FileAttributes attributes, bool allowGameOwnerReplacement)
     {
         if ((attributes & ~SupportedAttributes) != 0)
             throw new IOException($"The archive cannot preserve these file attributes at {path}: {attributes & ~SupportedAttributes}");
-        return OperatingSystem.IsWindows() ? ValidateWindowsSource(path, directory, allowGameOwnerReplacement) : null;
+        return OperatingSystem.IsWindows() ? ValidateWindowsSource(path, directory, allowGameOwnerReplacement) : default;
     }
 
     public static void ValidateFileHandle(string path, SafeFileHandle handle, long length)
@@ -28,16 +32,17 @@ internal static class GameArchiveFileSystem
     }
 
     [SupportedOSPlatform("windows")]
-    private static string? ValidateWindowsSource(string path, bool directory, bool allowGameOwnerReplacement)
+    private static (string? AccessControl, string? ZoneIdentifier) ValidateWindowsSource(
+        string path, bool directory, bool allowGameOwnerReplacement)
     {
-        ValidateStreams(path);
+        var zoneIdentifier = ReadZoneIdentifier(path);
         var access = GameArchiveAccessControl.ReadSource(path, directory, allowGameOwnerReplacement);
         if (!directory)
         {
             using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             ValidateWindowsHandle(path, handle);
         }
-        return access;
+        return (access, zoneIdentifier);
     }
 
     private static void ValidateWindowsHandle(string path, SafeFileHandle handle)
@@ -50,26 +55,69 @@ internal static class GameArchiveFileSystem
             throw new IOException($"The archive cannot preserve hard links: {path}");
     }
 
-    private static void ValidateStreams(string path)
+    internal static string? ReadZoneIdentifier(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        var nativePath = NativePath(path);
+        if (!HasZoneIdentifier(nativePath, path))
+            return null;
+
+        using var input = new FileStream(nativePath + ZoneIdentifierStream, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (input.Length > ZoneIdentifierLimit)
+            throw new IOException($"The Windows download marker is too large to archive: {path}");
+        var bytes = new byte[(int)input.Length];
+        input.ReadExactly(bytes);
+        return Convert.ToBase64String(bytes);
+    }
+
+    internal static byte[] DecodeZoneIdentifier(string value)
+    {
+        const int encodedLimit = ((ZoneIdentifierLimit + 2) / 3) * 4;
+        if (value.Length > encodedLimit)
+            throw new InvalidDataException("The archive contains an oversized Windows download marker.");
+        var bytes = Convert.FromBase64String(value);
+        if (bytes.Length > ZoneIdentifierLimit || Convert.ToBase64String(bytes) != value)
+            throw new InvalidDataException("The archive contains an invalid Windows download marker.");
+        return bytes;
+    }
+
+    internal static void RestoreZoneIdentifier(string path, string value)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new IOException($"The archive needs a Windows destination that supports the download marker: {path}");
+
+        using (var output = new FileStream(NativePath(path) + ZoneIdentifierStream, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            output.Write(DecodeZoneIdentifier(value));
+            output.Flush(flushToDisk: true);
+        }
+        if (ReadZoneIdentifier(path) != value)
+            throw new IOException($"The restored Windows download marker could not be verified: {path}");
+    }
+
+    private static bool HasZoneIdentifier(string nativePath, string path)
     {
         const int endOfFile = 38;
         const int invalidFunction = 1;
         const int notSupported = 50;
-        var nativePath = NativePath(path);
         var handle = FindFirstStream(nativePath, 0, out var data, 0);
         if (handle == new IntPtr(-1))
         {
             var error = Marshal.GetLastWin32Error();
             if (error is endOfFile or invalidFunction or notSupported)
-                return;
+                return false;
             throw NativeError(path, error);
         }
 
         try
         {
+            var found = false;
             do
             {
-                if (!StringComparer.OrdinalIgnoreCase.Equals(data.Name, "::$DATA"))
+                if (StringComparer.OrdinalIgnoreCase.Equals(data.Name, ZoneIdentifierStream))
+                    found = true;
+                else if (!StringComparer.OrdinalIgnoreCase.Equals(data.Name, "::$DATA"))
                     throw new IOException($"The archive cannot preserve an alternate data stream on {path}: {data.Name}");
             }
             while (FindNextStream(handle, out data));
@@ -77,6 +125,7 @@ internal static class GameArchiveFileSystem
             var error = Marshal.GetLastWin32Error();
             if (error != endOfFile)
                 throw NativeError(path, error);
+            return found;
         }
         finally
         {

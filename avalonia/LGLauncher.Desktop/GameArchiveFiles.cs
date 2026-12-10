@@ -46,6 +46,7 @@ internal static class GameArchiveFiles
             checkpoint?.Invoke(token).GetAwaiter().GetResult();
             CheckEntry(directory);
             CollectPermissions(directory.FullName, target, directory: true);
+            var directoryZone = GameArchiveFileSystem.ReadZoneIdentifier(directory.FullName);
             Directory.CreateDirectory(target);
             foreach (var item in directory.EnumerateFileSystemInfos())
             {
@@ -60,17 +61,22 @@ internal static class GameArchiveFiles
                 else
                 {
                     CollectPermissions(item.FullName, path, directory: false);
+                    var fileZone = GameArchiveFileSystem.ReadZoneIdentifier(item.FullName);
                     using var input = File.OpenRead(item.FullName);
                     using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                     if (checkpoint == null) input.CopyToAsync(output, token).GetAwaiter().GetResult();
                     else ProcessFileChunksAsync(input, output.WriteAsync, checkpoint, token).GetAwaiter().GetResult();
                     output.Dispose();
+                    if (fileZone != null)
+                        GameArchiveFileSystem.RestoreZoneIdentifier(path, fileZone);
                     File.SetCreationTimeUtc(path, item.CreationTimeUtc);
                     File.SetLastWriteTimeUtc(path, item.LastWriteTimeUtc);
                     File.SetLastAccessTimeUtc(path, item.LastAccessTimeUtc);
                     File.SetAttributes(path, item.Attributes);
                 }
             }
+            if (directoryZone != null)
+                GameArchiveFileSystem.RestoreZoneIdentifier(target, directoryZone);
             Directory.SetCreationTimeUtc(target, directory.CreationTimeUtc);
             Directory.SetLastWriteTimeUtc(target, directory.LastWriteTimeUtc);
             Directory.SetLastAccessTimeUtc(target, directory.LastAccessTimeUtc);
@@ -88,7 +94,24 @@ internal static class GameArchiveFiles
         Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
     {
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var windowsPaths = OperatingSystem.IsWindows() ? new List<string>() : null;
         await AppendDirectory(new DirectoryInfo(root)).ConfigureAwait(false);
+        if (windowsPaths != null)
+        {
+            foreach (var path in windowsPaths)
+            {
+                token.ThrowIfCancellationRequested();
+                if (GameArchiveFileSystem.ReadZoneIdentifier(path) is { } zoneIdentifier)
+                {
+                    fingerprint.AppendData("\0Zone.Identifier\0"u8);
+                    fingerprint.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+                    {
+                        Path = Path.GetRelativePath(root, path),
+                        ZoneIdentifier = zoneIdentifier
+                    }));
+                }
+            }
+        }
         return Convert.ToHexString(fingerprint.GetHashAndReset());
 
         async Task AppendDirectory(DirectoryInfo directory)
@@ -128,14 +151,18 @@ internal static class GameArchiveFiles
             }
         }
 
-        void AppendInfo(FileSystemInfo item) => fingerprint.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+        void AppendInfo(FileSystemInfo item)
         {
-            Path = Path.GetRelativePath(root, item.FullName),
-            item.Attributes,
-            item.CreationTimeUtc,
-            item.LastWriteTimeUtc,
-            AccessControl = GameArchiveAccessControl.ReadSource(item.FullName, item is DirectoryInfo, allowGameOwnerReplacement)
-        }));
+            windowsPaths?.Add(item.FullName);
+            fingerprint.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Path = Path.GetRelativePath(root, item.FullName),
+                item.Attributes,
+                item.CreationTimeUtc,
+                item.LastWriteTimeUtc,
+                AccessControl = GameArchiveAccessControl.ReadSource(item.FullName, item is DirectoryInfo, allowGameOwnerReplacement)
+            }));
+        }
     }
 
     private static async Task ProcessFileChunksAsync(Stream input, Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> process,
