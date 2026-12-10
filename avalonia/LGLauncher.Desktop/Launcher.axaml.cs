@@ -590,7 +590,7 @@ internal sealed partial class Launcher : Window
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
             ShowPlaytime = ShowsTilePlaytime(game),
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
-            ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
+            ContextMenu = BuildGameMenu(game, PlacementMode.Pointer, deferActions: true)
         };
         ToolTip.SetTip(card, GameCardTooltip(game));
         if (game.Archive != null) AutomationProperties.SetHelpText(card, "Archived");

@@ -150,6 +150,9 @@ internal sealed partial class Launcher
             PageBody.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "RecentlyPlayedRowNext" && !button.IsEffectivelyVisible),
             "The single recent card lost its accessible action or showed overflow arrows.");
         Capture(Path.Combine(Path.GetDirectoryName(preview)!, "recently-played-single.png"));
+        Require(recentCard.ContextMenu?.Items.Count == 0 &&
+            homeViews.OfType<GameCard>().All(card => card.ContextMenu?.Items.Count == 0),
+            "Home built game actions before a card menu was requested.");
         recentCard.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = ContextRequestedEvent });
         Require(recentCard.ContextMenu is { IsOpen: true }, "The landscape card did not open its game context menu.");
         var collectionAction = recentCard.ContextMenu!.Items.OfType<MenuItem>()
@@ -1197,6 +1200,11 @@ internal sealed partial class Launcher
                     var row = library.GetVisualDescendants().OfType<HomeLibraryRow>().First(grid =>
                         grid.Children.Count == columns);
                     var lastCard = row.Children[^1];
+                    var portrait = (GameCard)((Border)lastCard).Child!;
+                    var withinCacheLimit = portrait.Bounds.Width * EffectiveInterfaceScale * RenderScaling <= PortraitBitmapWidth;
+                    Require(withinCacheLimit ? portrait.CacheMode is BitmapCache cache && cache.RenderAtScale == EffectiveInterfaceScale
+                        : portrait.CacheMode == null,
+                        "The buffered portrait cache did not follow the interface scale.");
                     var lastRight = lastCard.TranslatePoint(new Point(lastCard.Bounds.Width, 0), row)!.Value.X;
                     var viewportRight = lastCard.TranslatePoint(new Point(lastCard.Bounds.Width, 0), viewport)!.Value.X;
                     Require(lastRight <= row.Bounds.Width + .01 && viewportRight <= viewport.Bounds.Width + .01,

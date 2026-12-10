@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
@@ -80,7 +81,7 @@ internal sealed partial class Launcher
                 IsArchived = game.Archive != null,
                 LogoVerticalPosition = game.EffectiveRecentLogoPosition,
                 Command = new LauncherCommand(() => SelectGame(game)),
-                ContextMenu = BuildGameMenu(game, PlacementMode.Pointer)
+                ContextMenu = BuildGameMenu(game, PlacementMode.Pointer, deferActions: true)
             };
             ToolTip.SetTip(card, GameCardTooltip(game));
             if (game.Archive != null) Avalonia.Automation.AutomationProperties.SetHelpText(card, "Archived");
@@ -440,9 +441,20 @@ internal sealed partial class Launcher
         protected override Size MeasureOverride(Size availableSize)
         {
             var width = _tileWidth(availableSize.Width);
+            var window = TopLevel.GetTopLevel(this) as Launcher;
+            var scale = window?.EffectiveInterfaceScale ?? 1;
+            var pixelWidth = width * scale * (window?.RenderScaling ?? 1);
             foreach (Border tile in Children)
             {
-                ((GameCard)tile.Child!).SizeArtworkForWidth(width);
+                var card = (GameCard)tile.Child!;
+                card.SizeArtworkForWidth(width);
+                // Reuse the composed tile during scrolling, bounded to the decoded portrait width.
+                if (pixelWidth <= PortraitBitmapWidth)
+                {
+                    if (card.CacheMode is not BitmapCache cache || cache.RenderAtScale != scale)
+                        card.CacheMode = new BitmapCache { RenderAtScale = scale };
+                }
+                else if (card.CacheMode != null) card.CacheMode = null;
             }
             return base.MeasureOverride(availableSize);
         }

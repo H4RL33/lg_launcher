@@ -717,27 +717,39 @@ internal sealed partial class Launcher
         menu.Open(owner);
     }
 
-    private ContextMenu BuildGameMenu(Game game, PlacementMode placement)
+    private ContextMenu BuildGameMenu(Game game, PlacementMode placement, bool deferActions = false)
     {
         var menu = LauncherMenus.Create(placement);
-        if (game.Archive == null)
+        MenuItem? refresh = null;
+        MenuItem? archive = null;
+        if (!deferActions) PopulateActions();
+        menu.Opening += (_, _) =>
         {
-            menu.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
-            var edit = menu.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
-            edit.IsEnabled = !ArchiveOwnsGame(game);
-        }
-        menu.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
-        var refresh = menu.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
-        menu.Opening += (_, _) => refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
-        refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
-        menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
-        var archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
-            () => _ = ManageGameArchive(game), "LG.Icon.Archive");
-        // Realizing a tile while scrolling must not check its executable on disk.
-        menu.Opening += (_, _) => archive.IsEnabled = CanRequestGameArchive(game);
-        menu.AddSeparator();
-        menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
+            if (archive == null) PopulateActions();
+            refresh!.IsEnabled = CanRefresh();
+            archive!.IsEnabled = CanRequestGameArchive(game);
+        };
         return menu;
+
+        bool CanRefresh() => game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
+
+        void PopulateActions()
+        {
+            if (game.Archive == null)
+            {
+                menu.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
+                var edit = menu.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
+                edit.IsEnabled = !ArchiveOwnsGame(game);
+            }
+            menu.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
+            refresh = menu.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
+            refresh.IsEnabled = CanRefresh();
+            menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
+            archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
+                () => _ = ManageGameArchive(game), "LG.Icon.Archive");
+            menu.AddSeparator();
+            menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
+        }
     }
 
     private async void OpenGameFolder(Game game)
