@@ -69,6 +69,8 @@ On Windows, enable **Use my Windows account as owner on restore** in **Settings 
 
 Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.
 
+Archives preserve Windows download markers (Mark of the Web). Restoring a marked game requires a destination that supports Windows named data streams. The launcher reports any other named data streams it cannot preserve before archiving the game.
+
 The sidebar groups archived titles under **Archived**, below **Collections**, and shows their icons in grayscale.
 
 Request Archive on more games while an archive is running to add them to **Operations**. Drag the handles to change the queued order or use Up and Down on a focused handle.

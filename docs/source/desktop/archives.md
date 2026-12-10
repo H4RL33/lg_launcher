@@ -26,7 +26,7 @@ Framed archives run compression and decompression in temporary worker processes.
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveFiles.cs`
 
-Checks directory boundaries and reparse points. Copies staged inputs with timestamps, attributes and supported Windows access permissions, compares game and mod trees using SHA-256, and retires scratch or quarantined trees without following links. The fingerprints include explicit permissions so an ACL change can trigger recovery. Staging copies and fingerprints check for a gameplay pause between files and between chunks of a large file.
+Checks directory boundaries and reparse points. Copies staged inputs with timestamps, attributes, supported Windows access permissions and Windows download markers. Compares game and mod trees using SHA-256 and retires scratch or quarantined trees without following links. Fingerprints include explicit permissions and download markers so a change to either can trigger recovery. Staging copies and fingerprints check for a gameplay pause between files and between chunks of a large file.
 
 [File helpers](../../../avalonia/LGLauncher.Desktop/GameArchiveFiles.cs)
 
@@ -43,6 +43,8 @@ The Archives-only desktop fixture uses an isolated profile and game folder. It c
 [Desktop archive fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
 The fixture also verifies that Storage saves the ownership default, an individual archive can override it, and changing it leaves existing archives governed by their recorded choice.
+
+On Windows, the fixture archives an executable carrying a Windows download marker and checks its exact bytes after Restore from Storage.
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ArchivePause.Verification.cs`
 
