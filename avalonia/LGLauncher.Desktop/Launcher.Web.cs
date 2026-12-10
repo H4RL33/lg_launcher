@@ -212,6 +212,9 @@ internal sealed partial class Launcher
         {
             ColumnDefinitions = columns.CreateDefinitions(),
             Margin = new Thickness(WebTableSidePadding, 0),
+            // The header sizes to content while rows stretch to the viewport.
+            // Keep their shared column widths independent of layout rounding.
+            UseLayoutRounding = false,
         };
         for (var column = 0; column < cells.Length; column++)
         {

@@ -1666,7 +1666,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.cs",
-      "summary": "Animates switches among Browser, Downloads, and Files through a symbolic right rail while keeping browser tabs attached for state and transfers.",
+      "summary": "Animates switches among Browser, Downloads, and Files through a symbolic right rail while keeping browser tabs attached for state and transfers. Files and Downloads keep table headers and rows aligned to shared column widths.",
       "symbols": [
         "RenderWebWorkspace",
         "SelectWebView",
