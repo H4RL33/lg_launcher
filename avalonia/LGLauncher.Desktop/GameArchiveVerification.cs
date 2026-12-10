@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -50,6 +51,7 @@ internal static class GameArchiveVerification
         foreach (var algorithm in Enum.GetValues<ArchiveAlgorithm>())
         {
             await Task.Run(() => VerifyCheckpointsAsync(algorithm, payload, token), token);
+            await VerifyTinyFrameAsync(algorithm, Path.Combine(fixture.FullName, $"{algorithm}-tiny.looseyarchive"), token);
             await VerifyParallelFramesAsync(algorithm, fixture.FullName, token);
             var suffix = algorithm == ArchiveAlgorithm.Lzma2 ? ".tar.xz" : ".tar.zst";
             var archive = Path.Combine(fixture.FullName, algorithm + suffix);
@@ -185,6 +187,24 @@ internal static class GameArchiveVerification
         Require(reported == 3, "growing the system pool preserves all frames");
     }
 
+    private static async Task VerifyTinyFrameAsync(ArchiveAlgorithm algorithm, string path, CancellationToken token)
+    {
+        var expected = new byte[] { 12, 34, 56 };
+        await using (var output = File.Create(path))
+            await GameArchiveCompression.WriteAsync(output, algorithm, ArchiveEffort.Fast,
+                (stream, writeToken) => stream.WriteAsync(expected, writeToken).AsTask(), token,
+                _ => Task.CompletedTask, estimatedBytes: expected.Length);
+
+        await using var input = File.OpenRead(path);
+        var budget = GameArchiveCompression.MinimumCustomMiB;
+        await using var reader = GameArchiveCompression.OpenReader(input, out _, token, decodeMemoryMiB: budget);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var actual = new byte[expected.Length];
+        await reader.ReadExactlyAsync(actual, deadline.Token);
+        Require(actual.SequenceEqual(expected) && reader.ReadByte() == -1, "tiny frame delivered by a single isolated decoder");
+    }
+
     private static async Task VerifyParallelFramesAsync(ArchiveAlgorithm algorithm, string fixture, CancellationToken token)
     {
         var frameSize = CheckpointGameArchiveStream.FrameSize(algorithm);
@@ -238,17 +258,25 @@ internal static class GameArchiveVerification
         await using (var reader = GameArchiveCompression.OpenReader(input, out _, token,
             readToken => resumeTask?.WaitAsync(readToken) ?? Task.CompletedTask, decodeMemoryMiB: 384))
         {
-            Require(reader is ParallelArchiveFrameReader, "parallel framed decode selected for file-backed verification");
+            var parallel = reader as ParallelArchiveFrameReader ??
+                throw new InvalidOperationException("File-backed verification did not select the frame decoder pool.");
             await reader.ReadExactlyAsync(restored.AsMemory(0, 256), token);
+            using var pausedWorker = Process.GetProcessById(parallel.WorkerProcessIds.First());
             resumeTask = resume.Task;
             var remainder = reader.ReadExactlyAsync(restored.AsMemory(256), token).AsTask();
-            Require(!remainder.IsCompleted, "parallel decode waits at a partially consumed frame");
-            resume.SetResult();
+            try
+            {
+                await pausedWorker.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token);
+                Require(!remainder.IsCompleted, "parallel decode exits its workers and waits at a partially consumed frame");
+            }
+            finally { resume.SetResult(); }
             await remainder.WaitAsync(TimeSpan.FromSeconds(10), token);
             Require(restored.AsSpan().SequenceEqual(frame), "parallel decode resumes at the exact cursor");
             await reader.ReadExactlyAsync(restored.AsMemory(0, frame.Length - 1), token);
+            using var finishedWorker = Process.GetProcessById(parallel.WorkerProcessIds.First());
             Require(restored.AsSpan(0, frame.Length - 1).SequenceEqual(frame.AsSpan(1)) && reader.ReadByte() == -1,
                 "parallel decode maintains frame order across a pause");
+            Require(finishedWorker.HasExited && !parallel.WorkerProcessIds.Any(), "parallel decode reaps workers at end of data");
         }
 
         using (var canceled = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -256,6 +284,7 @@ internal static class GameArchiveVerification
         {
             await using var reader = GameArchiveCompression.OpenReader(input, out _, canceled.Token, decodeMemoryMiB: 384);
             await reader.ReadExactlyAsync(restored.AsMemory(0, 1), token);
+            using var canceledWorker = Process.GetProcessById(((ParallelArchiveFrameReader)reader).WorkerProcessIds.First());
             canceled.Cancel();
             try
             {
@@ -263,6 +292,8 @@ internal static class GameArchiveVerification
                 throw new InvalidOperationException("A canceled parallel reader returned bytes.");
             }
             catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+            await reader.DisposeAsync();
+            Require(canceledWorker.HasExited, "parallel decode reaps canceled workers on disposal");
         }
 
         var header = CheckpointGameArchiveStream.Magic.Length + 1;

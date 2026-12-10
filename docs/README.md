@@ -34,3 +34,5 @@ Start with [Desktop](source/desktop/README.md) for current launcher features, [S
 - Check touched links and examples before finishing. `lint.ps1` verifies repository-local links and Markdown heading fragments, source article coverage, and UI catalog references. Keep generated output and local test or release staging under the documented build directories.
 
 The dated [designs and plans](superpowers/) record decisions and implementation proposals at the time they were written. Use the source articles and UI catalog for current behaviour and verification.
+
+The [v0.1.20 preview itinerary](next-preview.md) and [early Social Tools plan](social_tools_plan.md) preserve the original release and feature planning notes.

@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using Microsoft.Win32.SafeHandles;
 
 namespace LGLauncher;
@@ -5,16 +7,21 @@ namespace LGLauncher;
 internal sealed class ParallelArchiveFrameReader(FileStream input, ArchiveAlgorithm algorithm, int workers,
     Func<CancellationToken, Task>? checkpoint, CancellationToken operationToken) : Stream
 {
-    private const int DecodeChunkBytes = 128 * 1024;
+    private const int SkipBufferSize = 128 * 1024;
     private readonly SafeFileHandle _handle = input.SafeFileHandle;
     private readonly long _length = input.Length;
     private readonly byte[] _header = new byte[CheckpointGameArchiveStream.FrameHeaderSize];
-    private readonly Queue<(long HeaderOffset, Task<byte[]> Decoded)> _pending = new();
+    private readonly Queue<(long HeaderOffset, int RawLength, ArchiveCodecWorker Worker, Task Sent)> _pending = new();
+    private readonly Stack<ArchiveCodecWorker> _idle = new();
     private CancellationTokenSource? _readAhead;
     private long _nextHeader = input.Position;
     private int _consumedInFrame;
+    private bool _readingFrame;
     private bool _ended;
     private bool _disposed;
+
+    internal IEnumerable<int> WorkerProcessIds => _pending.Select(frame => frame.Worker.ProcessId)
+        .Concat(_idle.Select(worker => worker.ProcessId));
 
     public override bool CanRead => !_disposed;
     public override bool CanSeek => false;
@@ -47,24 +54,51 @@ internal sealed class ParallelArchiveFrameReader(FileStream input, ArchiveAlgori
         }
 
         await FillReadAheadAsync(token).ConfigureAwait(false);
-        if (!_pending.TryPeek(out var frame)) return 0;
-        var decoded = await frame.Decoded.WaitAsync(token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        var count = Math.Min(buffer.Length, decoded.Length - _consumedInFrame);
-        decoded.AsMemory(_consumedInFrame, count).CopyTo(buffer);
-        _consumedInFrame += count;
-        if (_consumedInFrame == decoded.Length)
+        if (!_pending.TryPeek(out var frame))
         {
-            _pending.Dequeue();
-            _consumedInFrame = 0;
+            await DiscardReadAheadAsync().ConfigureAwait(false);
+            return 0;
         }
-        return count;
+        try
+        {
+            var result = frame.Worker.Result;
+            if (!_readingFrame)
+            {
+                await frame.Sent.WaitAsync(token).ConfigureAwait(false);
+                await result.ReadExactlyAsync(_header.AsMemory(0, sizeof(int)), token).ConfigureAwait(false);
+                if (BinaryPrimitives.ReadInt32LittleEndian(_header) != frame.RawLength)
+                    throw new InvalidDataException("The game archive decoder returned an invalid checkpoint length.");
+                if (_consumedInFrame > 0)
+                    await SkipConsumedBytesAsync(result, token).ConfigureAwait(false);
+                _readingFrame = true;
+            }
+            var count = Math.Min(buffer.Length, frame.RawLength - _consumedInFrame);
+            var read = await result.ReadAsync(buffer[..count], token).ConfigureAwait(false);
+            if (read == 0)
+                throw new EndOfStreamException("The game archive decoder stopped within a checkpoint frame.");
+            _consumedInFrame += read;
+            if (_consumedInFrame == frame.RawLength)
+            {
+                _pending.Dequeue();
+                _idle.Push(frame.Worker);
+                _consumedInFrame = 0;
+                _readingFrame = false;
+            }
+            return read;
+        }
+        catch (IOException error)
+        {
+            operationToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
+            throw new InvalidDataException("The game archive decoder could not verify a checkpoint frame.", error);
+        }
     }
 
     private async Task FillReadAheadAsync(CancellationToken token)
     {
         while (!_ended && _pending.Count < workers)
         {
+            token.ThrowIfCancellationRequested();
             var offset = _nextHeader;
             await ReadExactlyAtAsync(_header, offset, token).ConfigureAwait(false);
             var payload = offset + _header.Length;
@@ -77,38 +111,28 @@ internal sealed class ParallelArchiveFrameReader(FileStream input, ArchiveAlgori
 
             _readAhead ??= CancellationTokenSource.CreateLinkedTokenSource(operationToken);
             var decodeToken = _readAhead.Token;
-            var task = Task.Run(() => DecodeFrameAsync(payload, packedLength, rawLength, checksum, decodeToken), decodeToken);
-            _pending.Enqueue((offset, task));
+            var worker = _idle.TryPop(out var available)
+                ? available : new ArchiveCodecWorker(algorithm, null, GameArchiveCompression.DecoderAllowanceMiB, decodeToken);
+            var sent = worker.SendCompressedFrameAsync(_handle, payload, rawLength, packedLength, checksum, decodeToken);
+            _pending.Enqueue((offset, rawLength, worker, sent));
             _nextHeader = payload + packedLength;
         }
     }
 
-    private async Task<byte[]> DecodeFrameAsync(long payload, int packedLength, int rawLength, uint expectedChecksum,
-        CancellationToken token)
+    private async Task SkipConsumedBytesAsync(Stream result, CancellationToken token)
     {
-        var packed = GC.AllocateUninitializedArray<byte>(packedLength);
-        uint checksum = 0;
-        for (var offset = 0; offset < packedLength; offset += DecodeChunkBytes)
+        var buffer = ArrayPool<byte>.Shared.Rent(SkipBufferSize);
+        try
         {
-            var chunk = packed.AsMemory(offset, Math.Min(DecodeChunkBytes, packedLength - offset));
-            await ReadExactlyAtAsync(chunk, payload + offset, token).ConfigureAwait(false);
-            checksum = CheckpointGameArchiveStream.ComputeChecksum(chunk.Span, checksum);
+            var remaining = _consumedInFrame;
+            while (remaining > 0)
+            {
+                var count = Math.Min(remaining, SkipBufferSize);
+                await result.ReadExactlyAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                remaining -= count;
+            }
         }
-        if (checksum != expectedChecksum)
-            throw new InvalidDataException("The game archive checkpoint failed its compressed checksum.");
-
-        using var compressed = new MemoryStream(packed, writable: false);
-        if (algorithm == ArchiveAlgorithm.Lzma2) GameArchiveCompression.ValidateXzProfile(compressed, token);
-        using var decoder = GameArchiveCompression.OpenDecoder(compressed, algorithm, boundedFrame: true);
-        var decoded = GC.AllocateUninitializedArray<byte>(rawLength);
-        for (var offset = 0; offset < rawLength; offset += DecodeChunkBytes)
-        {
-            token.ThrowIfCancellationRequested();
-            decoder.ReadExactly(decoded.AsSpan(offset, Math.Min(DecodeChunkBytes, rawLength - offset)));
-        }
-        if (decoder.ReadByte() != -1 || (algorithm == ArchiveAlgorithm.ZStandard && compressed.Position != compressed.Length))
-            throw new InvalidDataException("The game archive checkpoint exceeds its declared frame length.");
-        return decoded;
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     private async ValueTask ReadExactlyAtAsync(Memory<byte> buffer, long offset, CancellationToken token)
@@ -126,15 +150,17 @@ internal sealed class ParallelArchiveFrameReader(FileStream input, ArchiveAlgori
     {
         if (_readAhead is not { } readAhead) return;
         readAhead.Cancel();
-        var work = Task.WhenAll(_pending.Select(frame => frame.Decoded));
-        _pending.Clear();
+        var work = Task.WhenAll(_pending.Select(frame => frame.Sent));
         try { await work.ConfigureAwait(false); }
         catch when (work.IsCanceled || work.IsFaulted)
         {
             // Discarded frames will be re-read and validated if the operation resumes.
         }
+        while (_pending.TryDequeue(out var frame)) frame.Worker.Dispose();
+        while (_idle.TryPop(out var worker)) worker.Dispose();
         readAhead.Dispose();
         _readAhead = null;
+        _readingFrame = false;
     }
 
     protected override void Dispose(bool disposing)

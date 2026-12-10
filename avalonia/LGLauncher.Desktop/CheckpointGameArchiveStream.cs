@@ -65,9 +65,8 @@ internal static class CheckpointGameArchiveStream
             2 => ArchiveAlgorithm.ZStandard,
             _ => throw new InvalidDataException("The game archive uses an unsupported checkpoint codec.")
         };
-        if (input is FileStream file && decodeMemoryMiB is { } budget &&
-            GameArchiveCompression.DecodeWorkerCount(budget) is > 1 and var workers)
-            return new ParallelArchiveFrameReader(file, algorithm, workers, checkpoint, token);
+        if (input is FileStream file && decodeMemoryMiB is { } budget)
+            return new ParallelArchiveFrameReader(file, algorithm, GameArchiveCompression.DecodeWorkerCount(budget), checkpoint, token);
 
         return new Reader(input, algorithm, checkpoint, token);
     }
@@ -98,8 +97,8 @@ internal static class CheckpointGameArchiveStream
         Action<int>? frameWritten, long? estimatedBytes, Func<long?> availableMemoryMiB) : Stream
     {
         private readonly ChecksumOutput _packed = new(output);
-        private readonly Queue<(ArchiveCompressionWorker Worker, int RawLength)> _pending = new();
-        private readonly Stack<ArchiveCompressionWorker> _idle = new();
+        private readonly Queue<(ArchiveCodecWorker Worker, int RawLength)> _pending = new();
+        private readonly Stack<ArchiveCodecWorker> _idle = new();
         private readonly byte[] _header = new byte[FrameHeaderSize];
         private readonly byte[] _copyBuffer = new byte[ChecksumBufferSize];
         private readonly int _workerMiB = GameArchiveCompression.WorkerMemoryMiB(algorithm, effort);
@@ -185,7 +184,7 @@ internal static class CheckpointGameArchiveStream
             _rawLength = 0;
         }
 
-        private ArchiveCompressionWorker StartWorker() => new(algorithm, effort, _workerMiB, operationToken);
+        private ArchiveCodecWorker StartWorker() => new(algorithm, effort, _workerMiB, operationToken);
 
         private void PrimeWorkers(CancellationToken token)
         {

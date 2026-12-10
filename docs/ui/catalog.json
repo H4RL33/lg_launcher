@@ -1183,7 +1183,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Creates the game action menu shared by details and game cards. Offers Archive for eligible installations and Restore for archived games.",
+      "summary": "Creates the game action menu shared by details and game cards. Cards create the actions and icons when the menu first opens. Offers Archive for eligible installations and Restore for archived games.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
@@ -1215,7 +1215,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows and preserves scroll position when sorting or filtering. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
+      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows, caches rendered tiles up to the decoded portrait width, and preserves scroll position when sorting or filtering. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1401,8 +1401,8 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
-      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, community activity, and friends with avatars or placeholders aligned to the Friends heading. Non-Steam cards can layer approved catalogue heroes and logos. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
-      "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage"],
+      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, community activity, and friends with avatars or placeholders aligned to the Friends heading. Withheld sections keep their panels with a muted sharing notice. In the stacked layout, Friends flows into columns when space allows and Community activity comes last. Non-Steam cards can layer approved catalogue heroes and logos. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage", "CommunityProfileFriends"],
       "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section"]
     },
     {
@@ -1666,7 +1666,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.cs",
-      "summary": "Animates switches among Browser, Downloads, and Files through a symbolic right rail while keeping browser tabs attached for state and transfers.",
+      "summary": "Animates switches among Browser, Downloads, and Files through a symbolic right rail while keeping browser tabs attached for state and transfers. Files and Downloads keep table headers and rows aligned to shared column widths.",
       "symbols": [
         "RenderWebWorkspace",
         "SelectWebView",
@@ -1713,11 +1713,15 @@
         "WebMagnetInput",
         "WebAddMagnet",
         "WebTransferList",
-        "ConfirmWebTransferRemoval"
+        "ConfirmWebTransferRemoval",
+        "ConfirmLocalQbittorrentStart",
+        "LinkedTransferStatus"
       ],
       "related": [
         "pattern.desktop.web-workspace",
         "pattern.desktop.web-files",
+        "pattern.desktop.sidebar",
+        "pattern.desktop.dialogs",
         "style.text-box"
       ]
     },

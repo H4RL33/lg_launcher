@@ -146,6 +146,8 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
 
+The script fixtures verify discovery, watcher events, saved arguments with literal percent signs, each script's working directory, and session completion. Run the PowerShell fixture in a Windows session whose execution policy permits locally created scripts.
+
 The SteamGridDB fixture covers title lookup, ranking, portrait filtering, square icon results by Steam App ID and SteamGridDB game ID, image URL validation, key isolation, and download size limits through injected HTTP responses.
 
 ## `tests/CommunityClientTests.cs`
@@ -244,9 +246,9 @@ The selected executable supplies the embedded fixtures. Any failed fixture fails
 
 Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. It verifies the portrait progress bar and the colour reveal in cached Steam portraits and icons at three window widths. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
 
-Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. It captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
+Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. The codec fixture verifies that decode workers exit on completion, mid-frame pause, and cancellation. It captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
 
-Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
+Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. It also checks loopback startup eligibility and the confirmation actions, and captures the prompt and sidebar outage status at three window widths. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
 
 ## `tests/verify_torrent_pause.py`
 

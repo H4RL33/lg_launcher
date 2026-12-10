@@ -49,7 +49,7 @@ Provides the desktop process entry point. It separates a normal single-instance 
 
 The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. The `--verify-capture` mode uses an isolated profile, while its `--verify-capture-game` child mode opens only the test game window. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode) · [Capture smoke](capture.md#avalonialglauncherdesktoplaunchercaptureverificationcs)
 
-The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately. The archive compression worker dispatches before Avalonia, the mutex, and profile loading. [Archive codecs](archive-codec.md)
+The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately. Archive compression and decompression workers dispatch before Avalonia, the mutex, and profile loading. [Archive codecs](archive-codec.md)
 
 - **Depends on** Avalonia's desktop builder and Win32 platform options, `LibraryStore`, the platform profile directory, the Windows named mutex and activation event, `App`, `UpdateInstaller`, and `UpdateInstallVerification`.
 - **Used by** the generated executable entry point, `App.axaml.cs` for profile and preview settings, `Launcher.axaml.cs` for update restart acknowledgement, and the PowerShell verification scripts for the isolated launch modes.
@@ -109,6 +109,8 @@ When the window opens minimised after an update, it acknowledges the restart bef
 
 Startup queues the missing-executable review after initialisation and file recovery. A minimised launch presents the review after the window is restored. [Library maintenance](#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
 
+Startup also checks whether to offer to start a local qBittorrent desktop instance. The check waits for a visible, restored window with no other modal open. [Downloads startup offer](web.md#avalonialglauncherdesktoplauncherwebtransferscs)
+
 The Settings index uses the shared navigation rows. Storage uses the Lucide hard-drive icon, and File Viewer uses the folder icon.
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
@@ -167,6 +169,8 @@ Loads the splash artwork and updates the operation label and progress bar. It ap
 ## `avalonia/LGLauncher.Desktop/WindowsDesktop.cs`
 
 Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup. It reports the desktop session's input idle duration to Social Tools for the Away status. [GetLastInputInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)
+
+The qBittorrent startup check uses this adapter to look for the desktop process and to find `qBittorrent\qbittorrent.exe` under Program Files, Program Files (x86), or the current user's Local Programs directory.
 
 - **Depends on** Avalonia's window, compositor, and imaging APIs, `LG.CustomWindowDecorations` from `App.axaml`, the current-user registry, and the Win32/DWM/GDI/Shell interop APIs.
 - **Used by** the main and splash windows for chrome, `Launcher.Behaviour.cs` for the startup registration, `Launcher.Settings.cs` for motion preferences, `Launcher.Artwork.cs` for pointer tracking and icon fallback, and the smoke tests for native captions.

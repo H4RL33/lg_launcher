@@ -3,11 +3,24 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 
 namespace LGLauncher
 {
     internal sealed class GameSessions : IDisposable
     {
+        internal static readonly IReadOnlyList<string> LaunchFilePatterns = Array.AsReadOnly(new[] { "*.exe", "*.cmd", "*.ps1", "*.bat" });
+
+        internal static bool IsLaunchFile(string path)
+        {
+            var extension = Path.GetExtension(path.AsSpan());
+            foreach (var pattern in LaunchFilePatterns)
+            {
+                if (extension.Equals(pattern.AsSpan(1), StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         private sealed class Session
         {
             public Process Process;
@@ -45,11 +58,7 @@ namespace LGLauncher
                 if (active.ContainsKey(id)) throw new InvalidOperationException("This game is already running.");
                 var process = new Process
                 {
-                    StartInfo = new ProcessStartInfo(path, arguments ?? "")
-                    {
-                        WorkingDirectory = Path.GetDirectoryName(path),
-                        UseShellExecute = true
-                    }
+                    StartInfo = LaunchStartInfo(path, arguments ?? "")
                 };
                 try
                 {
@@ -67,6 +76,55 @@ namespace LGLauncher
                     throw;
                 }
             }
+        }
+
+        private static ProcessStartInfo LaunchStartInfo(string path, string arguments)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var extension = Path.GetExtension(path);
+                if (extension.Equals(".bat", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BatchStartInfo(Path.GetFullPath(path), arguments);
+                }
+                if (extension.Equals(".ps1", StringComparison.OrdinalIgnoreCase))
+                {
+                    var shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+                    var script = Path.GetFullPath(path);
+                    return new ProcessStartInfo(shell, $"-NoLogo -NoProfile -File \"{script}\" {arguments}")
+                    {
+                        WorkingDirectory = Path.GetDirectoryName(script),
+                        UseShellExecute = false
+                    };
+                }
+            }
+            return new ProcessStartInfo(path, arguments)
+            {
+                WorkingDirectory = Path.GetDirectoryName(path),
+                UseShellExecute = true
+            };
+        }
+
+        internal static ProcessStartInfo BatchStartInfo(string path, string arguments = "")
+        {
+            if (path.Contains('"') || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
+                path.Split(Path.DirectorySeparatorChar).Any(segment => segment.EndsWith(' ') || segment.EndsWith('.')))
+            {
+                throw new ArgumentException("Choose a standard Windows file path.", nameof(path));
+            }
+
+            // Cmd expands the variables once, preserving literal percent signs in the path and arguments.
+            var suffix = arguments.Length == 0 ? "" : " %LG_LAUNCHER_BATCH_ARGS%";
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                Arguments = $"/d /v:off /s /c \"\"%LG_LAUNCHER_BATCH_PATH%\"{suffix}\"",
+                WorkingDirectory = Path.GetDirectoryName(path),
+                UseShellExecute = false
+            };
+            start.Environment["LG_LAUNCHER_BATCH_PATH"] = path;
+            if (arguments.Length > 0) start.Environment["LG_LAUNCHER_BATCH_ARGS"] = arguments;
+            return start;
         }
 
         private static void TrySetHighPriority(Process process)
