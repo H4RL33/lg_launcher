@@ -1,4 +1,4 @@
-﻿# Loosey Launcher v0.2.1
+# Loosey Launcher v0.2.1
 
 ## Added
 
@@ -21,3 +21,4 @@
 - Home and the sidebar scroll more smoothly through artwork-heavy libraries.
 - Files and Downloads keep table headers aligned when columns are resized or auto-fitted.
 - Compact profiles fit better, and an accepted friend can open the correct profile directly.
+- Game archives preserve Windows download markers. Archives that contain these markers require Loosey Launcher v0.2.1 or later to restore.
