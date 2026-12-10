@@ -4,7 +4,7 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Artwork.cs`
 
-Owns the artwork lifecycle in the main window. It selects custom or Steam backdrops, decodes and samples images off the UI thread, calculates framing, and maps a sampled bitmap onto the title, sidebar, status, and search glass. It also owns artwork drag/zoom editing and pointer parallax, card/header caching, and sidebar icon loading, including the Windows executable icon fallback. Game cards prefer their saved custom portrait and fall back to the Steam portrait and header.
+Owns the artwork lifecycle in the main window. It selects custom or Steam backdrops, decodes and samples images off the UI thread, calculates framing, and maps a sampled bitmap onto the title, sidebar, status, and search glass. It also owns artwork drag/zoom editing and pointer parallax, card/header caching, and icon loading for the Library and Archived sidebar lists, including the Windows executable icon fallback. Game cards prefer their saved custom portrait and fall back to the Steam portrait and header.
 
 The desktop decoder checks source dimensions before rasterising artwork. It accepts up to 16,384 pixels per side and 40 megapixels in total. Each view also limits both decoded dimensions. Card portraits keep their 2:3 resolution within 420 × 630 pixels. The same source limits apply during import, backdrop sampling, and validation of downloaded Steam artwork. Steam downloads require a successful Skia decode before they replace a cache entry. The renderer can retry unreadable cached artwork when fetching is available.
 
@@ -12,9 +12,13 @@ Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 3
 
 Steam card artwork requests are shared by App ID and image type. The launcher's background token controls the download and decode, so gameplay and shutdown can still pause artwork work. Leaving Game Details cancels that view's wait and lets cards awaiting the same header receive the result.
 
-Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
+The card cache retains the last 32 decoded sources used by the game and collection cards. This keeps prepared artwork available when Home scrolls a virtualized row out of view and recreates it later. The cache releases the strong reference when an entry ages out or its Steam artwork is invalidated. Archived and download cards apply a prepared image directly when it is already cached. Decode, grayscale and blur work for new images still run off the UI thread.
+
+Archived game backdrops and logos render in grayscale. Accent sampling uses the original backdrop colours so the game retains its artwork-based accent. Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
+
+Download tiles pair the cached portrait or header with a grayscale copy. With blur enabled, the launcher softens the copy once during preparation at the saved strength. Successful changes to either blur setting replace the prepared portrait cache. The tile samples the original art for the progress bar accent. Sidebar icons use the same colour reveal and archived icons stay grayscale. Library rows and the shared settings game details prefer a custom icon when available. Saving or clearing it refreshes existing bindings, and an unreadable override uses the automatic fallback. Steam-matched games can load a square Valve app icon before an executable is available. The launcher fetches missing icons by App ID through Steam store asset metadata and falls back to the game's Steam Community header icon. [Steam icon downloads](../core.md#srcsteamcatalogcs)
 
 The artwork sample supplies an optional accent alongside framing and glass. On Game Details the main window applies it to the accent and selection resources when the preference is enabled. A game-to-game switch holds the previous palette until the next artwork supplies an accent or its load finishes without one. The configured default accent applies everywhere else and returns immediately when leaving Game Details. The built-in blue, custom and artwork accents tint input focus and enabled switches. Without a custom or artwork accent, selection uses the active colourway's selection colour. The switch knob and track adapt to each palette and use paired contrast colours in each interactive state.
 
@@ -51,6 +55,8 @@ Processes numeric Steam cache entries with the desktop decoder's pixel limits. O
 
 The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. A fresh scan resumes interrupted work and skips finished files. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
 
+Storage's delete action removes matching entries that saved bytes and their receipts under the shared Steam artwork publication lock. A file replaced by a fresh download, an image processed without savings, and a custom import are preserved. Entries that fail to delete can be retried.
+
 [Optimizer source](../../../avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs) · [Storage settings](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
 ## `avalonia/LGLauncher.Desktop/ArtworkAccent.cs`
@@ -70,11 +76,13 @@ Shows the custom or Steam logo in place of the game title when enabled and avail
 
 ## `avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs`
 
-Builds the Manage metadata dialog. It uses the internal file picker for local backdrop, portrait, and logo images and for MP3, Ogg Vorbis, Opus, or WAV theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, and a wide transparent PNG for logos, with 720 × 192 px as an example. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
+Builds the Manage metadata dialog. It uses the internal file picker for local backdrop, portrait, logo, and game icon images and for MP3, Ogg Vorbis, Opus, or WAV theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, a wide transparent PNG for logos, and a 256 × 256 px transparent PNG for icons. The icon field accepts ICO as well as PNG, JPEG, and BMP. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
 
-**Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
+The four image fields also offer on-demand SteamGridDB browsing. Choosing a result stages its address and attribution in the dialog. Saving downloads the complete image into the same launcher-managed artwork store as a local import and validates it before committing the metadata. Cancelling the dialog discards the pending choices.
+
+Below the four image fields, **Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
 
 The game title sits at the right of the dialog heading and shows the full name on hover. Image recommendations are centred vertically beside their field labels when there is room on the same line.
 
@@ -82,6 +90,14 @@ The game title sits at the right of the dialog heading and shows the full name o
 - **Used by** — The game context menu and the Edit game footer. Desktop smoke exercises the nested modal and import transaction.
 
 [Game media source](../../../avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs`
+
+Provides the Storage → Artwork key setup and the nested SteamGridDB picker. The launcher protects a user-supplied key with Windows DPAPI before saving it to the profile. The picker opens directly by Steam App ID when available. An editable title field shows debounced, fuzzy-ranked suggestions in the launcher's animated dropdown. An exact title automatically loads its artwork. A longer misspelling with no results retries a shorter prefix and applies the same fuzzy ranking.
+
+The responsive grid shows up to four columns, typically three in narrower launcher windows, with fewer only where space requires it. Game icons use square preview tiles where the viewport allows and retain their proportions in shorter windows. The grid starts with the highest-scoring artwork selected. The standard animated picker can sort by score or image area. Each page holds up to twelve thumbnails, with at most four image loads at a time. Changing pages or closing the picker cancels and releases the previous thumbnail work.
+
+[Picker and key setup source](../../../avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs) · [SteamGridDB client](../core.md#srcsteamgriddbclientcs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.ThemeMusic.cs`
 
@@ -123,7 +139,7 @@ Coordinates automatic Steam genre backfill, parses commas in genre entry fields,
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamTags.cs`
 
-Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
+Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The profile records whether the pending title is still a filename suggestion so backfill can finish after restart and preserve custom names. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
 
 - **Depends on** `SteamCatalog.GetStoreTags`, the profile tag fields and rule evaluation, the genre queue, launcher save/cancellation state, and the `StoreTags` layout host.
 - **Used by** the main window after startup or a game session, Edit game after saving, manual Steam refresh, game detail rendering, and the metadata smoke tests.

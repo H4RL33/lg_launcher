@@ -14,12 +14,16 @@ internal sealed partial class Launcher
     private int _gameLogoSteamId;
     private string? _gameLogoCustomId;
     private Bitmap? _customGameLogo;
+    private Bitmap? _archivedGameLogo;
+    private Bitmap? _presentedGameLogo;
+    private bool _gameLogoArchived;
     private bool _gameLogoRequestedOnline;
 
     private async void LoadGameLogo(Game game)
     {
         var id = game.SteamId;
         var customId = game.CustomLogoId;
+        var archived = game.Archive != null;
         if (!_library.Preferences.UseGameLogos || id <= 0 && customId == null)
         {
             ClearGameLogo();
@@ -28,12 +32,13 @@ internal sealed partial class Launcher
 
         AutomationProperties.SetName(GameLogo, game.Title);
         var online = CanFetch;
-        if (_gameLogoSteamId == id && _gameLogoCustomId == customId && (GameLogo.Source != null ||
+        if (_gameLogoSteamId == id && _gameLogoCustomId == customId && _gameLogoArchived == archived && (GameLogo.Source != null ||
             (!online || _gameLogoRequestedOnline) && _gameLogoRequest?.IsCancellationRequested != true)) return;
 
         ClearGameLogo();
         _gameLogoSteamId = id;
         _gameLogoCustomId = customId;
+        _gameLogoArchived = archived;
         var cachedIndex = customId == null ? _recentGameLogos.FindIndex(entry => entry.Id == id) : -1;
         if (cachedIndex >= 0)
         {
@@ -92,7 +97,8 @@ internal sealed partial class Launcher
         }
 
         bool StillSelected() => !_closed && !token.IsCancellationRequested && _gameLogoRequest == request &&
-            _page == Page.Game && _game?.SteamId == id && _game.CustomLogoId == customId && _library.Preferences.UseGameLogos;
+            _page == Page.Game && _game?.SteamId == id && _game.CustomLogoId == customId &&
+            (_game.Archive != null) == archived && _library.Preferences.UseGameLogos;
     }
 
     private void RememberGameLogo(int id, Bitmap picture)
@@ -103,25 +109,30 @@ internal sealed partial class Launcher
         _recentGameLogos.Add((id, picture));
         _unavailableGameLogos.Remove(id);
         if (_page == Page.Game && _game?.SteamId == id && _library.Preferences.UseGameLogos &&
-            (_game.CustomLogoId == null || retired != null && GameLogo.Source == retired))
+            (_game.CustomLogoId == null || retired != null && _presentedGameLogo == retired))
         {
             _gameLogoRequest?.Cancel();
             _gameLogoRequest = null;
             _gameLogoSteamId = id;
             _gameLogoCustomId = _game.CustomLogoId;
+            _gameLogoArchived = _game.Archive != null;
             ShowGameLogo(picture);
         }
         retired?.Dispose();
 
         if (_recentGameLogos.Count <= RecentGameLogoLimit) return;
-        var eviction = _recentGameLogos.FindIndex(entry => entry.Picture != GameLogo.Source);
+        var eviction = _recentGameLogos.FindIndex(entry => entry.Picture != _presentedGameLogo);
         _recentGameLogos[eviction].Picture.Dispose();
         _recentGameLogos.RemoveAt(eviction);
     }
 
     private void ShowGameLogo(Bitmap picture)
     {
-        GameLogo.Source = picture;
+        var previous = _archivedGameLogo;
+        _archivedGameLogo = _gameLogoArchived ? DesaturateArtwork(picture, dim: false) : null;
+        _presentedGameLogo = picture;
+        GameLogo.Source = _archivedGameLogo ?? picture;
+        previous?.Dispose();
         GameLogo.IsVisible = true;
         GameTitle.IsVisible = false;
     }
@@ -161,6 +172,9 @@ internal sealed partial class Launcher
         _gameLogoSteamId = 0;
         _gameLogoCustomId = null;
         GameLogo.Source = null;
+        _presentedGameLogo = null;
+        _archivedGameLogo?.Dispose();
+        _archivedGameLogo = null;
         _customGameLogo?.Dispose();
         _customGameLogo = null;
         GameLogo.IsVisible = false;

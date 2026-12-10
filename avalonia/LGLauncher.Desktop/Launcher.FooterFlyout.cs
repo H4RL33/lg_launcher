@@ -1,5 +1,5 @@
 using Avalonia;
-using Avalonia.Animation;
+using System.Diagnostics;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -7,7 +7,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
@@ -17,6 +16,7 @@ namespace LGLauncher;
 internal sealed partial class Launcher
 {
     private const double FooterFlyoutSlide = 18;
+    private const double FooterFlyoutOpeningOpacity = .3;
     private readonly FooterFlyout StatusFlyout = new() { Name = "StatusFlyout" };
     private FooterPopup _footerPopup = null!;
     private Button? _footerFlyoutAnchor;
@@ -34,6 +34,7 @@ internal sealed partial class Launcher
             OverlayInputPassThroughElement = StatusSurface
         };
         _footerPopup.Popup.InheritsTransform = true;
+        SmoothScroll.EnableWheel(StatusFlyout);
         StatusFlyout.CloseCommand = new LauncherCommand(CloseFooterFlyout);
         _footerPopup.Closing += (_, args) =>
         {
@@ -48,6 +49,7 @@ internal sealed partial class Launcher
         _footerPopup.Closed += (_, _) =>
         {
             CancelMotion(StatusFlyout);
+            _footerOperationRows.Clear();
             _footerFlyoutClosing = false;
             _footerFlyoutAnchor?.Classes.Set("selected", false);
             _footerFlyoutAnchor = null;
@@ -79,6 +81,7 @@ internal sealed partial class Launcher
         if (_closed || DialogHost.HasModal) return;
         var alreadyOpen = _footerPopup.IsOpen;
         var slide = !alreadyOpen || _footerFlyoutClosing;
+        var sameAnchor = _footerFlyoutAnchor == anchor;
         _footerFlyoutClosing = false;
         StatusFlyout.IsHitTestVisible = true;
         _footerFlyoutAnchor?.Classes.Set("selected", false);
@@ -87,13 +90,14 @@ internal sealed partial class Launcher
         anchor.Classes.Set("selected", true);
         StatusFlyout.Header = title;
         AutomationProperties.SetName(StatusFlyout, title);
-        RefreshFooterFlyout(anchor);
+        if (!sameAnchor) _footerOperationRows.Clear();
+        RefreshFooterFlyout(anchor, preservePosition: sameAnchor);
         SizeFooterFlyout();
         if (!alreadyOpen)
         {
             // A separate popup window can layer above WebView2's native browser child.
             _footerPopup.Popup.ShouldUseOverlayLayer = _page != Page.Web || _webView != WebView.Browser;
-            if (CanAnimate(StatusSurface)) SetFooterSlidePosition(FooterFlyoutSlide, 0);
+            if (CanAnimate(StatusSurface)) SetFooterSlidePosition(FooterFlyoutSlide, FooterFlyoutOpeningOpacity);
             _footerPopup.ShowAt(StatusSurface);
         }
         if (slide)
@@ -104,11 +108,13 @@ internal sealed partial class Launcher
         StatusFlyout.Focus();
     }
 
-    private void RefreshFooterFlyout(Button anchor)
+    private void RefreshFooterFlyout(Button anchor, bool preservePosition = true)
     {
         if (_footerFlyoutClosing || _footerFlyoutAnchor != anchor || _buildFooterFlyout is not { } build) return;
         var scroll = FooterFlyoutScroll();
-        var offset = scroll?.Offset;
+        var offset = preservePosition ? scroll?.Offset : null;
+        if (scroll != null) SmoothScroll.Cancel(scroll);
+        if (!preservePosition && scroll != null) scroll.Offset = default;
         var focus = TopLevel.GetTopLevel(StatusFlyout)?.FocusManager?.GetFocusedElement() as Control;
         var focusId = focus != null && StatusFlyout.IsVisualAncestorOf(focus) ? AutomationProperties.GetAutomationId(focus) : null;
         StatusFlyout.Content = build();
@@ -143,6 +149,7 @@ internal sealed partial class Launcher
     private void SettleFooterFlyoutMotion()
     {
         CancelMotion(StatusFlyout);
+        if (FooterFlyoutScroll() is { } scroll) SmoothScroll.Cancel(scroll);
         if (_footerFlyoutClosing) DismissFooterFlyout();
         else SetFooterSlidePosition(0, 1);
     }
@@ -155,24 +162,32 @@ internal sealed partial class Launcher
         var targetOpacity = opening ? 1d : 0d;
         CancelMotion(StatusFlyout);
         SetFooterSlidePosition(offset, opacity);
+        var translation = (TranslateTransform)StatusFlyout.RenderTransform!;
         AnimateMotion(StatusFlyout, async token =>
         {
-            var animation = new Animation
+            var host = TopLevel.GetTopLevel(StatusFlyout) ?? this;
+            var duration = opening ? ViewMotion.FadeDuration : TimeSpan.FromMilliseconds(125);
+            var easing = new CubicEaseOut();
+            var started = Stopwatch.GetTimestamp();
+            var finished = new TaskCompletionSource();
+            host.RequestAnimationFrame(ApplyFrame);
+            await finished.Task.WaitAsync(token);
+            if (!opening && !token.IsCancellationRequested) DismissFooterFlyout();
+
+            void ApplyFrame(TimeSpan _)
             {
-                Duration = opening ? ViewMotion.FadeDuration : TimeSpan.FromMilliseconds(125),
-                Easing = new CubicEaseOut(),
-                Children =
+                if (token.IsCancellationRequested) return;
+                var progress = Math.Min(1, Stopwatch.GetElapsedTime(started) / duration);
+                if (progress < 1 || opening)
                 {
-                    new KeyFrame { Cue = new Cue(0), Setters =
-                        { new Setter(TranslateTransform.YProperty, offset), new Setter(OpacityProperty, opacity) } },
-                    new KeyFrame { Cue = new Cue(1), Setters =
-                        { new Setter(TranslateTransform.YProperty, targetOffset), new Setter(OpacityProperty, targetOpacity) } }
+                    // Direct frame values avoid restoring the animation's base position at completion.
+                    var amount = easing.Ease(progress);
+                    translation.Y = offset + (targetOffset - offset) * amount;
+                    StatusFlyout.Opacity = opacity + (targetOpacity - opacity) * amount;
                 }
-            };
-            await animation.RunAsync(StatusFlyout, token);
-            if (token.IsCancellationRequested) return;
-            SetFooterSlidePosition(targetOffset, targetOpacity);
-            if (!opening) DismissFooterFlyout();
+                if (progress < 1) host.RequestAnimationFrame(ApplyFrame);
+                else finished.SetResult();
+            }
         });
     }
 

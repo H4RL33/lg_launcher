@@ -34,6 +34,17 @@ internal sealed partial class Launcher
         Navigate(Page.Settings);
         UpdateLayout();
         Require(SocialSettingsRow() != null, "Social settings were unavailable without a service endpoint.");
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var workArea = screen?.WorkingArea.Size.ToSize(screen.Scaling);
+        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => (Math.Min(size.Item1, (int)(workArea?.Width ?? 1616) - 16),
+                Math.Min(size.Item2, (int)(workArea?.Height ?? 916) - 16)))
+            .Distinct().ToArray();
+        foreach (var (width, height) in sizes)
+        {
+            await ResizeWindow(width, height);
+            Capture(Path.Combine(captures, $"settings-index-{width}.png"));
+        }
 
         var numbers = new Queue<string>(["0027418300495310", "0030123456789102", "0093154802115732"]);
         using var fixture = new SocialAccountsFixture(null, numbers.Dequeue);
@@ -45,19 +56,13 @@ internal sealed partial class Launcher
         UpdateLayout();
         Require(_page == Page.SocialSettings && ActiveModDialog == null && SocialToggle().IsChecked == true,
             "The Social settings row did not open its preference page.");
-        Require(PageBody.Children.OfType<HeaderedContentControl>().Any(panel =>
+        Require(PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Any(panel =>
                 Equals(panel.Header, "Account") && panel.Classes.Contains("lg-section") &&
                 panel.GetVisualDescendants().Contains(SocialToggle())),
             "The Social switch was outside the shared settings panel.");
         Require(SocialProfileButton.IsVisible && _socialWidgetUsername?.Text == "Sign in" &&
             _socialWidgetChevron?.IsVisible == false && fixture.RequestCount == 0,
             "The signed-out widget did not offer sign-in without contacting the service.");
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        var workArea = screen?.WorkingArea.Size.ToSize(screen.Scaling);
-        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
-            .Select(size => (Math.Min(size.Item1, (int)(workArea?.Width ?? 1616) - 16),
-                Math.Min(size.Item2, (int)(workArea?.Height ?? 916) - 16)))
-            .Distinct().ToArray();
         foreach (var (width, height) in sizes)
         {
             await ResizeWindow(width, height);
@@ -204,11 +209,17 @@ internal sealed partial class Launcher
         CloseFooterFlyout();
         Navigate(Page.SocialSettings);
         SelectMenu(OpenMenu(), "View profile");
+        await WaitFor(() => _page == Page.CommunityProfile && ActiveModDialog == null &&
+            PageBody.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
+            "The titlebar menu did not open a full profile page.");
+        Capture(Path.Combine(captures, "social-profile-from-menu.png"));
+        Require(ProfileEditHost.Content is Button edit && AutomationProperties.GetName(edit) == "Edit profile",
+            "The own Profile header should offer the symbolic profile editor");
+        Press((Button)ProfileEditHost.Content!);
         await WaitFor(() => ActiveModDialog is { } shown &&
             shown.GetVisualDescendants().OfType<SocialAvatarView>().Any(),
-            "The titlebar menu did not open an editable profile.");
+            "The profile page did not open editing.");
         dialog = ActiveModDialog!;
-        Capture(Path.Combine(captures, "social-profile-from-menu.png"));
         Press(AvatarAction("Remove avatar"));
         Press(ActionNamed("Save profile"));
         await WaitFor(() => VisibleStatus("Profile saved.") && _socialAvatar == null,
@@ -236,8 +247,10 @@ internal sealed partial class Launcher
         await WaitFor(() => FieldNamed("Private sign-in number") != null, "The expired account did not reopen sign-in.");
         FieldNamed("Private sign-in number")!.Text = copiedNumber;
         Press(ActionNamed("Sign in"));
-        await WaitFor(() => _socialSession != null, "Could not restore an active session to test the Social switch.");
-        dialog.Close();
+        await WaitFor(() => _socialSession != null && _page == Page.CommunityProfile && !DialogHost.HasModal,
+            "Could not restore an active session and return to the full profile.");
+        Navigate(Page.SocialSettings);
+        UpdateLayout();
         var toggle = SocialToggle();
         toggle.IsChecked = false;
         Require(!SocialEnabled && !SocialProfileButton.IsVisible && _socialSession == null &&

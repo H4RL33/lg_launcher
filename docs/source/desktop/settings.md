@@ -35,13 +35,17 @@ Renders Appearance, Library, and About. About places release notes for the insta
 
 `CompactToggle` builds caption-free switches for settings, mod dialogs, and RSS subscription rows. The switch track occupies the full width of the control so it aligns with neighbouring buttons at the end of a row.
 
-`SettingsActionRow` and `AddSettingsActionRow` align actions to the right of their labels and insert a rule between consecutive rows. Mods and Storage share these builders.
+`SettingsActionRow` and `AddSettingsActionRow` align actions to the right and insert a rule between consecutive rows. `SettingsGameDetails` gives Managed installations and Archived games the same game icon frame, fallback symbol, and title layout.
 
 Library → Game Details contains the Windows **Theme music** toggle, off by default. When enabled, game details play a local custom or matched Steam soundtrack track while the launcher is active. [Theme music](steam.md)
 
-Library → General enables playtime tracking on new and existing profiles by default. Turning it off hides duration statistics and playtime sorts while keeping launch dates. The compact trash button sits at the right edge and shares the symbolic delete styling used in Mods. It opens the shared destructive confirmation and saves the cleared durations as one profile change.
+Library → General enables playtime tracking on new and existing profiles by default. Turning it off hides duration statistics and playtime sorts while keeping launch dates. Sidebar sections using a playtime sort return to A–Z. The compact trash button sits at the right edge and shares the symbolic delete styling used in Mods. It opens the shared destructive confirmation and saves the cleared durations as one profile change.
 
 Library → Game Tiles controls the mod indicator and playtime caption independently. Both default to visible. Disabling playtime tracking hides the caption and temporarily disables its visibility switch. Columns sets a maximum of one through ten. Minimum width selects a tile-width threshold from 32 to 256 px. Fresh and existing profiles default to six columns and 120 px. The layout subtracts a column at each successive threshold and restores columns as the view widens. At extremely narrow widths one tile can use the available space.
+
+Library → Game Tiles also controls blur on unfinished download artwork. It defaults to on at 50% of the original effect, with 25%, 50%, 75%, and 100% choices. Turning it off disables the strength picker and keeps its value for the next time the effect is enabled. Downloading tiles continue to reveal colour and show progress.
+
+Library → Collection Tiles uses the same columns and minimum-width pickers for the Collections overview. It has separate saved values and defaults to a ten-column limit and 162 px minimum width on fresh and existing profiles. Collection width presets start at 120 px so a caption and dynamic badge can fit. The overview reduces columns when needed, keeps each card at 5:4, and can use the available space for a single column.
 
 Library → Game Details → Date format uses a compact, right-aligned picker. It defaults to Numeric and applies to Last Launched. Friendly uses the local date and an abbreviated month with the day, adding the year for earlier calendar years.
 
@@ -64,13 +68,17 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
 
-The Game archives section configures the destination, algorithm, effort, and Windows restore ownership defaults for lossless game archives. It also lists archived games with original and compressed sizes and a Restore action. [Game archives](archives.md)
+Game archives configures the destination, algorithm, effort, compression memory and Windows restore ownership defaults. The separate Archived games section shows original and compressed sizes and offers Move and Restore. [Game archives](archives.md)
 
-Builds the Storage destination in Settings. The volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. It uses theme brushes, an accessible name, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
+Builds the Storage destination in Settings. The profile volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. Each other volume with a recorded archive adds its own drive-labelled bar with Game archives, Other, and Free space. Bars use theme brushes, accessible names, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
 
 The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
 
+The bordered trash action beside the artwork savings opens the shared destructive confirmation when there are optimized downloads. Deletion pauses the optimizer, removes entries that still match their size-reducing receipts, and invalidates the affected card, backdrop, logo, and icon caches. Views can fetch artwork again as needed. The saved optimization preference continues to apply to newly downloaded images.
+
 The worker retries Windows sharing and access errors up to three times with a half-second delay between attempts because a file lock can cause either error. Disabling optimization, starting a game, or closing the launcher cancels pending retries. The next scan can pick up files whose locks lasted through all attempts.
+
+The SteamGridDB row opens the API key setup for on-demand browsing from Manage metadata. It shows whether a key is saved and supports replacing or removing it. [SteamGridDB artwork](steam.md#avalonialglauncherdesktoplaunchersteamgriddbcs)
 
 [Storage settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Storage.cs) · [Artwork optimization](steam.md#avalonialglauncherdesktopartworkoptimizercs)
 
@@ -107,11 +115,13 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 The launcher publishes its selected font through the application styles so native popups, dialog fields, editable suggestions, menus and footer fly-outs use the same family. A local font choice still takes precedence for content such as RSS code. Choice menus and collection rule suggestions use the same panel and row padding tokens.
 
-The shared game menu offers Archive for eligible installed titles and Restore for archived titles. The Archive dialog starts with the Storage defaults and accepts independent choices for the current title. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
+Portrait and Recently played cards defer creating the menu items until first open. Each opening updates Steam refresh and archive availability. The shared game menu offers Archive for eligible installed titles and Restore for archived titles. The Archive dialog starts with the Storage defaults and accepts independent choices for the current title. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
 
 Centralises modal opening and field layout, font selection and popup font resources, first-run usage acknowledgement, confirmation and notice dialogs, folder and game editing, and shared game menu actions. Editing and asynchronous Steam lookups stay inside the modal until the user saves or cancels. Executable and library folder choices use the internal [file and folder picker](web.md#avalonialglauncherdesktoplauncherwebfilespickercs).
 
 When a game save fails, Add game and Edit game keep the draft open and show a retry message in the form. The previous library and ignored paths are restored, and the discovery list and Steam retry state change only after a successful save.
+
+The launch-file picker and validation accept existing `.exe`, `.cmd`, `.ps1`, and `.bat` files. Mod setup uses its own executable-only filter for rendering targets.
 
 While signed in with activity sharing enabled, Add game saves a pending Social milestone alongside the new game. Failed saves restore the outbox with the previous library. [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 

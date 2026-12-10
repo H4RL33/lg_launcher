@@ -81,6 +81,7 @@ internal sealed partial class Launcher
                 {
                     var scroll = FooterFlyoutScroll()
                         ?? throw new InvalidOperationException("The notification history did not provide a scrollable viewport.");
+                    await VerifyFooterWheel(scroll, History().Children.OfType<Button>().First());
                     scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
                     Require(scroll.Offset.Y > 0, "The narrow notification history did not scroll to the last row.");
                     Capture(Path.Combine(captures, $"notifications-scrolled-{captureWidth}.png"));
@@ -139,6 +140,36 @@ internal sealed partial class Launcher
 
         StackPanel History() => StatusFlyout.Content as StackPanel ??
             throw new InvalidOperationException("The notification history content is missing.");
+    }
+
+    private async Task VerifyFooterWheel(ScrollViewer scroll, Control source)
+    {
+        if (SmoothScroll.GetSystemWheelUnits(horizontal: false) == 0) return;
+        var previousMotion = Classes.Contains("lg-motion");
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        try
+        {
+            Classes.Set("lg-motion", true);
+            scroll.Offset = default;
+            Wheel();
+            Require(scroll.Offset.Y == 0, "The notification wheel jumped immediately with motion enabled.");
+            await WaitFor(() => scroll.Offset.Y > 0, "The notification wheel did not move the fly-out.");
+
+            SmoothScroll.Cancel(scroll);
+            Classes.Set("lg-motion", false);
+            scroll.Offset = default;
+            Wheel();
+            Require(scroll.Offset.Y > 0, "The notification wheel did not scroll immediately with Reduce Motion.");
+        }
+        finally
+        {
+            SmoothScroll.Cancel(scroll);
+            Classes.Set("lg-motion", previousMotion);
+        }
+
+        void Wheel() => source.RaiseEvent(new PointerWheelEventArgs(
+            source, pointer, TopLevel.GetTopLevel(source) ?? this, default, 0, new PointerPointProperties(),
+            KeyModifiers.None, new Vector(0, -1)));
     }
 
     private async Task VerifyLauncherModals(Game game, string preview)
@@ -234,7 +265,7 @@ internal sealed partial class Launcher
             Require(gameTitlePosition.X >= headingPosition.X + heading.Bounds.Width &&
                 Math.Abs(metadata.Bounds.Width - gameTitlePosition.X - gameTitle.Bounds.Width - headingPosition.X) < 1 &&
                 VerticallyCentred(heading, gameTitle, metadata), "The game title was not aligned at the right of the metadata heading.");
-            foreach (var field in uploads.Take(3))
+            foreach (var field in uploads.Where(field => field.FileLabel != "Theme music"))
             {
                 var fieldLabels = field.GetVisualDescendants().OfType<TextBlock>().ToArray();
                 var fieldHeading = fieldLabels.Single(text => text.Text == field.FileLabel);
@@ -243,15 +274,31 @@ internal sealed partial class Launcher
                     $"The recommendation for {field.FileLabel} was not centred beside its heading.");
             }
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"manage-metadata-{size.Item1}.png"));
+            if (size.Item1 == 730)
+            {
+                var mediaScroll = metadata.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Single(control => ReferenceEquals(control.Content, metadata.Body));
+                Require(mediaScroll.Extent.Height > mediaScroll.Viewport.Height && mediaScroll.Extent.Width <= mediaScroll.Viewport.Width + 1,
+                    "The narrow metadata body did not scroll vertically within the modal.");
+                mediaScroll.Offset = new Vector(0, mediaScroll.Extent.Height - mediaScroll.Viewport.Height);
+                await Task.Delay(85);
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, "manage-metadata-730-scrolled.png"));
+                mediaScroll.Offset = default;
+            }
         }
-        Require(uploads.Select(field => field.FileLabel).SequenceEqual(["Backdrop artwork", "Portrait artwork", "Game logo", "Theme music"]),
+        Require(uploads.Select(field => field.FileLabel)
+            .SequenceEqual(["Backdrop artwork", "Portrait artwork", "Game logo", "Game icon", "Theme music"]),
             "Manage metadata did not show upload controls for all supported media.");
-        var advice = uploads.Take(3).Select(field => field.GetVisualDescendants().OfType<TextBlock>()
+        var advice = uploads.Take(4).Select(field => field.GetVisualDescendants().OfType<TextBlock>()
             .Single(text => text.Text?.Contains("recommended", StringComparison.Ordinal) == true).Text).ToArray();
         Require(advice[0]!.Contains("16:9", StringComparison.Ordinal) && advice[1]!.Contains("2:3", StringComparison.Ordinal) &&
-            advice[2]!.Contains("transparent PNG", StringComparison.Ordinal), "The image fields did not explain their recommended sizes or format.");
+            advice[2]!.Contains("transparent PNG", StringComparison.Ordinal) && advice[3]!.Contains("256 × 256", StringComparison.Ordinal),
+            "The image fields did not explain their recommended sizes or format.");
         var logoPosition = metadata.GetVisualDescendants().OfType<NumericUpDown>().SingleOrDefault();
         Require(logoPosition is { Value: 50 }, "Manage metadata did not default the Recently played logo position to centre.");
+        var iconField = uploads.Single(field => field.FileLabel == "Game icon");
+        Require(logoPosition!.TranslatePoint(default, iconField) is { Y: > 0 },
+            "The logo position control interrupted the image fields.");
         logoPosition!.Value = 25;
         metadata.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitFor(() => !metadata.IsAttachedToVisualTree(), "Saving the logo position did not close Manage metadata.");
@@ -321,8 +368,11 @@ internal sealed partial class Launcher
 
         var restoreSize = (Width, Height);
         var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) };
+        var scripts = new[] { ".cmd", ".ps1", ".bat" }.Select(extension =>
+            Path.Combine(Program.DataDirectory, "Launch fixture" + extension)).ToArray();
         try
         {
+            foreach (var script in scripts) File.WriteAllText(script, "");
             foreach (var size in sizes)
             {
                 (Width, Height) = size;
@@ -330,23 +380,27 @@ internal sealed partial class Launcher
                 var picker = await OpenPicker();
                 var address = picker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath");
                 var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
-                await WaitFor(() => entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == candidate),
-                    "Browse did not load the current executable's folder.");
+                await WaitFor(() => new[] { candidate }.Concat(scripts).All(path =>
+                    entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == path)),
+                    "Browse did not list executables and launch scripts from the current executable's folder.");
                 Require(address.Text == Program.DataDirectory &&
                     entries.Items.OfType<WebFileEntry>().Where(entry => !entry.IsFolder)
-                        .All(entry => entry.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)),
+                        .All(entry => GameSessions.IsLaunchFile(entry.FullPath)),
                     "The executable picker did not use the editor's start folder and file filter.");
-                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == candidate);
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == scripts[^1]);
                 var choose = picker.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Use this file"));
                 await WaitFor(() => choose.IsEnabled, "Selecting an executable did not enable confirmation.");
                 UpdateLayout();
                 var addressBar = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                var newDirectory = addressBar.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == "WebFilesCreateDirectory");
                 Require(addressBar.TranslatePoint(default, picker) is { Y: >= 0 and <= 1 } &&
                     !picker.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                         label.Text == "Choose a game executable" && label.IsEffectivelyVisible),
                     "The file picker reserved space for a title above its address bar.");
-                Require(FitsPicker(address, picker) && FitsPicker(choose, picker),
-                    $"The executable picker's address or confirmation was clipped at {size.Width} DIPs.");
+                Require(FitsPicker(address, picker) && FitsPicker(choose, picker) &&
+                    FitsPicker(newDirectory, picker) && newDirectory.IsEnabled,
+                    $"The executable picker's address, New Directory, or confirmation was unavailable at {size.Width} DIPs.");
                 Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-file-picker-{size.Width}.png"));
 
                 if (size != sizes[^1])
@@ -354,14 +408,28 @@ internal sealed partial class Launcher
                     DialogHost.DismissTop();
                     continue;
                 }
+
+                newDirectory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var prompt = DialogHost.Children.OfType<ModalDialog>().Single(dialog => dialog != picker && dialog != editor);
+                const string directoryName = "Picker test folder";
+                prompt.Body.GetVisualDescendants().OfType<TextBox>().Single().Text = directoryName;
+                prompt.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Create"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var created = Path.Combine(Program.DataDirectory, directoryName);
+                await WaitFor(() => Directory.Exists(created) && entries.Items.OfType<WebFileEntry>()
+                        .Any(entry => entry.FullPath == created && entry.IsFolder),
+                    "The executable picker toolbar did not create and display the folder.");
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == scripts[^1]);
+                await WaitFor(() => choose.IsEnabled, "The executable picker could not select a file after creating a directory.");
                 choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitFor(() => executable.Text == candidate, "The selected executable did not populate the draft.");
+                await WaitFor(() => executable.Text == scripts[^1], "The selected launch script did not populate the draft.");
                 Require(editor.IsEffectivelyEnabled && game.Path == originalPath,
                     "Selecting an executable closed the editor or changed the saved game before confirmation.");
             }
         }
         finally
         {
+            foreach (var script in scripts) File.Delete(script);
             (Width, Height) = restoreSize;
             executable.Text = originalPath;
             UpdateLayout();

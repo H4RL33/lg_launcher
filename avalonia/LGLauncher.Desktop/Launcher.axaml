@@ -18,10 +18,31 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="ListBox.sidebar-list">
+            <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                    <ItemsPresenter Name="PART_ItemsPresenter">
+                        <ItemsPresenter.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <local:SidebarRowPanel RowHeight="{StaticResource LG.SidebarRowHeight}"/>
+                            </ItemsPanelTemplate>
+                        </ItemsPresenter.ItemsPanel>
+                    </ItemsPresenter>
                 </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.sidebar-list ListBoxItem">
+            <Setter Property="ClipToBounds" Value="True"/>
+        </Style>
+        <Style Selector="ListBox.sidebar-game-list">
+            <Setter Property="ItemTemplate">
+                <DataTemplate x:CompileBindings="False">
+                    <StackPanel>
+                        <lg:LibraryRow Title="{Binding Title}" Icon="{Binding SidebarIcon}"/>
+                        <TextBlock Text="{Binding TransferStatus}" IsVisible="{Binding HasTransfer}"
+                                   Margin="28,0,4,3" Classes="lg-muted" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </DataTemplate>
             </Setter>
         </Style>
         <Style Selector="TextBlock.sidebar-heading">
@@ -97,31 +118,10 @@
                         </UniformGrid>
                         <StackPanel Grid.Row="1" x:Name="SidebarLists">
                             <ContentControl x:Name="LibrarySectionHeader"/>
-                            <Border x:Name="LibrarySectionClip" ClipToBounds="True">
+                            <Border x:Name="LibrarySectionClip">
                                 <Grid x:Name="LibrarySection" RowDefinitions="*,Auto" VerticalAlignment="Top">
-                                    <ListBox x:Name="LibraryGames" Classes="lg sidebar-list" AutomationProperties.Name="Library games"
-                                             ContainerPrepared="PrepareTransferGameRow">
-                                        <ListBox.Template>
-                                            <ControlTemplate>
-                                                <ItemsPresenter Name="PART_ItemsPresenter">
-                                                    <ItemsPresenter.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <local:SidebarGamePanel RowHeight="{StaticResource LG.SidebarRowHeight}"/>
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsPresenter.ItemsPanel>
-                                                </ItemsPresenter>
-                                            </ControlTemplate>
-                                        </ListBox.Template>
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate x:CompileBindings="False">
-                                                <StackPanel>
-                                                    <lg:LibraryRow Title="{Binding Title}" Icon="{Binding SidebarIcon}"/>
-                                                    <TextBlock Text="{Binding TransferStatus}" IsVisible="{Binding HasTransfer}"
-                                                               Margin="28,0,4,3" Classes="lg-muted" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
+                                    <ListBox x:Name="LibraryGames" Classes="lg sidebar-list sidebar-game-list"
+                                             AutomationProperties.Name="Library games" ContainerPrepared="PrepareTransferGameRow"/>
                                     <TextBlock x:Name="LibraryEmpty" Text="No games yet" Classes="lg-muted" Margin="8,6,0,0"/>
                                     <Button Grid.Row="1" x:Name="AddGame" Classes="lg quiet nav" AutomationProperties.Name="Add new game">
                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -134,7 +134,7 @@
                             <Border Padding="0,12,0,0">
                                 <ContentControl x:Name="CollectionsSectionHeader"/>
                             </Border>
-                            <Border x:Name="CollectionsSectionClip" ClipToBounds="True">
+                            <Border x:Name="CollectionsSectionClip">
                                 <Grid x:Name="CollectionsSection" RowDefinitions="*,Auto" VerticalAlignment="Top">
                                     <ListBox x:Name="LibraryCollections" Classes="lg sidebar-list" AutomationProperties.Name="Library collections"
                                              ContainerPrepared="PrepareCollectionRow">
@@ -151,6 +151,16 @@
                                             <TextBlock Text="Add new" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
+                                </Grid>
+                            </Border>
+                            <Border Padding="0,12,0,0">
+                                <ContentControl x:Name="ArchivedSectionHeader"/>
+                            </Border>
+                            <Border x:Name="ArchivedSectionClip">
+                                <Grid x:Name="ArchivedSection" VerticalAlignment="Top">
+                                    <ListBox x:Name="ArchivedGames" Classes="lg sidebar-list sidebar-game-list"
+                                             AutomationProperties.Name="Archived games" ContainerPrepared="PrepareTransferGameRow"/>
+                                    <TextBlock x:Name="ArchivedEmpty" Text="No archived games" Classes="lg-muted" Margin="8,6,0,0"/>
                                 </Grid>
                             </Border>
                         </StackPanel>
@@ -183,10 +193,19 @@
                                     <WrapPanel ItemSpacing="23" LineSpacing="5" Margin="0,3,0,6">
                                         <StackPanel x:Name="PlaytimeDetail" Spacing="4"><TextBlock Text="PLAYTIME" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="Playtime" FontWeight="SemiBold"/></StackPanel>
                                         <StackPanel Spacing="4"><TextBlock Text="LAST LAUNCHED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="LastPlayed" FontWeight="SemiBold"/></StackPanel>
-                                        <StackPanel x:Name="SteamAppId" Spacing="4" IsVisible="False" IsHitTestVisible="False">
-                                            <TextBlock Text="STEAM APP ID" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
-                                            <TextBlock x:Name="SteamLabel" FontWeight="SemiBold"/>
-                                        </StackPanel>
+                                        <Button x:Name="SteamAppId" Classes="lg quiet" IsVisible="False"
+                                                Padding="0" MinHeight="0" Margin="-1"
+                                                HorizontalContentAlignment="Left" VerticalContentAlignment="Top"
+                                                ToolTip.Tip="Open in SteamDB" Click="OpenSteamDbPage">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="STEAM APP ID" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="SteamLabel" Foreground="{DynamicResource LG.Text}" FontWeight="SemiBold"/>
+                                                    <lg:SymbolIcon Data="{DynamicResource LG.Icon.ExternalLink}" Width="12" Height="12"
+                                                                   VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Button>
                                         <StackPanel Spacing="4">
                                             <TextBlock Text="MODDED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/>
                                             <TextBlock x:Name="ModdedStatus" FontWeight="SemiBold"/>
@@ -231,10 +250,17 @@
                 <ScrollViewer x:Name="ContentScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="27,20,27,25" Spacing="16">
                         <StackPanel Spacing="6">
+                            <ContentControl x:Name="CommunityPostBackHost" HorizontalAlignment="Left" Margin="0,0,0,4" IsVisible="False"/>
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="PageTitle" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold" TextWrapping="Wrap"/>
+                                <StackPanel x:Name="ProfilePageHeader" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="4" IsVisible="False">
+                                    <TextBlock Text="Profile" Classes="page-title full-width" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold"/>
+                                    <ContentControl x:Name="ProfileEditHost" VerticalAlignment="Center"/>
+                                </StackPanel>
                                 <Button x:Name="RequestModButton" Grid.Column="1" Classes="lg" Margin="12,0,0,0" VerticalAlignment="Center"
                                         Content="Request a mod" IsVisible="False"/>
+                                <Button x:Name="CommunityCreateButton" Grid.Column="1" Classes="lg primary" Margin="12,0,0,0"
+                                        VerticalAlignment="Center" Content="+ Create" AutomationProperties.Name="Create post" IsVisible="False"/>
                             </Grid>
                             <TextBlock x:Name="ModRequestScope" Classes="lg-muted" TextWrapping="Wrap" IsVisible="False"
                                        Text="Loosey Launcher accepts requests only for game-agnostic mods that work across multiple games. For granular, per-game mod management, use a dedicated tool like Vortex."/>
@@ -280,33 +306,37 @@
             </Grid>
         </Grid>
         <Border Grid.Row="2" x:Name="StatusSurface" Classes="artwork-chrome" BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="10,0,10,0">
-                <Button x:Name="OpenReviews" Classes="lg quiet" MinHeight="24" Padding="7,2" AutomationProperties.Name="Items for review" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="10,0,10,0">
+                <Button x:Name="ManageLibraryWatch" Classes="lg quiet" MinHeight="24" Padding="7,2"
+                        AutomationProperties.Name="Manage library folder" VerticalAlignment="Center">
+                    <lg:StatusIndicator x:Name="FolderWatchStatus" Label="No folder watched"/>
+                </Button>
+                <Button Grid.Column="1" x:Name="OpenReviews" Classes="lg quiet" MinHeight="24" Padding="7,2"
+                        AutomationProperties.Name="Items for review" VerticalAlignment="Center">
                     <TextBlock x:Name="ReviewCount" Classes="lg-muted"/>
                 </Button>
-                <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                    <TextBlock x:Name="StatusText" Classes="lg-muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                     <ProgressBar x:Name="UpdateDownloadProgress" Grid.Column="1" Width="65" Height="5" IsVisible="False"
                                  AutomationProperties.Name="Update download progress" VerticalAlignment="Center"/>
                     <Button x:Name="UpdateAction" Grid.Column="2" Classes="lg" MinHeight="24" Padding="7,2" IsVisible="False"
                             VerticalAlignment="Center"/>
                 </Grid>
-                <TextBlock Grid.Column="2" x:Name="GameCount" Classes="lg-muted" VerticalAlignment="Center"/>
-                <Button Grid.Column="3" x:Name="OpenNotifications" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
+                <TextBlock Grid.Column="3" x:Name="GameCount" Classes="lg-muted" VerticalAlignment="Center"/>
+                <Button Grid.Column="4" x:Name="OpenNotifications" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
                         VerticalAlignment="Center" AutomationProperties.Name="Notifications">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <ContentControl x:Name="NotificationIcon" VerticalAlignment="Center"/>
                         <TextBlock x:Name="NotificationCount" Classes="lg-muted" VerticalAlignment="Center" IsVisible="False"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="4" x:Name="OpenOperations" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
+                <Button Grid.Column="5" x:Name="OpenOperations" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
                         VerticalAlignment="Center" AutomationProperties.Name="Operations" ToolTip.Tip="Operations">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <lg:SymbolIcon Data="{DynamicResource LG.Icon.Operations}" Width="17" Height="17"/>
                         <TextBlock x:Name="ActiveOperationCount" Classes="lg-muted" VerticalAlignment="Center" IsVisible="False"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="5" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
+                <Button Grid.Column="6" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
                         VerticalAlignment="Center" AutomationProperties.Name="Support Loosey Launcher on Ko-fi" ToolTip.Tip="Support Loosey Launcher on Ko-fi">
                     <lg:SymbolIcon Data="{DynamicResource LG.Icon.KoFi}" Width="17" Height="17"/>
                 </Button>

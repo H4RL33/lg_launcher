@@ -17,7 +17,7 @@ The Windows production build enters through `Program.Main`, then Avalonia's clas
 | [Notifications](notifications.md) | History, event deduplication, and Windows delivery. |
 | [Operations](operations.md) | Shared status-bar fly-out, operation progress, estimates, and cancellation. |
 | [Loosey Overlay](capture.md) | App Behaviour opt-in, foreground shortcut, and local SDR and HDR screenshots. |
-| [Community Hub and captures](community.md) | Game hubs, local capture browsing, screenshot posting and account notifications. |
+| [Community Hub and captures](community.md) | Full-page game hubs, catalogue matching, post composer, reviews, and local captures. |
 | [Social Tools](social.md) | Optional account enrollment, sign-in, profile editing, and isolated verification. |
 | [Official updates](updates.md) | Feed validation, download, Windows executable replacement, or rollback. |
 | [Desktop verification](verification.md) | Isolated profile fixtures, visual smoke tests, the updater test worker, and the [controlled torrent fixture](web.md#avalonialglauncherdesktoptorrentpauseverificationcs). |

@@ -45,6 +45,7 @@ public sealed class LibraryRow : TemplatedControl
 public sealed class GameCard : TemplatedControl
 {
     public const double PlaytimeCaptionHeight = 13;
+    public static Thickness PortraitInset { get; } = new(1);
 
     public static readonly StyledProperty<string> TitleProperty =
         AvaloniaProperty.Register<GameCard, string>(nameof(Title), "");
@@ -58,6 +59,14 @@ public sealed class GameCard : TemplatedControl
         AvaloniaProperty.Register<GameCard, bool>(nameof(IsArchived));
     public static readonly StyledProperty<IImage?> ArtworkProperty =
         AvaloniaProperty.Register<GameCard, IImage?>(nameof(Artwork));
+    public static readonly StyledProperty<IImage?> MonochromeArtworkProperty =
+        AvaloniaProperty.Register<GameCard, IImage?>(nameof(MonochromeArtwork));
+    public static readonly StyledProperty<IImage?> DisplayedArtworkProperty =
+        AvaloniaProperty.Register<GameCard, IImage?>(nameof(DisplayedArtwork));
+    public static readonly StyledProperty<double?> DownloadProgressProperty =
+        AvaloniaProperty.Register<GameCard, double?>(nameof(DownloadProgress));
+    public static readonly StyledProperty<IBrush?> DownloadProgressBrushProperty =
+        AvaloniaProperty.Register<GameCard, IBrush?>(nameof(DownloadProgressBrush));
     public static readonly StyledProperty<Stretch> ArtworkStretchProperty =
         AvaloniaProperty.Register<GameCard, Stretch>(nameof(ArtworkStretch), Stretch.UniformToFill);
     public static readonly StyledProperty<double> ArtworkHeightProperty =
@@ -78,11 +87,36 @@ public sealed class GameCard : TemplatedControl
     public void SizeArtworkForWidth(double width)
     {
         if (!double.IsFinite(width) || width <= 2) return;
-        ArtworkHeight = PortraitHeight(width);
+        ArtworkHeight = ArtworkHeightForWidth(width);
         PseudoClasses.Set(":compact", width < 64);
     }
 
-    public static double PortraitHeight(double width) => Math.Max(0, (width - 2) * 1.5);
+    public static double PortraitHeight(double width) => ArtworkHeightForWidth(width) + PortraitInset.Top + PortraitInset.Bottom;
+
+    private static double ArtworkHeightForWidth(double width) => Math.Max(0, (width - PortraitInset.Left - PortraitInset.Right) * 1.5);
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        // Fluent's horizontal style has a 200-DIP minimum. The bar must fit narrower portraits.
+        if (e.NameScope.Find<ProgressBar>("DownloadProgressBar") is { } progress)
+            progress.MinWidth = 0;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DisplayedArtworkProperty)
+            PseudoClasses.Set(":has-artwork", DisplayedArtwork != null);
+        if (change.Property == DownloadProgressProperty)
+            PseudoClasses.Set(":downloading", DownloadProgress.HasValue);
+        if (change.Property != ArtworkProperty && change.Property != MonochromeArtworkProperty &&
+            change.Property != DownloadProgressProperty) return;
+
+        DisplayedArtwork = DownloadProgress is { } progress && Artwork is { } colour && MonochromeArtwork is { } monochrome
+            ? new ArtworkColourReveal(colour, monochrome, progress)
+            : Artwork;
+    }
 
     public string Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string Playtime { get => GetValue(PlaytimeProperty); set => SetValue(PlaytimeProperty, value); }
@@ -90,10 +124,39 @@ public sealed class GameCard : TemplatedControl
     public bool IsModded { get => GetValue(IsModdedProperty); set => SetValue(IsModdedProperty, value); }
     public bool IsArchived { get => GetValue(IsArchivedProperty); set => SetValue(IsArchivedProperty, value); }
     public IImage? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
+    public IImage? MonochromeArtwork { get => GetValue(MonochromeArtworkProperty); set => SetValue(MonochromeArtworkProperty, value); }
+    public IImage? DisplayedArtwork { get => GetValue(DisplayedArtworkProperty); private set => SetValue(DisplayedArtworkProperty, value); }
+    public double? DownloadProgress { get => GetValue(DownloadProgressProperty); set => SetValue(DownloadProgressProperty, value); }
+    public IBrush? DownloadProgressBrush { get => GetValue(DownloadProgressBrushProperty); set => SetValue(DownloadProgressBrushProperty, value); }
     public Stretch ArtworkStretch { get => GetValue(ArtworkStretchProperty); set => SetValue(ArtworkStretchProperty, value); }
     public double ArtworkHeight { get => GetValue(ArtworkHeightProperty); private set => SetValue(ArtworkHeightProperty, value); }
     public IBrush? ArtworkBackground { get => GetValue(ArtworkBackgroundProperty); set => SetValue(ArtworkBackgroundProperty, value); }
     public ICommand? OpenCommand { get => GetValue(OpenCommandProperty); set => SetValue(OpenCommandProperty, value); }
+}
+
+public sealed class ArtworkColourReveal(IImage colour, IImage monochrome, double progress) : IImage
+{
+    public Size Size => colour.Size;
+
+    public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
+    {
+        if (progress <= 0)
+        {
+            monochrome.Draw(context, sourceRect, destRect);
+            return;
+        }
+        if (progress >= 100)
+        {
+            colour.Draw(context, sourceRect, destRect);
+            return;
+        }
+
+        var revealed = destRect.Width * progress / 100;
+        var left = destRect.WithWidth(revealed);
+        var right = new Rect(destRect.X + revealed, destRect.Y, destRect.Width - revealed, destRect.Height);
+        using (context.PushClip(left)) colour.Draw(context, sourceRect, destRect);
+        using (context.PushClip(right)) monochrome.Draw(context, sourceRect, destRect);
+    }
 }
 
 public sealed class LandscapeGameCard : Button

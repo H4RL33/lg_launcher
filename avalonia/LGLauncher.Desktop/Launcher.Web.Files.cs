@@ -38,7 +38,7 @@ internal sealed partial class Launcher
 
     private sealed record WebFileListing(string? Folder, WebFileEntry[] Entries, string? SelectedFile, string Message, bool Readable = false);
     private sealed record WebFilesView(Grid Surface, Grid Listing, TextBox Path, ListBox Entries, TextBlock Message,
-        TextBlock SelectionMessage, Button Up, Button Open, WebFileActions Actions, WebQuickAccessView QuickAccess);
+        TextBlock SelectionMessage, Button Up, Button Open, Button NewDirectory, WebFileActions Actions, WebQuickAccessView QuickAccess);
 
     private sealed class WebFileActions(Func<string?> directory, Func<string> stagingRoot, Func<bool> isActive,
         Action<string, int> navigate, Action<WebFilesView, string, string?> reload, Func<bool> canGoBack, Action goBack)
@@ -56,7 +56,8 @@ internal sealed partial class Launcher
         public Action? OperationChanged { get; init; }
         public WebFileClipboard? Clipboard { get; set; }
 
-        public string? OperationFolder => !OperationPending && !Loading && Readable && IsActive() ? Directory() : null;
+        public bool CanModifyFolder => !OperationPending && !Loading && Readable;
+        public string? OperationFolder => CanModifyFolder && IsActive() ? Directory() : null;
     }
 
     private sealed class WebFileInProgressException : IOException;
@@ -126,13 +127,17 @@ internal sealed partial class Launcher
         Action? refreshFilesView = null;
         var refresh = WebIconButton("Refresh folder", "LG.Icon.Refresh", () => refreshFilesView?.Invoke());
         refresh.Name = "WebFilesRefresh";
+        Action? createDirectory = null;
+        var newDirectory = WebIconButton("New Directory", "LG.Icon.Plus", () => createDirectory?.Invoke());
+        newDirectory.Name = "WebFilesCreateDirectory";
+        newDirectory.IsEnabled = false;
         var open = WebIconButton("Open file", "LG.Icon.ExternalLink", () =>
         {
             if (_webFilesView is { } view) _ = OpenWebFile(view);
         });
         open.Name = "WebFilesOpen";
         open.IsEnabled = false;
-        var address = WebTableAddressBar("WebFilesAddressBar", path, [up, refresh], picking ? [go] : [go, open]);
+        var address = WebTableAddressBar("WebFilesAddressBar", path, [up, refresh], picking ? [go, newDirectory] : [go, open, newDirectory]);
         var selectionMessage = Label("This download is still in progress.", muted: true);
         selectionMessage.IsVisible = false;
         selectionMessage.Margin = new Thickness(10, 6);
@@ -221,7 +226,8 @@ internal sealed partial class Launcher
             RowDefinitions = new RowDefinitions("Auto,*"),
             Children = { address, body }
         };
-        var filesView = new WebFilesView(surface, listing, path, entries, message, selectionMessage, up, open, actions, quickAccess);
+        var filesView = new WebFilesView(surface, listing, path, entries, message, selectionMessage, up, open, newDirectory, actions, quickAccess);
+        createDirectory = () => _ = CreateWebDirectory(filesView);
         refreshFilesView = picking
             ? () =>
             {
@@ -435,6 +441,7 @@ internal sealed partial class Launcher
             if (ReferenceEquals(_webFilesLoading, loading))
             {
                 view.Actions.Loading = false;
+                view.NewDirectory.IsEnabled = view.Actions.CanModifyFolder;
                 _webFilesLoading = null;
                 _webFilesRequestedLocation = null;
             }
@@ -448,6 +455,7 @@ internal sealed partial class Launcher
         CancelMotion(view.Listing);
         view.Path.Text = location;
         view.Up.IsEnabled = false;
+        view.NewDirectory.IsEnabled = false;
         view.Entries.ItemsSource = null;
         view.Message.Text = "Reading folder…";
         view.Message.IsVisible = true;
@@ -799,20 +807,6 @@ internal sealed partial class Launcher
             };
         }
 
-        if (path.Contains('"') || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
-            path.Split(Path.DirectorySeparatorChar).Any(segment => segment.EndsWith(' ') || segment.EndsWith('.')))
-        {
-            throw new ArgumentException("Choose a standard Windows file path.", nameof(path));
-        }
-
-        // Cmd expands this quoted variable once, so any percent signs in the path stay literal.
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
-        {
-            Arguments = "/d /v:off /s /c \"\"%LG_LAUNCHER_BATCH_PATH%\"\"",
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = false
-        };
-        start.Environment["LG_LAUNCHER_BATCH_PATH"] = path;
-        return start;
+        return GameSessions.BatchStartInfo(path);
     }
 }

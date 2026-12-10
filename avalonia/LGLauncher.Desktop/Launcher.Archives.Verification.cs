@@ -18,12 +18,16 @@ internal sealed partial class Launcher
         var root = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(preview)!, "archive-fixture")).FullName;
         await VerifyOperationsFlyout(root);
         await VerifyArchiveGameplayPause(root);
+        await VerifyArchiveQueue(root);
         var games = Directory.CreateDirectory(Path.Combine(root, "games")).FullName;
         var install = Directory.CreateDirectory(Path.Combine(games, "Fixture")).FullName;
         var archives = Directory.CreateDirectory(Path.Combine(root, "archives")).FullName;
         var executable = Path.Combine(install, "fixture.exe");
         var payload = "fixture executable"u8.ToArray();
         File.WriteAllBytes(executable, payload);
+        var zoneIdentifier = "[ZoneTransfer]\r\nZoneId=3\r\n"u8.ToArray();
+        if (OperatingSystem.IsWindows())
+            File.WriteAllBytes(executable + ":Zone.Identifier", zoneIdentifier);
         var sample = _library.Games.First();
         var game = new Game
         {
@@ -72,6 +76,33 @@ internal sealed partial class Launcher
         Require(ownerDefault.IsChecked == false, "The owner default was enabled on an existing profile.");
         ownerDefault.IsChecked = true;
         Require(_store.Load().Preferences.ArchiveUseCurrentOwner, "Storage did not save the owner default.");
+        var memoryDefault = ArchiveButton(PageBody, "Default compression memory budget");
+        Require(AutomationProperties.GetHelpText(memoryDefault) == "Current value 2 GiB", "The compression budget did not default to 2 GiB.");
+        await ChoosePreference(memoryDefault, "Use system memory");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == GameArchiveCompression.SystemMemoryBudget,
+            "Storage did not save the system memory option.");
+        await SelectPreferenceOption(memoryDefault, "Custom…");
+        await WaitFor(() => ActiveModDialog is { } editor &&
+            AutomationProperties.GetName(editor) == "Custom compression memory budget", "Custom did not open the archive budget editor.");
+        var budgetDialog = ActiveModDialog!;
+        var budgetField = budgetDialog.Body.GetVisualDescendants().OfType<TextBox>().Single(field =>
+            AutomationProperties.GetName(field) == "Compression memory in MiB");
+        budgetField.Text = Int32.MaxValue.ToString();
+        await WaitFor(() => budgetDialog.Body.Children.OfType<TextBlock>().Any(
+            label => label.Name == "ArchiveMemoryWarning" && label.IsVisible), "The custom budget did not warn below the memory reserve.");
+        foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
+        {
+            var size = FitVerificationWindow(requested.Item1, requested.Item2);
+            (Width, Height) = size;
+            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3, "The custom budget dialog did not resize.");
+            Capture(Path.Combine(root, $"archive-memory-warning-{size.Width}.png"));
+        }
+        budgetField.Text = "3072";
+        ArchiveSubmit(budgetDialog, "Apply");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == 3072 &&
+            AutomationProperties.GetHelpText(memoryDefault) == "Current value 3072 MiB", "Storage did not save the custom MiB budget.");
+        await ChoosePreference(memoryDefault, "4 GiB");
+        Require(_store.Load().Preferences.ArchiveMemoryMiB == 4096, "Storage did not save the compression budget.");
         var overrideWork = ShowArchiveOptions(game, install, hasManagedMods: false);
         var overrideDialog = ActiveModDialog!;
         var ownerOverride = ArchiveOwnerChoice(overrideDialog);
@@ -95,6 +126,17 @@ internal sealed partial class Launcher
             "The dialog did not start with the Storage compression defaults.");
         await ChoosePreference(algorithm, "LZMA2");
         await ChoosePreference(effort, "Balanced");
+        var memory = ArchiveButton(options, "Archive memory budget");
+        Require(AutomationProperties.GetHelpText(memory) == "Current value 4 GiB", "Archive did not use the saved compression budget.");
+        await SelectPreferenceOption(memory, "Custom…");
+        await WaitFor(() => ActiveModDialog is { } editor &&
+            AutomationProperties.GetName(editor) == "Custom compression memory budget", "Archive did not open the per-game budget editor.");
+        var perGameBudget = ActiveModDialog!;
+        perGameBudget.Body.GetVisualDescendants().OfType<TextBox>().Single(field =>
+            AutomationProperties.GetName(field) == "Compression memory in MiB").Text = "1536";
+        ArchiveSubmit(perGameBudget, "Apply");
+        await WaitFor(() => ActiveModDialog == options && AutomationProperties.GetHelpText(memory) == "Current value 1536 MiB",
+            "The Archive dialog did not apply the per-game custom budget.");
         var inPlace = ArchiveToggle(options);
         var destination = ArchiveButton(options, "Choose archive folder");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
@@ -120,11 +162,14 @@ internal sealed partial class Launcher
         Require(record.Algorithm == ArchiveAlgorithm.Lzma2 && record.OriginalSize == payload.Length && record.UseCurrentOwner &&
             Path.GetDirectoryName(record.File) == games && record.File.EndsWith(".looseyarchive", StringComparison.Ordinal) &&
             _library.Preferences.ArchiveAlgorithm == ArchiveAlgorithm.ZStandard &&
-            _library.Preferences.ArchiveEffort == ArchiveEffort.Fast && !_library.Preferences.ArchiveInPlace,
+            _library.Preferences.ArchiveEffort == ArchiveEffort.Fast && !_library.Preferences.ArchiveInPlace &&
+            _library.Preferences.ArchiveMemoryMiB == 4096,
             "The actual archive did not use the per-game overrides independently of Storage.");
         Require(game.Archive == record && _store.Load().Games.Single(item => item.Id == game.Id).Archive == record &&
             !Directory.Exists(install) && File.Exists(record.File) && game.CollectionIds.SequenceEqual(sample.CollectionIds),
             "The archive did not replace the installed files and persist the same library entry.");
+        Require(!_shownEntries.Any(entry => entry.Game == game) && _shownArchivedEntries.Any(entry => entry.Game == game),
+            "Archiving did not move the game from Library to Archived in the sidebar.");
         var backup = Directory.CreateDirectory(Path.Combine(root, "profile-backup")).FullName;
         File.Copy(Path.Combine(ArchiveProfile, "library.json.bak"), Path.Combine(backup, "library.json"));
         Require(new LibraryStore(backup).Load().Games.Single(item => item.Id == game.Id).Archive == record,
@@ -147,11 +192,22 @@ internal sealed partial class Launcher
             var expectedSizes = $"Original: {FormatWebTransferSize(payload.Length)} · Archive: {FormatWebTransferSize(new FileInfo(record.File).Length)}";
             await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == expectedSizes),
                 "Storage did not show the original game size and the actual archive length.");
+            var moveAction = ArchiveButton(PageBody, $"Move archive for {game.Title}");
+            var restoreAction = ArchiveButton(PageBody, $"Restore {game.Title}");
+            Require(moveAction.Content is SymbolIcon && !moveAction.Classes.Contains("quiet") &&
+                restoreAction.Classes.Contains("primary") &&
+                restoreAction.GetVisualDescendants().OfType<SymbolIcon>().Any(icon => Equals(icon.Data, this.FindResource("LG.Icon.Archive"))) &&
+                moveAction.FindAncestorOfType<Grid>()?.GetVisualDescendants().OfType<Border>()
+                    .Any(border => border.Classes.Contains("lg-game-icon")) == true,
+                "The archived game row did not use its icon, bordered Move, and primary Restore styles.");
             PageBody.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == expectedSizes).BringIntoView();
             await Task.Delay(40);
             Capture(Path.Combine(root, $"archived-games-{size.Width}.png"));
 
-            SelectGame(game);
+            ArchivedGames.SelectedItem = _shownArchivedEntries.Single(entry => entry.Game == game);
+            Require(_page == Page.Game && _game == game && LibraryGames.SelectedItem == null,
+                "Selecting a sidebar archive did not open its game page.");
+            ArchivedGames.ScrollIntoView(ArchivedGames.SelectedItem);
             await WaitFor(() => _detailsRequest == null && _artwork.Picture != null, "Archived detail artwork did not load.");
             Require(PlayActionLabel.Text == "Restore" && PlayGame.IsEnabled, "Archived game details did not offer Restore.");
             Require(IsGrayscale(_artwork.Picture!), "Archived detail artwork retained color.");
@@ -211,6 +267,25 @@ internal sealed partial class Launcher
         Require(!_store.Load().Preferences.ArchiveUseCurrentOwner && game.Archive == record,
             "Changing the owner default changed an existing archive.");
         UpdateLayout();
+        var previousArchive = record;
+        var archiveBytes = File.ReadAllBytes(previousArchive.File);
+        ArchiveButton(PageBody, $"Move archive for {game.Title}").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => ActiveModDialog is { } picker && AutomationProperties.GetName(picker) == "Move archive to folder",
+            "Move archive did not open the file picker.");
+        var movePicker = ActiveModDialog!;
+        movePicker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath").Text = archives;
+        movePicker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => movePicker.GetVisualDescendants().OfType<TextBox>().Any(field =>
+            field.Name == "LocalPickerPath" && field.Text == archives), "The archive move destination did not load.");
+        await AcceptArchivePicker("Move archive to folder");
+        await WaitFor(() => game.Archive != previousArchive && !_archiveOperation, "The archive did not move.");
+        record = previousArchive with { File = Path.Combine(archives, Path.GetFileName(previousArchive.File)) };
+        Require(game.Archive == record && !File.Exists(previousArchive.File) && File.ReadAllBytes(record.File).SequenceEqual(archiveBytes) &&
+            _store.Load().Games.Single(item => item.Id == game.Id).Archive == record,
+            "Moving the archive altered its data or failed to save its destination.");
+        DismissFooterFlyout();
+        UpdateLayout();
         var restore = ArchiveButton(PageBody, $"Restore {game.Title}");
         restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitFor(() => ActiveModDialog != null, "The archive confirmation did not open.");
@@ -220,9 +295,14 @@ internal sealed partial class Launcher
         Capture(Path.Combine(root, "restore-confirm.png"));
         ArchiveSubmit(ActiveModDialog!, "Restore");
         await WaitFor(() => game.Archive == null && !_archiveOperation, "Restore from Storage did not complete.");
+        Require(_shownEntries.Any(entry => entry.Game == game) && !_shownArchivedEntries.Any(entry => entry.Game == game),
+            "Restoring from Storage did not move the game back to Library in the sidebar.");
         Require(File.ReadAllBytes(executable).SequenceEqual(payload) && !File.Exists(record.File) &&
             _store.Load().Games.Single(item => item.Id == game.Id).Archive == null,
             "Restore did not recover the executable or clean up the archive.");
+        if (OperatingSystem.IsWindows())
+            Require(File.ReadAllBytes(executable + ":Zone.Identifier").SequenceEqual(zoneIdentifier),
+                "Restore from Storage did not recover the Mark of the Web.");
         await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "No archived games."),
             "The archived games list did not refresh after restoring the game.");
         File.Copy(Path.Combine(ArchiveProfile, "library.json.bak"), Path.Combine(backup, "library.json"), overwrite: true);
@@ -245,14 +325,7 @@ internal sealed partial class Launcher
             throw new InvalidOperationException("Files accepted a game executable during the archive operation.");
         }
         catch (IOException) { }
-        var cancel = ((Control)StatusFlyout.Content!).GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(button => Equals(button.Content, "Cancel"));
-        if (cancel == null)
-        {
-            StatusFlyout.UpdateLayout();
-            cancel = ((Control)StatusFlyout.Content!).GetVisualDescendants().OfType<Button>()
-                .First(button => Equals(button.Content, "Cancel") && button.IsVisible);
-        }
+        var cancel = _footerOperationRows[_footerOperations.Single(item => !item.Finished && item.Target == game.Title)].Cancel;
         cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await canceledWork;
         Require(game.Archive == null && File.ReadAllBytes(executable).SequenceEqual(payload) &&
@@ -297,6 +370,7 @@ internal sealed partial class Launcher
         Directory.Move(published, install);
         restoreTransaction.Reconcile(committed: true);
 
+        await VerifyArchiveMoveRecovery(archives, install, game);
         await GameArchiveVerification.RunAsync(Path.Combine(root, "codecs"), CancellationToken.None);
 
         async Task AcceptArchivePicker(string name)
@@ -335,80 +409,39 @@ internal sealed partial class Launcher
             .Single(button => Equals(button.Content, action)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
-    private async Task VerifyOperationsFlyout(string root)
+    private async Task VerifyArchiveMoveRecovery(string archives, string install, Game game)
     {
-        var previous = _page;
-        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
-        Require(IsFooterFlyoutOpen(OpenOperations) && _page == previous && !DialogHost.HasModal,
-            "Opening Operations changed or blocked the current page.");
-        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
-        Require(!IsFooterFlyoutOpen(OpenOperations), "Pressing Operations again did not dismiss the fly-out.");
-        ToggleFooterFlyout(OpenOperations, "Operations", BuildOperations);
-        HandleKeys(this, new KeyEventArgs { Key = Key.Escape });
-        Require(!IsFooterFlyoutOpen(OpenOperations), "Escape did not dismiss the Operations fly-out.");
-        await VerifyFooterSlide(root);
-        var canceled = false;
-        var operation = BeginFooterOperation("Archiving game", "Progress fixture", "Compressing files…", () => canceled = true);
-        operation.Progress = 42;
-        UpdateOperationRow(operation);
-        Require(FormatOperationEstimate(42, TimeSpan.FromSeconds(30)).Contains("42 s left", StringComparison.Ordinal),
-            "The Operations ETA did not use elapsed time and progress.");
-        await WaitFor(() => _footerOperationRows[operation].Estimate.Text?.Contains(" s left", StringComparison.Ordinal) == true,
-            "The active operation did not replace its estimating state with a countdown.");
-        foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
-        {
-            var size = FitVerificationWindow(requested.Item1, requested.Item2);
-            (Width, Height) = size;
-            await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3 && StatusFlyout.Bounds.Width > 0,
-                "Operations did not fit the window.");
-            Capture(Path.Combine(root, $"operations-{size.Width}.png"));
-        }
-        _footerOperationRows[operation].Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(canceled && !operation.CanCancel, "Operations did not forward Cancel to its owner.");
-        FinishFooterOperation(operation, "Game archiving canceled.");
-        CloseFooterFlyout();
-        _footerOperations.Clear();
-    }
-
-    private async Task VerifyFooterSlide(string root)
-    {
-        var previousMotion = _motion;
+        var source = Path.Combine(archives, "move-recovery.looseyarchive");
+        var destination = Path.Combine(Directory.CreateDirectory(Path.Combine(archives, "move-recovery")).FullName,
+            Path.GetFileName(source));
+        File.WriteAllText(source, "verified copy");
+        var record = new GameArchiveRecord { File = destination, InstallRoot = install };
+        var journal = new GameArchiveJournal(Guid.NewGuid(), game.Id, record, false, null, MoveSource: source);
+        var move = GameArchiveTransaction.Begin(ArchiveProfile, journal, _modTransactions.GetArchiveInstallationPath);
+        await move.CopyMoveAsync(null, CancellationToken.None, _ => Task.CompletedTask);
+        Require(File.Exists(source) && !File.Exists(destination) && move.Journal.MoveSha256 != null,
+            "Move removed the source or published an uncommitted copy.");
+        move.PublishMove();
+        Require(File.Exists(source) && File.ReadAllText(destination) == "verified copy",
+            "Publishing a verified move did not keep the source.");
+        var modified = File.GetLastWriteTimeUtc(destination);
+        File.WriteAllText(destination, "corrupted!!!!");
+        File.SetLastWriteTimeUtc(destination, modified);
+        var recovery = GameArchiveTransaction.Read(ArchiveProfile, _modTransactions.GetArchiveInstallationPath)!;
         try
         {
-            _motion = true;
-            OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
-            Require(IsFooterFlyoutOpen(OpenOperations) && Offset() > 0,
-                "Operations did not begin below its resting position.");
-            await WaitFor(() => Offset() == 0 && StatusFlyout.Opacity == 1,
-                "Operations did not finish sliding into view.");
-            CloseFooterFlyout();
-            Require(_footerPopup.IsOpen && !IsFooterFlyoutOpen(OpenOperations) && !StatusFlyout.IsHitTestVisible,
-                "The footer popup closed before its exit animation or could still take input.");
-            await WaitFor(() => Offset() > 0 && Offset() < FooterFlyoutSlide && StatusFlyout.Opacity < 1,
-                "Operations did not slide out before closing.");
-            Capture(Path.Combine(root, "operations-slide-out.png"));
-            OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
-            await WaitFor(() => IsFooterFlyoutOpen(OpenNotifications) && Offset() == 0 && StatusFlyout.Opacity == 1,
-                "Switching to Notifications during an exit did not reverse the motion.");
-            _footerPopup.Popup.Close();
-            Require(_footerPopup.IsOpen && !IsFooterFlyoutOpen(OpenNotifications),
-                "The popup did not animate its light-dismiss close.");
-            await WaitFor(() => !_footerPopup.IsOpen, "The exit animation did not close the host.");
-
-            _motion = false;
-            OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
-            Require(IsFooterFlyoutOpen(OpenNotifications) && Offset() == 0 && StatusFlyout.Opacity == 1,
-                "Reduce Motion did not open Notifications immediately.");
-            CloseFooterFlyout();
-            Require(!_footerPopup.IsOpen, "Reduce Motion did not close Notifications immediately.");
+            recovery.Reconcile(committed: true, recovering: true);
+            throw new InvalidOperationException("Recovery accepted a modified archive copy.");
         }
-        finally
+        catch (IOException error) when (error.Message.Contains("checksum", StringComparison.OrdinalIgnoreCase))
         {
-            DismissFooterFlyout();
-            _motion = previousMotion;
+            Require(File.Exists(source) && File.Exists(destination), "Failed checksum recovery removed an archive.");
         }
-
-        double Offset() => StatusFlyout.RenderTransform?.Value.M32 ?? 0;
+        File.WriteAllText(destination, "verified copy");
+        File.SetLastWriteTimeUtc(destination, modified);
+        recovery.Reconcile(committed: true, recovering: true);
+        Require(!File.Exists(source) && File.ReadAllText(destination) == "verified copy",
+            "Recovery did not retire the original after verifying the destination.");
     }
 
     private static unsafe bool IsGrayscale(Bitmap source)

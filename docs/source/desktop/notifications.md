@@ -4,11 +4,15 @@
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Notifications.cs`
 
-The footer bell toggles a scrollable notification history above the current view. It shows the unread count for completed transfers, newly discovered games, available launcher updates, new RSS articles, and Social alerts available to the signed-in account. New events update the open flyout. Selecting a row closes the flyout, marks it as read, and opens Files or Downloads, Discoveries, About, the RSS article, or the relevant Social view. **Mark all as read** clears the count and keeps the history open. The history stays in `notifications.json` in the active profile.
+Community screenshot alerts open the game's full-page Community Hub using the existing Steam App ID.
+
+The footer bell toggles a scrollable notification history above the current view. Mouse-wheel scrolling honors Reduce Motion. It shows the unread count for completed transfers, newly discovered games, available launcher updates, new RSS articles, and Social alerts available to the signed-in account. New events update the open flyout. Selecting a row closes the flyout, marks it as read, and opens Files or Downloads, Discoveries, About, the RSS article, or the relevant Social view. **Mark all as read** clears the count and keeps the history open. The history stays in `notifications.json` in the active profile.
 
 The discovery scanner records newly seen, unregistered executables, including ones found after restarting the launcher. A torrent can notify as soon as its verified payload is published, while it continues seeding.
 
 A friend can opt to notify accepted friends when sharing a screenshot. The launcher scopes the alert to the signed-in recipient and opens the screenshot's Community Hub. [Community Hub notifications](community.md)
+
+When a friend shares a community post or review, the alert opens that exact item. A Windows notification clicked while a launcher dialog is open waits for the dialog to close. The launcher loads the post through the existing authenticated viewer, which checks its current visibility. The history entry is scoped to the recipient's account and stores the destination IDs and sender name. [Post sharing](community.md#avalonialglauncherdesktoplaunchercommunitysharingcs)
 
 The launcher records alerts when a friend starts playing, when a request arrives, and when the recipient accepts a request. Declining a request generates no alert. Friend alerts appear only while the recipient's social account is signed in with Social enabled. Selecting one opens Friends. The first refresh establishes the game activity baseline and can deliver recent request alerts. [Social presence](social.md#avalonialglauncherdesktoplaunchersocialpresencecs)
 

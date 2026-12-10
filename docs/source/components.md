@@ -14,9 +14,13 @@ Desktop and Gallery load `Theme/Components.axaml` after Fluent. Shared component
 
 ## `avalonia/LGLauncher.Components/Widgets.cs`
 
-`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill stays within the card width. The card and Home's virtualized row layout share the portrait height calculation and the caption's additional height.
+`GameCard.IsModded` toggles a white wrench in an opaque, bordered badge at the portrait's top-right corner. The `:compact` state reduces the badge size and playtime padding below 64 DIP. The playtime pill fits within the card and overlaps the portrait's bottom edge. Home's virtualized rows use the complete portrait height, including its 1 DIP insets, and add the caption's reserved height when the row has a visible pill.
 
 `GameCard.IsArchived` and `LandscapeGameCard.IsArchived` display the archive box using the same badge styling. The desktop host supplies desaturated artwork and selects the applicable portrait badge.
+
+The portrait placeholder is visible while `GameCard.DisplayedArtwork` is empty, including during a download without artwork. The `:has-artwork` state hides it as soon as a portrait or download reveal is displayed.
+
+When `GameCard.DownloadProgress` has a value, the card draws its colour and monochrome artwork with `ArtworkColourReveal`. The desktop can soften the monochrome preview at the saved strength. The same proportional clip can render icons in the existing `LibraryRow` image slot. The portrait frame anchors the shared progress bar at the bottom with even insets, independent of the size or shape of the source artwork. Its default fill follows the theme accent and the host can supply an artwork accent with `DownloadProgressBrush`.
 
 `LandscapeGameCard` is a native button that sizes to 16:9 at the width set by its host. The theme uses the shared artwork clip, inset outline, and hover motion. `LogoVerticalPosition` distributes the free space above and below the left-aligned logo on a 0–100 scale. When a logo is unavailable, the title stays vertically centred with a small dark backing for contrast on bright artwork. The title supplies the accessible action label in both display states. The host owns the media and command.
 
@@ -34,7 +38,7 @@ Displays a square account image clipped to the user's widget corner radius. When
 
 ## `avalonia/LGLauncher.Components/FooterFlyout.cs`
 
-The status-bar fly-out is a headered content control with an optional Close command. Its shared theme uses the existing raised surface, rounded border, popup shadow, and quiet icon button. The host chooses the anchor and height limit. The body scrolls below the fixed header.
+The status-bar fly-out is a headered content control with an optional Close command. Its shared theme uses the existing raised surface, rounded border, popup shadow, and quiet icon button. The host chooses the anchor and height limit. The body scrolls below the fixed header and uses equal side insets.
 
 [Fly-out component](../../avalonia/LGLauncher.Components/FooterFlyout.cs) · [Status-bar host](desktop/operations.md)
 
@@ -44,7 +48,9 @@ The status-bar fly-out is a headered content control with an optional Close comm
 
 - **Purpose** — Displays a named file selection, optional file guidance, a browse button, and a clear action. Guidance is vertically centred alongside the field label when both fit on one line. It shows the saved filename when available and exposes the pending file or reset for the enclosing form to validate and save.
 - **Depends on** — Shared button and muted text styles. The caller supplies the file picker, saved filename, and fallback label.
-- **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, and music.
+- **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, game icon, and music.
+
+An artwork field can include a second source action and a display label for its pending selection. The actions wrap together in narrow dialogs. Callers that supply a local picker alone retain the inline filename and buttons.
 
 ## `avalonia/LGLauncher.Components/SymbolIcon.cs`
 
@@ -108,7 +114,7 @@ The status-bar fly-out is a headered content control with an optional Close comm
 
 - **Purpose** — Animates a scroll viewer toward a bounded offset and lets new input adjust a running animation. Reads Windows wheel line/character settings, handles zero and page-at-a-time settings, and respects the host’s motion policy and scroll chaining.
 - **Depends on** — Avalonia routed input, popup roots, scroll viewers, animation-frame callbacks, plus a Windows-only `SystemParametersInfoW` call.
-- **Used by** — Desktop shell wheel handling, Home overflow arrows, motion settings, and desktop scroll smoke checks.
+- **Used by** — Desktop shell and footer fly-out wheel handling, Home overflow arrows, motion settings, and desktop scroll smoke checks.
 
 ## `avalonia/LGLauncher.Components/ViewMotion.cs`
 
@@ -142,11 +148,15 @@ Shared single-line text fields center text and placeholders vertically. Shared t
 
 [Source](../../avalonia/LGLauncher.Components/Theme/Inputs.axaml)
 
+The `lg-card-progress` variant keeps the shared `lg-progress` sizing and motion and lets the card provide the fill brush.
+
 - **Purpose** — Defines themed text fields, combo boxes, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. Progress and search result transitions run when the host enables motion.
 - **Depends on** — Fluent control templates and named parts, `FrostedContextMenu.cs`, `SymbolIcon.cs`, and the sibling tokens and icons. Desktop supplies runtime font and motion values.
 - **Used by** — Both theme hosts through `Components.axaml`. Consumer views opt in via control classes or the shared factories. When changing a Fluent template selector, verify it against the configured Avalonia version.
 
 Caption-free `ToggleSwitch.lg-compact` controls lay the track and knob across Fluent's spacer column. This removes the trailing gap and aligns the track with neighbouring buttons without changing input handling or knob motion.
+
+Tooltips fit short labels and multiline text independently. Long text wraps within the 480 DIP maximum width. The popup uses the selected interface font and scale and rounds its layout to screen pixels, including when anchored to a grid with fractional columns.
 
 ## `avalonia/LGLauncher.Components/Theme/Tokens.axaml`
 

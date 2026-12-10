@@ -14,6 +14,7 @@ internal sealed partial class Launcher
     private readonly LauncherNotifications _notifications;
     private WindowsNotifications? _windowsNotifications;
     private bool _notificationHistoryAfterModal;
+    private LauncherNotification? _sharedPostAfterModal;
 
     private void InitializeNotifications()
     {
@@ -24,12 +25,23 @@ internal sealed partial class Launcher
         RefreshNotificationCount();
         DialogHost.PropertyChanged += (_, args) =>
         {
-            if (args.Property != IsVisibleProperty || DialogHost.IsVisible || !_notificationHistoryAfterModal) return;
+            if (args.Property != IsVisibleProperty || DialogHost.IsVisible ||
+                (!_notificationHistoryAfterModal && _sharedPostAfterModal == null))
+                return;
             Dispatcher.UIThread.Post(() =>
             {
-                if (DialogHost.HasModal || !_notificationHistoryAfterModal) return;
-                _notificationHistoryAfterModal = false;
-                OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+                if (DialogHost.HasModal)
+                    return;
+                if (_sharedPostAfterModal is { } post)
+                {
+                    _sharedPostAfterModal = null;
+                    OpenNotification(post);
+                }
+                else if (_notificationHistoryAfterModal)
+                {
+                    _notificationHistoryAfterModal = false;
+                    OpenFooterFlyout(OpenNotifications, NotificationFlyoutTitle, BuildNotificationHistory);
+                }
             });
         };
 
@@ -43,6 +55,7 @@ internal sealed partial class Launcher
         RestoreWindow();
         if (DialogHost.HasModal)
         {
+            _sharedPostAfterModal = null;
             _notificationHistoryAfterModal = true;
             return;
         }
@@ -289,6 +302,12 @@ internal sealed partial class Launcher
     {
         if (_closed || !item.IsVisibleTo(SocialNotificationRecipient)) return;
         if (restore) RestoreWindow();
+        if (item.Kind == LauncherNotificationKind.FriendPostShared && DialogHost.HasModal)
+        {
+            _notificationHistoryAfterModal = false;
+            _sharedPostAfterModal = item;
+            return;
+        }
         CloseFooterFlyout();
         MarkNotificationsRead(item.Key);
         switch (item.Kind)
@@ -312,7 +331,11 @@ internal sealed partial class Launcher
                 break;
             case LauncherNotificationKind.FriendScreenshotShared:
                 if (uint.TryParse(item.Target, out var appId))
-                    _ = ShowCommunityHub(appId, _library.Games.FirstOrDefault(game => game.SteamId == appId));
+                    OpenHub(new CommunityHubLocation(SteamAppId: appId, LocalGame: _library.Games.FirstOrDefault(game => game.SteamId == appId)));
+                break;
+            case LauncherNotificationKind.FriendPostShared:
+                if (item.SharedPost is { } post && post.GameId != Guid.Empty && post.PostId != Guid.Empty)
+                    OpenCommunityPost(new CommunityHubLocation(post.GameId, PostId: post.PostId, Review: post.Review));
                 break;
             case LauncherNotificationKind.Rss:
                 var article = FindRssNotificationArticle(item);

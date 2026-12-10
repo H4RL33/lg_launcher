@@ -11,6 +11,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
 using Microsoft.Web.WebView2.Core;
@@ -125,8 +126,9 @@ internal sealed partial class Launcher
             await WaitFor(() => _webTransfers?.Items.Any(item => item.Snapshot.OutputPath != null) == true,
                 "The WebView2 download was not published by the Downloads manager.");
             var downloaded = WebTransferQueue.Items.Single().Snapshot.OutputPath!;
-            Require(await File.ReadAllTextAsync(downloaded) == "Loosey Launcher web download fixture",
+            Require(await File.ReadAllTextAsync(downloaded) == WebFixtureDownloadContent,
                 "The completed download contents did not match the server response.");
+            var expectedSize = $"{Encoding.UTF8.GetByteCount(WebFixtureDownloadContent)} B";
             GoTo(root + "/notes");
             await WaitFor(() => WebTransferQueue.Items.Count(item => item.Snapshot.OutputPath != null) == 2,
                 "The second download did not reach the transfer table.");
@@ -203,7 +205,7 @@ internal sealed partial class Launcher
                     ["Name", "Source", "Status", "Progress", "Size", "Down Speed", "Up Speed", "ETA", "Ratio", "Seeds", "Peers"], Path.GetFileName(downloaded));
                 var transferValues = transferRow.GetVisualDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
                 Require(transferValues.Contains("Browser") && transferValues.Contains("Completed") &&
-                    transferValues.Contains("100%") && transferValues.Contains("32 B"), "The transfer row did not show completed download details.");
+                    transferValues.Contains("100%") && transferValues.Contains(expectedSize), "The transfer row did not show completed download details.");
                 var transferScroll = _webDownloads!.GetVisualDescendants().OfType<ScrollViewer>()
                     .Single(control => control.Name == "WebTransferScroll");
                 Require(width != 730 || transferScroll.Extent.Width > transferScroll.Viewport.Width + 1,
@@ -233,8 +235,14 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 var fileRow = VerifyWebTable(_webFiles!, "WebFilesAddressBar", "WebFilesHeaders",
                     ["Name", "Type", "Size", "Modified"], Path.GetFileName(downloaded));
+                var newDirectory = _webFilesView!.NewDirectory;
+                var filesAddressBar = _webFiles!.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                Require(newDirectory.IsEffectivelyVisible && newDirectory.IsEnabled &&
+                    newDirectory.TranslatePoint(default, filesAddressBar) is { X: >= 0 } buttonPosition &&
+                    buttonPosition.X + newDirectory.Bounds.Width <= filesAddressBar.Bounds.Width,
+                    $"New Directory did not fit the Files toolbar at {width} DIPs.");
                 var fileValues = fileRow.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
-                Require(fileValues.Length == 3 && fileValues[0] == "TXT file" && fileValues[1] == "32 B" &&
+                Require(fileValues.Length == 3 && fileValues[0] == "TXT file" && fileValues[1] == expectedSize &&
                     !string.IsNullOrWhiteSpace(fileValues[2]) && fileValues[2] != "—",
                     "The file row did not show file type, byte count, and modification time.");
                 Capture(Path.Combine(directory, $"web-files-{width}.png"));
@@ -285,6 +293,18 @@ internal sealed partial class Launcher
                 "The long filename was visible in the Files auto-fit fixture.");
             VerifyWebColumnSizing(_webFiles, "WebFilesHeaders", "patch-01.txt", column: 2);
             VerifyWebColumnSizing(_webFiles, "WebFilesHeaders", "patch-01.txt", column: 0, minimumFit: 350);
+            var resizedTableWindow = (Width, Height);
+            var resizedTableSizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+                .Select(size => FitVerificationWindow(size.Item1, size.Item2)).Distinct();
+            foreach (var size in resizedTableSizes)
+            {
+                (Width, Height) = size;
+                await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 2, "The resized Files table window did not fit.");
+                UpdateLayout();
+                VerifyWebTable(_webFiles, "WebFilesAddressBar", "WebFilesHeaders", ["Name", "Type", "Size", "Modified"], "patch-01.txt");
+                Capture(Path.Combine(directory, $"web-files-resized-{size.Width}.png"));
+            }
+            (Width, Height) = resizedTableWindow;
             await VerifyWebTransferWarning(directory);
             await VerifyWebDownloadDirectory(root, directory);
         }
@@ -322,7 +342,7 @@ internal sealed partial class Launcher
         NavigateWebAddress(_activeWebTab!, new Uri(root + "/file"));
         await WaitFor(() => WebTransferQueue.Items.Any(item => item.TargetDirectory == folder &&
             item.Snapshot.OutputPath == Path.Combine(folder, "web-fixture.txt")), "A browser download did not use the new directory.");
-        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == "Loosey Launcher web download fixture",
+        Require(await File.ReadAllTextAsync(Path.Combine(folder, "web-fixture.txt")) == WebFixtureDownloadContent,
             "The browser did not publish the downloaded file into the configured directory.");
         await ChooseFolder(original);
         Require(WebDownloadDirectory == original && _store.Load().Preferences.WebDownloadsDirectory == null,
@@ -371,6 +391,7 @@ internal sealed partial class Launcher
     }
 
     private const int WebFixtureSlowBytes = 512 * 1024;
+    private const string WebFixtureDownloadContent = "Loosey Launcher web download fixture";
     private const string WebFixtureSlowName = "slow-fixture.bin";
 
     private async Task VerifyWebSettings(string captures)
@@ -580,7 +601,8 @@ internal sealed partial class Launcher
                 UpdateLayout();
                 Capture(Path.Combine(captures, $"qbittorrent-settings-enabled-{width}.png"));
             }
-            await VerifyQbittorrentQueue(target, fixture);
+            await VerifyQbittorrentQueue(target, fixture, captures, sizes);
+            await VerifyLocalQbittorrentOffer(captures, sizes, (IPEndPoint)listener.LocalEndpoint);
             useQbittorrent.IsChecked = false;
 
             TextBox FieldNamed(string name) => dialog.GetVisualDescendants().OfType<TextBox>()
@@ -595,11 +617,45 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task VerifyQbittorrentQueue(string target, QbittorrentFixture fixture)
+    private async Task VerifyLocalQbittorrentOffer(string captures, IEnumerable<(int Width, int Height)> sizes, IPEndPoint listening)
+    {
+        Require(!await IsLocalQbittorrentPortClosed(new Uri($"http://localhost:{listening.Port}/"), CancellationToken.None),
+            "A listening loopback endpoint qualified for the startup offer.");
+        Require(!await IsLocalQbittorrentPortClosed(new Uri("https://example.net/"), CancellationToken.None),
+            "A remote endpoint qualified for the startup offer.");
+        using var reserved = new TcpListener(IPAddress.Loopback, 0);
+        reserved.Server.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var closed = (IPEndPoint)reserved.Server.LocalEndPoint!;
+        Require(await IsLocalQbittorrentPortClosed(new Uri($"http://{closed.Address}:{closed.Port}/"), CancellationToken.None),
+            "A closed loopback endpoint did not qualify for the startup offer.");
+        Require(await IsLocalQbittorrentPortClosed(new Uri($"http://localhost:{closed.Port}/"), CancellationToken.None),
+            "A closed localhost endpoint did not qualify for the startup offer.");
+        var offer = ConfirmLocalQbittorrentStart();
+        var dialog = ActiveModDialog ?? throw new InvalidOperationException("The qBittorrent startup prompt was missing.");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The qBittorrent startup prompt did not resize.");
+            UpdateLayout();
+            Require(dialog.Bounds.Width <= ClientSize.Width && dialog.Bounds.Height <= ClientSize.Height,
+                "The qBittorrent startup prompt did not fit the launcher.");
+            Capture(Path.Combine(captures, $"qbittorrent-start-{width}.png"));
+        }
+        dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Cancel"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!await offer, "Cancelling the qBittorrent startup offer gave consent.");
+        offer = ConfirmLocalQbittorrentStart();
+        ActiveModDialog!.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Start qBittorrent"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(await offer, "The qBittorrent startup action did not give consent.");
+    }
+
+    private async Task VerifyQbittorrentQueue(string target, QbittorrentFixture fixture, string captures,
+        IEnumerable<(int Width, int Height)> sizes)
     {
         var profile = new QbittorrentProfile(WebDataDirectory);
         var server = profile.DefaultServer ?? throw new InvalidOperationException("The WebUI settings did not survive a reload.");
-        Require(profile.Enabled && QbittorrentPassword.Unprotect(server.PasswordBlob) == "fixture password" &&
+        Require(profile.Enabled && WindowsProtectedSecret.Unprotect(server.PasswordBlob) == "fixture password" &&
             server.ToServerPath(Path.Combine(target, "child")) == "/downloads/child" &&
             server.ToLocalPath("/downloads/child/game.exe") == Path.Combine(target, "child", "game.exe") &&
             server.ToLocalPath("/Downloads/child/game.exe") == null &&
@@ -607,13 +663,65 @@ internal sealed partial class Launcher
             server.ToLocalPath("/downloads/../child/game.exe") == null,
             "qBittorrent failed to round-trip protected credentials or safely translate the mapped folders.");
         var queue = new WebTransfers(target, WebDataDirectory, qbittorrent: profile);
+        var existing = Path.Combine(target, "existing.exe");
+        await File.WriteAllTextAsync(existing, "Keep this game");
+        fixture.ContentPath = "/downloads";
         const string magnet = "magnet:?xt=urn:btih:" + QbittorrentFixture.Hash;
         await queue.AddMagnetAsync(magnet, target);
         var transfer = queue.Items.Single();
+        Require(transfer.TargetDirectory == target && Directory.GetDirectories(target).Length == 0 &&
+            !transfer.CanDeleteFiles &&
+            !queue.IsQbittorrentDownloadIncomplete(existing) && !queue.IsTorrentPayloadActive(existing),
+            "qBittorrent used a wrapper folder or protected unrelated files before it knew the magnet payload path.");
+        fixture.ContentPath = "/downloads/Torrent folder";
+        await queue.PollQbittorrentAsync(force: true);
+        Require(queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "Torrent folder", "game.exe")) &&
+            !queue.IsQbittorrentDownloadIncomplete(existing),
+            "qBittorrent did not protect the reported contents of a torrent subfolder.");
+        fixture.ContentPath = null;
+        await queue.PollQbittorrentAsync(force: true);
         Require(transfer.IsQbittorrent && transfer.RemoteCommandsAvailable && fixture.Adds == 1 &&
             transfer.Snapshot.Progress is { State: WebDownloadState.Active, Received: 1, Total: 2 } &&
-            queue.IsQbittorrentDownloadIncomplete(Path.Combine(transfer.TargetDirectory, "demo.bin")),
+            queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "demo.bin")) &&
+            queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "demo.bin.!qB")) &&
+            !queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "Torrent folder")) &&
+            !queue.IsQbittorrentDownloadIncomplete(target) && !queue.IsQbittorrentDownloadIncomplete(existing) &&
+            !queue.IsTorrentPayloadActive(existing),
             "The qBittorrent magnet did not report its launcher-owned state and progress.");
+
+        var offlineGame = new Game { Title = "A qBittorrent download", SetupTransferId = transfer.Id };
+        var previousQueue = _webTransfers;
+        var previousSaveAttempt = _nextTransferSaveAttempt;
+        _library.Games.Add(offlineGame);
+        _webTransfers = queue;
+        _pendingTransferOutcomes[offlineGame] = ("Awaiting setup", target);
+        _nextTransferSaveAttempt = Int64.MaxValue;
+        transfer.RemotePollingFailed = true;
+        try
+        {
+            Require(DescribeWebTransferState(transfer, transfer.Snapshot) == "qBittorrent unavailable",
+                "The transfer table reported the wrong outage status.");
+            RefreshLinkedTransferGames();
+            RenderSidebar();
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The sidebar did not resize.");
+                await WaitFor(() => LibraryGames.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.IsEffectivelyVisible && label.Text == "qBittorrent unavailable"),
+                    "The sidebar did not show the outage in place of the cached percentage.");
+                Capture(Path.Combine(captures, $"qbittorrent-unavailable-{width}.png"));
+            }
+        }
+        finally
+        {
+            transfer.RemotePollingFailed = false;
+            _webTransfers = previousQueue;
+            _pendingTransferOutcomes.Remove(offlineGame);
+            _nextTransferSaveAttempt = previousSaveAttempt;
+            _library.Games.Remove(offlineGame);
+            RenderSidebar();
+        }
 
         try
         {
@@ -636,6 +744,9 @@ internal sealed partial class Launcher
         profile.SaveServer(new("http://127.0.0.1:1/"), "another fixture", "another password", new Version(5, 3), "", "", "");
         queue = new WebTransfers(target, WebDataDirectory, qbittorrent: profile);
         queue.RestoreQbittorrentJobs();
+        Require(queue.IsQbittorrentDownloadIncomplete(Path.Combine(target, "demo.bin")) &&
+            !queue.IsQbittorrentDownloadIncomplete(existing),
+            "Restoring qBittorrent jobs did not keep protection scoped to the saved payload path.");
         await queue.PollQbittorrentAsync(force: true);
         var restored = queue.Items.Single();
         Require(restored.Id == transfer.Id && restored.RemoteCommandsAvailable && profile.DefaultServer?.Id != server.Id,
@@ -655,22 +766,65 @@ internal sealed partial class Launcher
         await queue.PollQbittorrentAsync(force: true);
         await WaitFor(() => restored.Snapshot.OutputPath == payload,
             "qBittorrent could not find the local file after the share became available.");
-        Require(!queue.IsQbittorrentDownloadIncomplete(payload) && queue.IsTorrentPayloadActive(restored.TargetDirectory),
+        Require(!queue.IsQbittorrentDownloadIncomplete(payload) && queue.IsTorrentPayloadActive(payload) &&
+            !queue.IsTorrentPayloadActive(existing),
             "A completed seed stayed hidden from local file actions or was not protected from archiving.");
 
-        fixture.ContentPath = fixture.SavePath + "/changed.bin";
+        var confirmation = ConfirmWebTransferRemoval(restored);
+        try
+        {
+            var dialog = DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single();
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The removal dialog window did not resize.");
+                UpdateLayout();
+                var actions = dialog.Footer.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+                Require(actions.Any(button => Equals(button.Content, "Remove")) &&
+                    actions.All(button => !Equals(button.Content, "Remove and delete files")) &&
+                    dialog.Bounds.Width <= ClientSize.Width && dialog.Bounds.Height <= ClientSize.Height,
+                    "The shared qBittorrent removal options did not fit or offered permanent deletion.");
+                Capture(Path.Combine(captures, $"qbittorrent-remove-shared-{width}.png"));
+            }
+        }
+        finally
+        {
+            ClickWebDialogAction("Cancel");
+            await confirmation;
+        }
+
         try
         {
             await queue.RemoveAsync(restored, deleteFiles: true);
-            Require(false, "qBittorrent accepted file deletion after the payload path changed.");
+            Require(false, "qBittorrent accepted file deletion from the shared destination.");
         }
         catch (IOException)
         {
             Require(fixture.Removals == 0, "A request to delete files escaped ownership validation.");
         }
+        var completedJob = profile.Jobs.Single();
         await queue.RemoveAsync(restored, deleteFiles: false);
-        Require(fixture.Removals == 1 && File.Exists(payload) && profile.Jobs.Count == 0,
+        Require(fixture.Removals == 1 && File.Exists(payload) && File.Exists(existing) && profile.Jobs.Count == 0,
             "Remove did not preserve the qBittorrent payload and retire the saved job.");
+
+        var legacyFolder = "Loosey-" + completedJob.Id;
+        var legacyTarget = Directory.CreateDirectory(Path.Combine(target, legacyFolder)).FullName;
+        var legacyJob = completedJob with
+        {
+            LocalTarget = legacyTarget,
+            ServerTarget = $"/downloads/{legacyFolder}",
+            ContentPath = $"/downloads/{legacyFolder}/demo.bin",
+            PayloadComplete = false,
+        };
+        profile.Put(legacyJob);
+        fixture.Restore(legacyJob);
+        queue.RestoreQbittorrentJobs();
+        await queue.PollQbittorrentAsync(force: true);
+        var legacyTransfer = queue.Items.Single();
+        Require(legacyTransfer.TargetDirectory == legacyTarget && legacyTransfer.CanDeleteFiles && legacyTransfer.RemoteCommandsAvailable &&
+            queue.IsQbittorrentDownloadIncomplete(legacyTarget) && !queue.IsQbittorrentDownloadIncomplete(existing),
+            "A saved qBittorrent job with a dedicated folder lost its original path, controls or protection.");
+        await queue.RemoveAsync(legacyTransfer, deleteFiles: false);
         await queue.StopAsync();
     }
 
@@ -935,10 +1089,11 @@ internal sealed partial class Launcher
         var moved = Path.Combine(folder, "renamed.txt");
         await WaitFor(() => File.Exists(moved) && !File.Exists(renamed) && FileOperationSettled(), "Pasting a cut file did not move it.");
 
-        InvokeWebFixtureMenu(await OpenListingMenu(), "New Directory");
+        files.Entries.SelectedItem = files.Entries.Items.OfType<WebFileEntry>().Single(item => item.FullPath == moved);
+        files.NewDirectory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await ApplyFileDialog("Created", "Create");
         await WaitFor(() => Directory.Exists(Path.Combine(folder, "Created")) && FileOperationSettled(),
-            "New Directory did not create a folder.");
+            "The Files toolbar did not create a folder while a file was selected.");
 
         var exeMenu = await OpenFileMenu(FileRow("example.exe"));
         InvokeWebFixtureMenu(exeMenu, "Run");
@@ -1104,6 +1259,7 @@ internal sealed partial class Launcher
         ReleaseHistoryButton(forward: false);
         Require(_webView == WebView.Downloads, "The selected torrent folder did not keep Downloads in history.");
         await WebTransferQueue.RemoveAsync(transfer, deleteFiles: false);
+        await VerifyWebFolderPickerToolbar(destination, captures);
 
         SelectWebView(WebView.Browser);
         await ClickMagnetLink(browser);
@@ -1139,6 +1295,39 @@ internal sealed partial class Launcher
         await WaitFor(() => !_confirmingWebMagnet, "The restored Magnet confirmation did not dismiss.");
     }
 
+    private async Task VerifyWebFolderPickerToolbar(string destination, string captures)
+    {
+        const string title = "Choose download folder";
+        var originalSize = (Width, Height);
+        var sizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => FitVerificationWindow(size.Item1, size.Item2)).Distinct();
+        try
+        {
+            foreach (var size in sizes)
+            {
+                (Width, Height) = size;
+                await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 2, "The launcher did not resize for the folder picker.");
+                var selection = PickLocalPath(title, destination, fileType: null, downloadFolder: true);
+                var picker = DialogHost.Children.OfType<ModalDialog>().Single(dialog => AutomationProperties.GetName(dialog) == title);
+                var toolbar = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebFilesAddressBar");
+                var create = toolbar.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesCreateDirectory");
+                await WaitFor(() => create.IsEnabled, "The folder picker did not finish loading its toolbar.");
+                UpdateLayout();
+                Require(create.IsEffectivelyVisible && create.TranslatePoint(default, this) is { X: >= 0 } position &&
+                    position.X + create.Bounds.Width <= ClientSize.Width + 1,
+                    $"New Directory did not fit the folder picker toolbar at {size.Width} DIPs.");
+                Capture(Path.Combine(captures, $"web-folder-picker-toolbar-{size.Width}.png"));
+                DialogHost.DismissTop();
+                Require(await selection == null, "Dismissing the toolbar fixture selected a folder.");
+            }
+        }
+        finally
+        {
+            (Width, Height) = originalSize;
+        }
+        await WaitFor(() => Math.Abs(ClientSize.Width - originalSize.Width) < 2, "The folder picker did not restore its window width.");
+    }
+
     private async Task VerifyWebFolderPicker(string destination, string childFolder, string? preview = null)
     {
         ModalDialog? picker = null;
@@ -1152,6 +1341,7 @@ internal sealed partial class Launcher
         Require(!picker!.GetVisualDescendants().OfType<TextBlock>().Any(label =>
             label.Text == "Choose download folder" && label.IsEffectivelyVisible), "The folder picker still showed its title.");
         var path = picker.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "WebFilesPath");
+        var newDirectory = picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesCreateDirectory");
         var footer = picker.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "WebDownloadFolderFooter");
         var selectedPath = footer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "WebDownloadFolderPath");
         var cancel = footer.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Cancel"));
@@ -1161,9 +1351,9 @@ internal sealed partial class Launcher
             pathPosition.X < cancelPosition.X && cancelPosition.X < choosePosition.X, "The picker footer did not place the path before its actions.");
         var height = picker.Bounds.Height;
         Require(height > 0 && Math.Abs(height - picker.Height) < 1, "The folder picker did not have a fixed height.");
+        var go = picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo");
         path.Text = destination;
-        picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo")
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
         var listing = picker.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "WebFilesListing");
         var moving = listing.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "WebFilesListingContent");
@@ -1172,6 +1362,8 @@ internal sealed partial class Launcher
             entries.Items.OfType<WebFileEntry>().Any(item => item.FullPath == filePath && !item.IsFolder),
             "The folder picker did not list the folder and the file.");
         Require(selectedPath.Text == destination, "The footer did not show the current folder.");
+        Require(newDirectory.IsEnabled && AutomationProperties.GetName(newDirectory) == "New Directory",
+            "The picker toolbar did not expose New Directory for the current folder.");
         if (preview != null)
         {
             await WaitFor(() => !_viewMotion.ContainsKey(moving), "The picker navigation did not settle.");
@@ -1217,6 +1409,23 @@ internal sealed partial class Launcher
             var copied = Path.Combine(childFolder, "file.txt");
             await WaitFor(() => File.Exists(copied) && entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == copied),
                 "Pasting from the picker menu did not copy and display the file.");
+            newDirectory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var prompt = DialogHost.Children.OfType<ModalDialog>().Single(dialog => dialog != picker);
+            prompt.Body.GetVisualDescendants().OfType<TextBox>().Single().Text = "New fixture folder";
+            prompt.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Create"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var created = Path.Combine(childFolder, "New fixture folder");
+            await WaitFor(() => Directory.Exists(created) && entries.Items.OfType<WebFileEntry>()
+                    .Any(entry => entry.FullPath == created && entry.IsFolder),
+                "The picker toolbar did not create and display the folder.");
+            var message = picker.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Name == "WebFilesMessage");
+            path.Text = Path.Combine(childFolder, "Unavailable fixture folder");
+            go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => message.Text == "The folder or file could not be found.", "The picker did not report an unavailable folder.");
+            Require(!newDirectory.IsEnabled, "The picker could create a directory under an unavailable folder.");
+            path.Text = childFolder;
+            go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => newDirectory.IsEnabled, "New Directory did not return after reopening the folder.");
 
             var view = _webView;
             ReleaseHistoryButton(forward: false);
@@ -1240,7 +1449,8 @@ internal sealed partial class Launcher
         await File.WriteAllTextAsync(partial, "Partial transfer fixture");
         var state = WebDownloadState.Active;
         var knownSize = true;
-        queue.TrackBrowserDownload(path, () => new WebDownloadProgress(256, knownSize ? 1024 : null, state, DownloadRate: 128),
+        var received = 256;
+        queue.TrackBrowserDownload(path, () => new WebDownloadProgress(received, knownSize ? 1024 : null, state, DownloadRate: 128),
             () => state = WebDownloadState.Cancelled, () => state = WebDownloadState.Stopped, () => state = WebDownloadState.Active);
         var pending = queue.Items.Single(transfer => transfer.Snapshot.Name == name);
         queue.PollBrowserDownloads();
@@ -1303,6 +1513,44 @@ internal sealed partial class Launcher
             "A pending transfer exposed Play or failed to show sidebar progress.");
         Launch(pendingGame);
         Require(!_playing.Contains(pendingGame.Id) && !DialogHost.HasModal, "The launch command bypassed pending setup.");
+        pendingGame.SteamId = 2147483644;
+        WriteTransferArtwork("portraits", 180, 180);
+        WriteTransferArtwork("icons", 32, 32);
+        InvalidateEntry(pendingGame);
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        var blurSwitch = PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(toggle => AutomationProperties.GetName(toggle) == "Blur unfinished downloads");
+        var blurStrength = PageBody.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Download blur strength");
+        Require(blurSwitch.IsChecked == true && AutomationProperties.GetHelpText(blurStrength) == "Current value 50%",
+            "Download blur did not default to the softer strength.");
+        blurSwitch.IsChecked = false;
+        Require(!blurStrength.IsEffectivelyEnabled, "Turning off download blur left its strength picker enabled.");
+        blurStrength.BringIntoView();
+        UpdateLayout();
+        Capture(Path.Combine(captures, "download-blur-disabled.png"));
+        blurSwitch.IsChecked = true;
+        Require(blurStrength.IsEffectivelyEnabled, "Turning on download blur did not enable its strength picker.");
+        var settingsSize = (Width, Height);
+        foreach (var (width, height) in new[] { (730, 510), (1230, 805), (1600, 900) }
+            .Select(size => FitVerificationWindow(size.Item1, size.Item2)).Distinct())
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The download blur settings did not resize.");
+            blurStrength.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(captures, $"download-blur-settings-{width}.png"));
+        }
+        (Width, Height) = settingsSize;
+        UpdateLayout();
+        await ChoosePreference(blurStrength, "100%");
+        blurSwitch.IsChecked = false;
+        blurSwitch.IsChecked = true;
+        Require(AutomationProperties.GetHelpText(blurStrength) == "Current value 100%",
+            "Toggling download blur discarded the selected strength.");
+        Navigate(Page.Home);
+        var homeLibrary = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
         var initialSize = ClientSize;
         var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) }
             .Select(size => FitVerificationWindow(size.Width, size.Height)).Distinct();
@@ -1312,12 +1560,83 @@ internal sealed partial class Launcher
             Height = height;
             await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The linked game fixture could not resize.");
             UpdateLayout();
+            homeLibrary.BringIntoView();
+            await WaitFor(() => homeLibrary.GetVisualDescendants().OfType<GameCard>()
+                .Any(card => card.Title == pendingGame.Title && card.Artwork != null),
+                "The downloading game's cached portrait did not load on Home.");
+            var gameCard = homeLibrary.GetVisualDescendants().OfType<GameCard>().Single(card => card.Title == pendingGame.Title);
+            var tileProgress = gameCard.GetVisualDescendants().OfType<ProgressBar>().SingleOrDefault(bar => bar.Name == "DownloadProgressBar");
+            Require(tileProgress != null, "The linked game's tile did not expose a progress bar to automation.");
+            await WaitFor(() => tileProgress is { IsEffectivelyVisible: true, Value: 25 } ||
+                tileProgress is { IsEffectivelyVisible: false }, "The linked game's tile progress did not settle at 25%.");
+            Require(tileProgress is { IsEffectivelyVisible: true, Value: 25 } &&
+                tileProgress.Foreground is ISolidColorBrush { Color.R: > 150, Color.B: < 135 },
+                $"The linked game's progress bar used value {tileProgress?.Value}, brush {tileProgress?.Foreground}, " +
+                $"visibility {tileProgress?.IsEffectivelyVisible}, card progress {gameCard.DownloadProgress} and card brush {gameCard.DownloadProgressBrush}.");
+            var portrait = gameCard.GetVisualDescendants().OfType<Grid>().Single(frame => frame.Name == "PortraitFrame");
+            var progressPosition = tileProgress!.TranslatePoint(default, portrait)!.Value;
+            var rightInset = portrait.Bounds.Width - progressPosition.X - tileProgress.Bounds.Width;
+            var bottomInset = portrait.Bounds.Height - progressPosition.Y - tileProgress.Bounds.Height;
+            Require(progressPosition.X >= 4 && Math.Abs(progressPosition.X - rightInset) < 1 &&
+                Math.Abs(progressPosition.X - bottomInset) < 1,
+                $"The tile progress bar ({tileProgress.Bounds.Width:0.##} DIPs) did not fit its {portrait.Bounds.Width:0.##}-DIP portrait. " +
+                $"Insets were {progressPosition.X:0.##} left, {rightInset:0.##} right and {bottomInset:0.##} bottom.");
+            VerifyTransferArtwork(gameCard, $"transfer-portrait-{width}.png");
             var item = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.Content is LibraryEntry entry && entry.Game == pendingGame);
             var statusText = item.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == "Downloading 25%");
             Require(statusText.TranslatePoint(new Point(0, statusText.Bounds.Height), item) is { } bottom &&
                 bottom.Y <= item.Bounds.Height, "The sidebar clipped a linked game's download progress.");
+            var icon = item.GetVisualDescendants().OfType<Image>().Single();
+            await WaitFor(() => icon.Source != null, "The linked game could not load its Steam icon without an executable.");
+            VerifyTransferArtwork(icon, $"transfer-icon-{width}.png");
             Capture(Path.Combine(captures, $"transfer-game-{width}.png"));
         }
+        var liveCard = homeLibrary.GetVisualDescendants().OfType<GameCard>().Single(card => card.Title == pendingGame.Title);
+        var liveProgress = liveCard.GetVisualDescendants().OfType<ProgressBar>().Single(bar => bar.Name == "DownloadProgressBar");
+        received = 768;
+        await WaitFor(() => liveProgress.Value == 75 && GetEntry(pendingGame).TransferStatus == "Downloading 75%",
+            "The existing portrait and sidebar row did not update together when the linked download progressed.");
+        VerifyTransferArtwork(liveCard, "transfer-portrait-75-percent.png", 5, 7);
+        knownSize = false;
+        await WaitFor(() => liveProgress is { IsEffectivelyVisible: true, Value: 0 },
+            "The portrait did not keep an empty progress bar while the transfer size was unknown.");
+        knownSize = true;
+        received = 256;
+
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        PageBody.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(toggle => AutomationProperties.GetName(toggle) == "Blur unfinished downloads").IsChecked = false;
+        var savedBlur = _store.Load().Preferences;
+        Require(savedBlur.DisableDownloadArtworkBlur && savedBlur.DownloadArtworkBlurStrength == 100,
+            "The disabled blur state and selected strength did not persist together.");
+        Navigate(Page.Home);
+        homeLibrary = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
+        homeLibrary.BringIntoView();
+        await WaitFor(() => homeLibrary.GetVisualDescendants().OfType<GameCard>().Any(card =>
+            card.Title == pendingGame.Title && card.MonochromeArtwork != null && card.DownloadProgress == 25),
+            "The unblurred download portrait did not load after changing the setting.");
+        var unblurredCard = homeLibrary.GetVisualDescendants().OfType<GameCard>().Single(card => card.Title == pendingGame.Title);
+        VerifyTransferArtwork(unblurredCard, "transfer-portrait-blur-off.png", blurEnabled: false);
+
+        var archived = new Game { Title = "Archived artwork fixture", SteamId = pendingGame.SteamId, Archive = new GameArchiveRecord() };
+        var archivedEntry = GetEntry(archived);
+        try
+        {
+            await WaitFor(() => archivedEntry.SidebarIcon is Bitmap, "The archived game's cached icon did not load.");
+            var archivedIcon = (Bitmap)archivedEntry.SidebarIcon!;
+            var archiveCapture = Path.Combine(captures, "transfer-archived-icon.png");
+            archivedIcon.Save(archiveCapture, PngBitmapEncoderOptions.Default);
+            using var bitmap = SKBitmap.Decode(archiveCapture);
+            var gray = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+            Require(gray.Red == gray.Green && gray.Green == gray.Blue, "The archived game's icon did not stay grayscale.");
+        }
+        finally
+        {
+            archivedEntry.DisposeIcon();
+            InvalidateEntry(archived);
+        }
+
         Width = initialSize.Width;
         Height = initialSize.Height;
         await WaitFor(() => Math.Abs(ClientSize.Width - initialSize.Width) < 2, "The linked game fixture could not restore the window.");
@@ -1396,6 +1715,50 @@ internal sealed partial class Launcher
         Require(!queue.Items.Contains(finishing) &&
             await File.ReadAllTextAsync(Path.Combine(WebDownloadDirectory, closingName)) == "Finished while removing",
             "A download that finished during Remove was not kept in Downloads.");
+
+        void WriteTransferArtwork(string assetFolder, int width, int height)
+        {
+            var folder = Path.Combine(_store.ArtworkDirectory, assetFolder);
+            Directory.CreateDirectory(folder);
+            using var artwork = new SKBitmap(width, height);
+            artwork.Erase(new SKColor(225, 58, 36));
+            if (assetFolder == "portraits")
+            {
+                using var canvas = new SKCanvas(artwork);
+                using var stripe = new SKPaint { Color = new SKColor(25, 10, 10) };
+                for (var y = height / 5; y < height * 2 / 5; y += 6)
+                    canvas.DrawRect(0, y, width, 3, stripe);
+            }
+            using var jpeg = artwork.Encode(SKEncodedImageFormat.Jpeg, 100);
+            var name = pendingGame.SteamId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".jpg";
+            using var file = File.Create(Path.Combine(folder, name));
+            jpeg.SaveTo(file);
+        }
+
+        void VerifyTransferArtwork(Control control, string fileName, int colourEighth = 1, int grayEighth = 3, bool blurEnabled = true)
+        {
+            var capture = Path.Combine(captures, fileName);
+            CaptureControl(control, capture);
+            using var image = SKBitmap.Decode(capture);
+            var colour = image.GetPixel(image.Width * colourEighth / 8, image.Height / 2);
+            var gray = image.GetPixel(image.Width * grayEighth / 8, image.Height / 2);
+            Require(colour.Red > colour.Green + 70 && gray.Red == gray.Green && gray.Green == gray.Blue,
+                "The linked game did not reveal colour across the downloaded portion of its artwork.");
+            if (control is GameCard)
+            {
+                var sharpContrast = StripeContrast(image.Width * colourEighth / 8);
+                var blurredContrast = StripeContrast(image.Width * grayEighth / 8);
+                Require(sharpContrast > 100 && (blurEnabled ? blurredContrast < 25 : blurredContrast > 35),
+                    $"Portrait detail did not match the blur setting. Sharp {sharpContrast}, grayscale {blurredContrast}.");
+            }
+
+            int StripeContrast(int x)
+            {
+                var start = image.Height / 4;
+                var channels = Enumerable.Range(start, image.Height * 8 / 100).Select(y => image.GetPixel(x, y).Red).ToArray();
+                return channels.Max() - channels.Min();
+            }
+        }
     }
 
     internal async Task VerifyTransfersOnly(string preview)
@@ -1641,21 +2004,25 @@ internal sealed partial class Launcher
         UpdateLayout();
         var draggedWidth = header.ColumnDefinitions[column].ActualWidth;
         Require(Math.Abs(draggedWidth - initialWidth - 42) < 1, $"The {headerName} divider did not resize when dragged.");
-        VerifyRowWidth(draggedWidth);
+        VerifyRowWidths();
 
         handle.RaiseEvent(new PointerPressedEventArgs(handle, pointer, this, end, 0, pressed, KeyModifiers.None, 2));
         UpdateLayout();
         var fittedWidth = header.ColumnDefinitions[column].ActualWidth;
         Require(fittedWidth > minimumFit && fittedWidth < draggedWidth - 1, $"The {headerName} edge did not autofit on double-click.");
-        VerifyRowWidth(fittedWidth);
+        VerifyRowWidths();
 
-        void VerifyRowWidth(double expected)
+        void VerifyRowWidths()
         {
             var row = (Grid)FindWebTableRow(view, rowName).Child!;
             Require(!row.Children.OfType<Border>().Any(border => border.Name == "WebTableColumnDivider"),
                 $"The {rowName} row had a visible column separator.");
-            Require(Math.Abs(row.ColumnDefinitions[column].ActualWidth - expected) < 1,
-                $"The {rowName} row did not stay aligned with the resized header.");
+            var rowDefinition = row.ColumnDefinitions[column];
+            var headerDefinition = header.ColumnDefinitions[column];
+            Require(header.ColumnDefinitions.Zip(row.ColumnDefinitions)
+                    .All(pair => Math.Abs(pair.First.ActualWidth - pair.Second.ActualWidth) < .01),
+                $"The {rowName} row did not stay aligned after resizing column {column}. " +
+                $"Header {headerDefinition.ActualWidth:0.###}, row {rowDefinition.ActualWidth:0.###}.");
         }
     }
 
@@ -1986,7 +2353,7 @@ internal sealed partial class Launcher
                 var download = downloadName != null;
                 var title = target == "/two" ? "Web fixture two" : "Web fixture one";
                 var content = download
-                    ? "Loosey Launcher web download fixture"
+                    ? WebFixtureDownloadContent
                     : $"<!doctype html><title>{title}</title><style>body{{background:#151929;color:#f1f2fc;font:16px Segoe UI;padding:32px}} a{{color:#bfb0ff}}</style><h1>{title}</h1><p><a href=/two>Open page two</a></p><p><a href=/file>Download the fixture</a></p><p><a id=magnet href='magnet:?xt=urn:btih:0123456789012345678901234567890123456789'>Open Magnet link</a></p>";
                 if (target?.StartsWith("/auto-popup?", StringComparison.Ordinal) == true)
                     content = "<!doctype html><title>Automatic pop-up</title><script>setTimeout(() => { window.open('/two'); document.title = 'Popup attempted'; }, 0);</script>";
@@ -2049,6 +2416,14 @@ internal sealed partial class Launcher
         internal int Stops { get; private set; }
         internal int Removals { get; private set; }
 
+        internal void Restore(QbittorrentJob job)
+        {
+            SavePath = job.ServerTarget;
+            ContentPath = job.ContentPath;
+            Complete = job.PayloadComplete;
+            _tag = job.OwnershipTag;
+        }
+
         internal async Task<string> Respond(string path, StreamReader request, int contentLength, CancellationToken token)
         {
             if (path.StartsWith("/qbt/api/v2/torrents/info?hashes=", StringComparison.Ordinal))
@@ -2075,9 +2450,10 @@ internal sealed partial class Launcher
                 var parts = body.Split("\r\n");
                 var tagIndex = Array.FindIndex(parts, part => part.EndsWith("name=tags", StringComparison.Ordinal));
                 var pathIndex = Array.FindIndex(parts, part => part.EndsWith("name=savepath", StringComparison.Ordinal));
-                Require(tagIndex >= 0 && pathIndex >= 0 && parts[pathIndex + 2].StartsWith("/downloads/Loosey-", StringComparison.Ordinal) &&
-                    body.Contains("name=category\r\n\r\nLoosey Launcher", StringComparison.Ordinal),
-                    "The qBittorrent fixture submission did not use the explicit mapping and existing category.");
+                Require(tagIndex >= 0 && pathIndex >= 0 && parts[pathIndex + 2] == "/downloads" &&
+                    body.Contains("name=category\r\n\r\nLoosey Launcher", StringComparison.Ordinal) &&
+                    body.Contains("name=contentLayout\r\n\r\nOriginal", StringComparison.Ordinal),
+                    "The qBittorrent fixture submission did not use the selected folder, original layout and existing category.");
                 SavePath = parts[pathIndex + 2];
                 _tag = parts[tagIndex + 2];
                 Adds++;

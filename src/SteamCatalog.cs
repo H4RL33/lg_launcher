@@ -29,13 +29,15 @@ namespace LGLauncher
         }
     }
 
-    internal sealed record SteamGameDetails(List<string> Developers, List<string> Publishers, DateTime? ReleaseDate);
+    internal sealed record SteamGameDetails(List<string> Developers, List<string> Publishers, DateTime? ReleaseDate, string Title);
+    internal sealed record SteamReviewSummary(string Description, int Positive, int Total);
 
     internal sealed class SteamCatalog
     {
         private const string Store = "https://store.steampowered.com";
         private const string Community = "https://steamcommunity.com";
         private const string AssetHost = "https://shared.fastly.steamstatic.com/";
+        private const string CommunityAssetPath = "community_assets/images/apps/";
         private static readonly Regex CommunityIcon = new Regex(
             @"<div\b[^>]*\bclass\s*=\s*[""'][^""']*\bapphub_AppIcon\b[^""']*[""'][^>]*>\s*(?:<a\b[^>]*>\s*)?<img\b[^>]*\ssrc\s*=\s*[""'](?<url>[^""']+)[""']",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -300,6 +302,42 @@ namespace LGLauncher
             finally { requests.Release(); }
         }
 
+        internal async Task<SteamReviewSummary> GetReviewSummary(int id, CancellationToken token)
+        {
+            if (id <= 0) return null;
+            var parameters = JsonSerializer.Serialize(new
+            {
+                appid = id, languages = new[] { "all" }, review_type = 0, purchase_type = 0, num_per_page = 1
+            });
+            var url = "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=" +
+                Uri.EscapeDataString(parameters);
+            await requests.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return ParseReviewSummary(await GetText(url, token).ConfigureAwait(false));
+            }
+            finally
+            {
+                requests.Release();
+            }
+        }
+
+        internal static SteamReviewSummary ParseReviewSummary(string json)
+        {
+            var response = Get(ParseMetadata(json), "response") as Dictionary<string, object>;
+            var summary = Get(response, "query_summary") as Dictionary<string, object>;
+            if (!TryReadCount("total_reviews", out var total) ||
+                !TryReadCount("total_positive", out var positive) || positive > total)
+            {
+                return null;
+            }
+            var description = (Get(summary, "review_score_desc") as string)?.Trim() ?? "";
+            return new SteamReviewSummary(description, positive, total);
+
+            bool TryReadCount(string name, out int count) =>
+                int.TryParse(Get(summary, name) as string, NumberStyles.None, CultureInfo.InvariantCulture, out count);
+        }
+
         internal static SteamGameDetails ParseGameDetails(int id, string json)
         {
             var app = Get(ParseMetadata(json), id.ToString(CultureInfo.InvariantCulture)) as Dictionary<string, object>;
@@ -312,7 +350,7 @@ namespace LGLauncher
                 DateTime.TryParseExact(date, new[] { "d MMM, yyyy", "MMM d, yyyy", "d MMM yyyy", "MMM d yyyy" },
                     CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var parsed))
                 releaseDate = DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
-            return new SteamGameDetails(Names("developers"), Names("publishers"), releaseDate);
+            return new SteamGameDetails(Names("developers"), Names("publishers"), releaseDate, (Get(data, "name") as string)?.Trim());
 
             List<string> Names(string key) => (Get(data, key) as object[] ?? Array.Empty<object>()).OfType<string>()
                 .Select(value => value.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -488,12 +526,7 @@ namespace LGLauncher
         {
             const string fileToken = "\u0024{FILENAME}";
             var key = id.ToString(CultureInfo.InvariantCulture);
-            var response = Get(ParseMetadata(json), "response") as Dictionary<string, object>;
-            var items = Get(response, "store_items") as object[];
-            if (items == null) yield break;
-            var app = items.OfType<Dictionary<string, object>>().FirstOrDefault(item =>
-                Convert.ToString(Get(item, "appid"), CultureInfo.InvariantCulture) == key);
-            var assets = Get(app, "assets") as Dictionary<string, object>;
+            var assets = FindLibraryAssets(key, json);
             var format = Get(assets, "asset_url_format") as string ?? ("steam/apps/" + key + "/" + fileToken);
             foreach (var size in sizes)
             {
@@ -508,6 +541,15 @@ namespace LGLauncher
                 }
                 if (IsGameAsset(url, key)) yield return url;
             }
+        }
+
+        private static Dictionary<string, object> FindLibraryAssets(string appId, string json)
+        {
+            var response = Get(ParseMetadata(json), "response") as Dictionary<string, object>;
+            var items = Get(response, "store_items") as object[];
+            var app = items?.OfType<Dictionary<string, object>>().FirstOrDefault(item =>
+                Convert.ToString(Get(item, "appid"), CultureInfo.InvariantCulture) == appId);
+            return Get(app, "assets") as Dictionary<string, object>;
         }
 
         internal static IEnumerable<string> ScreenshotUrls(int id, string json)
@@ -571,26 +613,33 @@ namespace LGLauncher
             try
             {
                 if (!refresh && File.Exists(path)) return path;
-                var html = await GetText(Community + "/app/" + key + "/discussions/", token).ConfigureAwait(false);
+                var tried = new HashSet<string>(StringComparer.Ordinal);
+                var metadata = await ReadLibraryAssetMetadata(id, token).ConfigureAwait(false);
+                var hash = Get(FindLibraryAssets(key, metadata), "community_icon") as string;
+                if (hash is { Length: 40 } && hash.All(Uri.IsHexDigit))
+                {
+                    var storeIcon = AssetHost + CommunityAssetPath + key + "/" + hash + ".jpg";
+                    if (await TrySaveArtwork(path, new[] { storeIcon }, tried, client, token, replace: refresh).ConfigureAwait(false)) return path;
+                }
+
+                var html = await ReadOptionalMetadata(Community + "/app/" + key + "/discussions/", token).ConfigureAwait(false);
                 var url = FindCommunityIcon(id, html);
-                if (url == null) return null;
-                var bytes = await GetImageBytes(url, token, client).ConfigureAwait(false);
-                if (bytes == null || bytes.Length == 0) return null;
-                return await TryPublishImage(path, bytes, token, refresh).ConfigureAwait(false) ? path : null;
+                return url != null && await TrySaveArtwork(path, new[] { url }, tried, client, token, replace: refresh).ConfigureAwait(false)
+                    ? path : null;
             }
             finally { requests.Release(); }
         }
 
         internal static string FindCommunityIcon(int id, string html)
         {
-            if (id <= 0) return null;
+            if (id <= 0 || String.IsNullOrWhiteSpace(html)) return null;
             var key = id.ToString(CultureInfo.InvariantCulture);
             foreach (Match match in CommunityIcon.Matches(html))
             {
                 var value = WebUtility.HtmlDecode(match.Groups["url"].Value);
                 if (!IsSteamImage(value)) continue;
                 var path = new Uri(value).AbsolutePath;
-                if (path.StartsWith("/community_assets/images/apps/" + key + "/", StringComparison.Ordinal) ||
+                if (path.StartsWith("/" + CommunityAssetPath + key + "/", StringComparison.Ordinal) ||
                     path.StartsWith("/steamcommunity/public/images/apps/" + key + "/", StringComparison.Ordinal))
                     return value;
             }

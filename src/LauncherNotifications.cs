@@ -19,15 +19,19 @@ internal enum LauncherNotificationKind
     FriendGameStarted,
     FriendRequestReceived,
     FriendRequestAccepted,
-    FriendScreenshotShared
+    FriendScreenshotShared,
+    FriendPostShared
 }
 
+internal sealed record CommunityPostDestination(Guid GameId, Guid PostId, bool Review);
+
 internal sealed record LauncherNotification(LauncherNotificationKind Kind, string Key, string Title, string Detail,
-    string? Target = null, DateTimeOffset Created = default, bool Read = false, string? SocialRecipient = null)
+    string? Target = null, DateTimeOffset Created = default, bool Read = false, string? SocialRecipient = null,
+    CommunityPostDestination? SharedPost = null)
 {
     internal bool IsSocial => Kind is LauncherNotificationKind.FriendGameStarted or
         LauncherNotificationKind.FriendRequestReceived or LauncherNotificationKind.FriendRequestAccepted or
-        LauncherNotificationKind.FriendScreenshotShared;
+        LauncherNotificationKind.FriendScreenshotShared or LauncherNotificationKind.FriendPostShared;
 
     internal bool IsVisibleTo(string? socialRecipient) =>
         !IsSocial || (socialRecipient != null && SocialRecipient == socialRecipient);

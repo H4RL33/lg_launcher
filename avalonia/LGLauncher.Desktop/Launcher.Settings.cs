@@ -19,8 +19,12 @@ internal sealed partial class Launcher
     private const int DefaultTileColumns = 6;
     private const int MaximumTileColumns = 10;
     private const int DefaultTileMinimumWidth = 120;
+    private const int DefaultCollectionTileColumns = MaximumTileColumns;
+    private const int DefaultCollectionTileMinimumWidth = 162;
     private static readonly int[] TileColumnChoices = Enumerable.Range(1, MaximumTileColumns).ToArray();
     private static readonly int[] TileWidthChoices = [32, 48, 64, 80, 96, 112, DefaultTileMinimumWidth, 128, 144, 160, 192, 224, 256];
+    private static readonly int[] CollectionTileWidthChoices = TileWidthChoices.Where(width => width >= 120)
+        .Append(DefaultCollectionTileMinimumWidth).Order().ToArray();
     private static readonly int[] RecentlyPlayedMonthChoices = Enumerable.Range(1, LauncherPreferences.MaximumRecentlyPlayedMonths).ToArray();
     private const string UsageDisclosure =
         "Loosey Launcher is for legally obtained games. Do not use it to launch pirated copies. Loosey Launcher does not condone video game piracy.";
@@ -242,6 +246,16 @@ internal sealed partial class Launcher
                 value => prefs.RecentlyPlayedMonths = value, null));
         recentlyPlayed.MinWidth = 112;
         recentlyPlayed.HorizontalAlignment = HorizontalAlignment.Right;
+        var blurStrength = BuildChoicePicker("Download blur strength", LauncherPreferences.DownloadBlurStrengthChoices,
+            prefs.EffectiveDownloadBlurStrength, value => $"{value}%",
+            value => SavePreference(prefs.DownloadArtworkBlurStrength,
+                value == LauncherPreferences.DefaultDownloadBlurStrength ? null : (int?)value,
+                strength => prefs.DownloadArtworkBlurStrength = strength, ResetDownloadPortraits));
+        blurStrength.Width = 100;
+        blurStrength.HorizontalAlignment = HorizontalAlignment.Right;
+        var blurStrengthRow = PreferenceRow("Download blur strength", blurStrength);
+        BindPreferenceAvailability(blurStrengthRow, blurStrengthRow,
+            () => prefs.DisableDownloadArtworkBlur ? "Turn on Blur unfinished downloads to adjust the strength." : null);
         return new StackPanel
         {
             Spacing = 14,
@@ -282,12 +296,28 @@ internal sealed partial class Launcher
                         PreferenceToggle("Show playtime caption", "Show tracked time below game artwork.",
                             !prefs.HideTilePlaytime, value => prefs.HideTilePlaytime = !value,
                             overrideReason: () => TrackPlaytime ? null : "Turn on Track playtime to show captions."),
+                        PreferenceToggle("Blur unfinished downloads", "Soften the grayscale part of a downloading game cover.",
+                            !prefs.DisableDownloadArtworkBlur, value => prefs.DisableDownloadArtworkBlur = !value, ResetDownloadPortraits),
+                        blurStrengthRow,
                         PreferenceChoice("Columns", TileColumnChoices, GameTileColumns, "",
                             value => SavePreference(prefs.TileColumns, value == DefaultTileColumns ? (int?)null : value,
                                 count => prefs.TileColumns = count, null)),
                         PreferenceChoice("Minimum width", TileWidthChoices, GameTileMinimumWidth, " px",
                             value => SavePreference(prefs.TileMinimumWidth, value == DefaultTileMinimumWidth ? (int?)null : value,
                                 width => prefs.TileMinimumWidth = width, null))
+                    }
+                }),
+                Section("Collection Tiles", new StackPanel
+                {
+                    Spacing = 9,
+                    Children =
+                    {
+                        PreferenceChoice("Columns", TileColumnChoices, CollectionTileColumns, "",
+                            value => SavePreference(prefs.CollectionTileColumns, value == DefaultCollectionTileColumns ? (int?)null : value,
+                                count => prefs.CollectionTileColumns = count, null), pickerName: "Collection tile columns"),
+                        PreferenceChoice("Minimum width", CollectionTileWidthChoices, CollectionTileMinimumWidth, " px",
+                            value => SavePreference(prefs.CollectionTileMinimumWidth, value == DefaultCollectionTileMinimumWidth ? (int?)null : value,
+                                width => prefs.CollectionTileMinimumWidth = width, null), pickerName: "Collection tile minimum width")
                     }
                 }),
                 Section("Home", new StackPanel
@@ -308,8 +338,15 @@ internal sealed partial class Launcher
     private int GameTileMinimumWidth =>
         _library.Preferences.TileMinimumWidth is { } width && TileWidthChoices.Contains(width) ? width : DefaultTileMinimumWidth;
 
-    private int FittingGameTileColumns(double width) => Math.Clamp(
-        (int)((width + GameTileColumnSpacing) / (GameTileMinimumWidth + GameTileColumnSpacing)), 1, GameTileColumns);
+    private int CollectionTileColumns => Math.Clamp(_library.Preferences.CollectionTileColumns ?? DefaultCollectionTileColumns, 1, MaximumTileColumns);
+    private int CollectionTileMinimumWidth =>
+        _library.Preferences.CollectionTileMinimumWidth is { } width && CollectionTileWidthChoices.Contains(width)
+            ? width : DefaultCollectionTileMinimumWidth;
+
+    private int FittingGameTileColumns(double width) => FittingTileColumns(width, GameTileColumnSpacing, GameTileMinimumWidth, GameTileColumns);
+
+    private static int FittingTileColumns(double width, double spacing, int minimumWidth, int maximumColumns) =>
+        Math.Clamp((int)((width + spacing) / (minimumWidth + spacing)), 1, maximumColumns);
 
     private void ApplyPlaytimeTracking()
     {
@@ -317,6 +354,7 @@ internal sealed partial class Launcher
         _sessions.StopTrackingPlaytime();
         if (_sort == 2) _sort = 0;
         if (_librarySort == 2) _librarySort = 0;
+        if (_archivedSort == 2) _archivedSort = 0;
         if (_collectionsSort == 2) _collectionsSort = 0;
         RenderSidebar();
     }
@@ -365,6 +403,35 @@ internal sealed partial class Launcher
             ColumnDefinitions = ColumnDefinitions.Parse(control is ToggleSwitch ? "*,Auto" : "*,*"),
             ColumnSpacing = 14, Children = { labels, control }
         };
+    }
+
+    private Grid SettingsGameDetails(Game? game, string title, Control subtitle)
+    {
+        var name = Label(title);
+        name.FontWeight = FontWeight.SemiBold;
+        var labels = new StackPanel { Spacing = 4, Children = { name, subtitle } };
+        Grid.SetColumn(labels, 1);
+        var fallback = Symbol("LG.Icon.Game", 19);
+        var icon = new Panel { Children = { fallback } };
+        if (game != null)
+        {
+            var image = new Image { Stretch = Stretch.Uniform };
+            image.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == Image.SourceProperty) fallback.IsVisible = image.Source == null;
+            };
+            image.Bind(Image.SourceProperty, new Binding(nameof(LibraryEntry.SidebarIcon)) { Source = GetEntry(game) });
+            icon.Children.Add(image);
+        }
+        var iconFrame = new Border
+        {
+            Classes = { "lg-game-icon" },
+            Width = 26,
+            Height = 26,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = icon
+        };
+        return new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 10, Children = { iconFrame, labels } };
     }
 
     private static Grid SettingsActionRow(Control details, Control actions)
@@ -528,9 +595,9 @@ internal sealed partial class Launcher
     }
 
     private Control PreferenceChoice(string title, int[] choices, int current, string suffix, Func<int, bool> select,
-        Action<int, Action<int>>? editCustom = null)
+        Action<int, Action<int>>? editCustom = null, string? pickerName = null)
     {
-        var picker = BuildChoicePicker(title, choices, current, choice => $"{choice}{suffix}", select, editCustom: editCustom);
+        var picker = BuildChoicePicker(pickerName ?? title, choices, current, choice => $"{choice}{suffix}", select, editCustom: editCustom);
         picker.Width = 100;
         picker.HorizontalAlignment = HorizontalAlignment.Right;
         return PreferenceRow(title, picker);

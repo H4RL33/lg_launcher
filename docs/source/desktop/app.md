@@ -1,6 +1,6 @@
 # Application shell and startup
 
-The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The folder watch status and controls sit in Operations. Items for review opens Discoveries. [Footer fly-outs](operations.md)
+The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The watched-folder indicator opens Library folder management. Items for review beside it opens Discoveries. [Footer fly-outs](operations.md)
 
 [Desktop source index](README.md)
 
@@ -49,7 +49,7 @@ Provides the desktop process entry point. It separates a normal single-instance 
 
 The entry point loads the profile before platform initialization and passes it to the window. Windows uses Avalonia's default Direct3D 11 renderer through ANGLE with software fallback. If the saved preference disables hardware rendering, startup selects the software renderer and redirection-surface composition. The `--verify-capture` mode uses an isolated profile, while its `--verify-capture-game` child mode opens only the test game window. [Avalonia Windows rendering modes](https://docs.avaloniaui.net/docs/platform-specific-guides/windows#rendering-mode) · [Capture smoke](capture.md#avalonialglauncherdesktoplaunchercaptureverificationcs)
 
-The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately.
+The renderer restart launches a replacement process that waits for the single-instance mutex before opening the profile. A normal second launch still asks the existing instance to come forward immediately. Archive compression and decompression workers dispatch before Avalonia, the mutex, and profile loading. [Archive codecs](archive-codec.md)
 
 - **Depends on** Avalonia's desktop builder and Win32 platform options, `LibraryStore`, the platform profile directory, the Windows named mutex and activation event, `App`, `UpdateInstaller`, and `UpdateInstallVerification`.
 - **Used by** the generated executable entry point, `App.axaml.cs` for profile and preview settings, `Launcher.axaml.cs` for update restart acknowledgement, and the PowerShell verification scripts for the isolated launch modes.
@@ -80,15 +80,17 @@ Owns the application lifetime so the splash can hand off to the launcher after s
 
 The Windows titlebar places the Social account button immediately before the caption buttons. It opens the sign-in form or the signed-in account menu. **Settings → Social** controls whether the button appears. Its interactive area uses the titlebar's user role. [Social Tools](social.md)
 
-Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, fully expanded sections, and Settings together. Both lists use the shared viewport to virtualize rows. [SidebarGamePanel](library.md#avalonialglauncherdesktopsidebargamepanelcs) prepares an extra game row on each side of the viewport where available. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
+Declares the main-window visual tree shared by the feature partials. It owns the sidebar and navigation buttons, title/status chrome, the game detail and artwork hosts, the Web workspace host, page heading with the Mods request action and scope note, page body and scroll viewer, search results panel, and modal host. `SidebarScroll` scrolls the navigation, Library, Collections, Archived, and Settings together. [SidebarRowPanel](library.md#avalonialglauncherdesktopsidebarrowpanelcs) prepares one adjacent row above the viewport and buffers two standard row heights below for Library, Collections, and Archived. The shared viewport clips the buffered rows, and row automation peers use the clip to report when they are offscreen. Game and collection rows and buttons use the standard 32-dip row height, with extra space for linked transfer status. The window styles tie frosted surfaces to the artwork state. The search panel uses the shared search frame, result row, and height transition styles.
 
-On game details, a matched Steam App ID appears beside Playtime and Last Launched in the wrapping stats row. `RenderDetails` hides the whole item for unmatched games. Last Launched uses the Library date-format preference. The tooltip and other date displays keep the standard local date format.
+On game details, the matched Steam App ID button appears beside Last Launched and Modded in the wrapping stats row. It opens the matched app's SteamDB page in the default browser. `RenderDetails` hides the button and clears its destination for unmatched games. Last Launched uses the Library date-format preference. The tooltip and other date displays keep the standard local date format.
 
 Game Details uses its own vertical viewport. The hero artwork fades into the canvas above the signed-in friend panels. The existing game actions and Windows **My captures** stay available for unmatched titles. [Game Details social activity](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
 
 The collection list wires realized rows to the shared context menu so users can open the icon picker directly from the sidebar.
 
-- **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, `SidebarGamePanel`, and the generated `Launcher` partial.
+The Profile heading uses the full-width title style with a compact pencil action immediately beside the label. Community posts show an accent Back action above the page heading. The render dispatcher clears that action when rendering other destinations. [Profile page](social.md#avalonialglauncherdesktoplaunchercommunityprofilecs) · [Community navigation](community.md#avalonialglauncherdesktoplaunchercommunitynavigationcs)
+
+- **Depends on** Avalonia window, chrome, and layout types, the application theme tokens and shared controls, `SidebarRowPanel`, and the generated `Launcher` partial.
 - **Used by** `Launcher.axaml.cs` and the other `Launcher.*.cs` files that render or handle events on named controls. Desktop visual tests also resolve these controls by name.
 
 [Main window markup](../../../avalonia/LGLauncher.Desktop/Launcher.axaml) · [Library](library.md) · [Preferences](settings.md)
@@ -97,13 +99,19 @@ The collection list wires realized rows to the shared context menu so users can 
 
 Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
 
-Home hosts the complete library in a virtualised grid. Home and collection member grids fit the available width up to the saved tile column limit and use the minimum tile width and gaps. The sidebar exposes Home, Collections, Web, and RSS. The status bar leads to Discoveries. The window stops transfers and releases browser controllers when it closes. Game details display playtime according to the saved setting and show Modded status from managed installations.
+Home hosts the complete library in a virtualised grid. Home and collection member grids fit the available width up to the saved tile column limit and use the minimum tile width and gaps. The sidebar exposes Home, Collections, Web, and RSS. It displays each archived game in Archived and every other game in Library. The selected game is highlighted in its current section. The status bar leads to Discoveries. The window stops transfers and releases browser controllers when it closes. Game details display playtime according to the saved setting and show Modded status from managed installations.
 
 When the last tracked game exits, `EndSession` saves the game-return count with playtime and uses the normal tray restore path to show and activate the launcher. It then checks whether a contribution reminder is due.
+
+When the player quits while a tracked game is still running, the launcher saves the elapsed duration to the lifetime total and records its interval for the local 14-day playtime view. If saving fails, it restores both values before offering to discard the unsaved changes.
 
 When the window opens minimised after an update, it acknowledges the restart before awaiting library discovery. It shows the update result once the launcher is ready to display status.
 
 Startup queues the missing-executable review after initialisation and file recovery. A minimised launch presents the review after the window is restored. [Library maintenance](#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
+
+Startup also checks whether to offer to start a local qBittorrent desktop instance. The check waits for a visible, restored window with no other modal open. [Downloads startup offer](web.md#avalonialglauncherdesktoplauncherwebtransferscs)
+
+The Settings index uses the shared navigation rows. Storage uses the Lucide hard-drive icon, and File Viewer uses the folder icon.
 
 The status bar bell opens the profile's notification history. The main window disposes Windows notification delivery when it closes. [Notifications](notifications.md)
 
@@ -161,6 +169,8 @@ Loads the splash artwork and updates the operation label and progress bar. It ap
 ## `avalonia/LGLauncher.Desktop/WindowsDesktop.cs`
 
 Keeps Windows platform work outside the page code. It manages the existing `LG Launcher` startup registry entry, native window frame and animation settings, non-client pointer tracking, and executable icon extraction with Win32 resource cleanup. It reports the desktop session's input idle duration to Social Tools for the Away status. [GetLastInputInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)
+
+The qBittorrent startup check uses this adapter to look for the desktop process and to find `qBittorrent\qbittorrent.exe` under Program Files, Program Files (x86), or the current user's Local Programs directory.
 
 - **Depends on** Avalonia's window, compositor, and imaging APIs, `LG.CustomWindowDecorations` from `App.axaml`, the current-user registry, and the Win32/DWM/GDI/Shell interop APIs.
 - **Used by** the main and splash windows for chrome, `Launcher.Behaviour.cs` for the startup registration, `Launcher.Settings.cs` for motion preferences, `Launcher.Artwork.cs` for pointer tracking and icon fallback, and the smoke tests for native captions.

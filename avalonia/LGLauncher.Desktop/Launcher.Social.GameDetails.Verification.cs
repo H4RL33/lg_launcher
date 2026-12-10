@@ -97,9 +97,9 @@ internal sealed partial class Launcher
 
             SelectGame(unmatched);
             UpdateLayout();
-            Require(!GameSocialColumns.IsVisible && !CommunityHubButton.IsVisible &&
+            Require(!GameSocialColumns.IsVisible && CommunityHubButton.IsVisible &&
                 MyCapturesButton.IsVisible == OperatingSystem.IsWindows(),
-                "An unmatched game exposed account activity or lost the capture manager.");
+                "An unmatched game exposed Steam friend activity or lost the catalogue and capture actions.");
             Capture(Path.Combine(captures, "game-details-social-unmatched.png"));
             fixture.ShowActivity = false;
             SelectGame(game);

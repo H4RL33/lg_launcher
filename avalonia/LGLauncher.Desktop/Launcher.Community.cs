@@ -18,7 +18,7 @@ internal sealed partial class Launcher
 
     partial void OpenGameCommunityHub(Game game)
     {
-        if (game.SteamId > 0) _ = ShowCommunityHub((uint)game.SteamId, game);
+        OpenHub(new CommunityHubLocation(game.CurrentCommunityGameId, (uint)Math.Max(0, game.SteamId), game));
     }
 
     private async Task ShowCommunityHub(uint appId, Game? game, string? fixtureCaptureFolder = null)
@@ -254,14 +254,17 @@ internal sealed partial class Launcher
         }
     }
 
-    private void PollCommunityScreenshotNotices(SocialAccountsClient client, SocialSession session, CancellationToken token)
+    private void PollCommunityNotices(SocialAccountsClient client, SocialSession session, CancellationToken token)
     {
         if (ReferenceEquals(session, _communityNoticeSession) && DateTimeOffset.UtcNow < _communityNoticePollAt) return;
         _communityNoticeSession = session;
         _communityNoticePollAt = DateTimeOffset.UtcNow.AddMinutes(2);
-        if (!_verification) _ = ReadNotices();
+        if (_verification)
+            return;
+        _ = ReadScreenshotNotices();
+        _ = ReadCommunityShareNotices(client, session, token);
 
-        async Task ReadNotices()
+        async Task ReadScreenshotNotices()
         {
             try
             {

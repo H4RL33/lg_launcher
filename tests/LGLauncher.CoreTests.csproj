@@ -8,5 +8,10 @@
     <Compile Include="CoreTests.cs;QbittorrentConnectionTests.cs;SocialAccountsClientTests.cs;SocialAccountsFixture.cs;SocialAccountsFixture.Friends.cs;SocialAccountsFixture.Proof.cs" />
     <Compile Include="../src/Library.cs;../src/ProfileStorage.cs;../src/SteamCatalog.cs;../src/GameSessions.cs;../src/LauncherNotifications.cs;../src/SocialAccountsClient.cs;../src/SocialAccountsClient.Friends.cs;../src/SocialAccountsClient.Proof.cs" LinkBase="Core" />
     <Compile Include="../src/QbittorrentConnection.cs" LinkBase="Core" />
+    <Compile Include="../src/SocialAccountsClient.Hubs.cs" LinkBase="Core" />
+    <Compile Include="CommunityClientTests.cs" />
+    <Compile Include="ReviewSystemSpecsTests.cs" />
+    <Compile Include="../avalonia/LGLauncher.Desktop/ReviewSystemSpecs.cs" LinkBase="Desktop" />
+    <Compile Include="../src/SteamGridDbClient.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

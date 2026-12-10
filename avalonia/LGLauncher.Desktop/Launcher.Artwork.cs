@@ -23,6 +23,7 @@ internal sealed partial class Launcher
     private const long MaximumArtworkPixels = 40_000_000;
     private const int PortraitBitmapWidth = 420;
     private const int PortraitBitmapHeight = 630;
+    private const int RecentCardImageLimit = 32;
     private readonly ArtworkLayer _artwork = new();
     private readonly ArtworkLayer _chromeArtwork = new();
     private readonly ArtworkLayer _searchArtwork = new() { Radius = 8 };
@@ -34,7 +35,9 @@ internal sealed partial class Launcher
     private readonly Dictionary<(int Id, bool Portrait), WeakReference<Bitmap>> _cardImages = [];
     private readonly Dictionary<string, WeakReference<Bitmap>> _customPortraits = [];
     private readonly Dictionary<string, Task<Bitmap?>> _customPortraitRequests = [];
+    private readonly List<Bitmap> _recentCardImages = new(RecentCardImageLimit);
     private readonly ConditionalWeakTable<Bitmap, Bitmap> _archivedPortraits = new();
+    private ConditionalWeakTable<Bitmap, DownloadPortrait> _downloadPortraits = new();
     private readonly Dictionary<(int Id, bool Portrait), Task<Bitmap?>> _cardImageRequests = [];
     private readonly HashSet<(int Id, bool Portrait)> _attemptedCardImages = [];
     private readonly HashSet<int> _attemptedBackdrops = [];
@@ -564,7 +567,7 @@ internal sealed partial class Launcher
                 using (picture)
                 using (sample.Glass)
                     return (DesaturateArtwork(picture), sample.Framing,
-                        sample.Glass == null ? null : DesaturateArtwork(sample.Glass), (Color?)null);
+                        sample.Glass == null ? null : DesaturateArtwork(sample.Glass), sample.Accent);
             }, token);
             if (token.IsCancellationRequested || _closed || _page != Page.Game || _game != game || _editingArtwork)
             {
@@ -581,13 +584,73 @@ internal sealed partial class Launcher
 
     private async void LoadCardArtwork(GameCard card, Game game)
     {
-        var (picture, fromHeader) = await ResolveCardArtwork(game, _background.Token);
-        if (picture == null) return;
-        if (fromHeader) card.ArtworkStretch = Stretch.Uniform;
-        card.Artwork = picture;
+        var token = _background.Token;
+        try
+        {
+            var (picture, fromHeader) = await ResolveCardArtwork(game, token);
+            if (picture == null || _closed || token.IsCancellationRequested) return;
+            if (game.SetupTransferId != null && game.Archive == null)
+            {
+                var prefs = _library.Preferences;
+                var strength = prefs.DisableDownloadArtworkBlur ? 0 : prefs.EffectiveDownloadBlurStrength;
+                var cache = _downloadPortraits;
+                if (!cache.TryGetValue(picture, out var portrait))
+                    portrait = await Task.Run(() => cache.GetValue(picture, bitmap => PrepareDownloadPortrait(bitmap, strength)), token);
+                if (_closed || token.IsCancellationRequested) return;
+                card.MonochromeArtwork = portrait.Monochrome;
+                if (!_library.Preferences.DisableArtworkAccent && portrait.Accent is { } accent)
+                    card.DownloadProgressBrush = new SolidColorBrush(ArtworkAccent.ForDarkSurface(accent));
+            }
+            if (fromHeader) card.ArtworkStretch = Stretch.Uniform;
+            card.Artwork = picture;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (IsArtworkError(error)) { }
     }
 
-    private static unsafe Bitmap DesaturateArtwork(Bitmap source)
+    private sealed record DownloadPortrait(Bitmap Monochrome, Color? Accent);
+
+    private void ResetDownloadPortraits() => _downloadPortraits = new();
+
+    private static unsafe DownloadPortrait PrepareDownloadPortrait(Bitmap source, int strength)
+    {
+        const int sampleSide = 32;
+        var sourceSize = source.PixelSize;
+        var scale = Math.Min(1d, (double)sampleSide / Math.Max(sourceSize.Width, sourceSize.Height));
+        var sampleSize = new PixelSize(Math.Max(1, (int)(sourceSize.Width * scale)), Math.Max(1, (int)(sourceSize.Height * scale)));
+        using var thumbnail = source.CreateScaledBitmap(sampleSize, BitmapInterpolationMode.MediumQuality);
+        using var bitmap = new WriteableBitmap(sampleSize, thumbnail.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var pixels = bitmap.Lock();
+        thumbnail.CopyPixels(pixels);
+        var stride = sampleSize.Width * 4;
+        var sample = new byte[stride * sampleSize.Height];
+        for (var y = 0; y < sampleSize.Height; y++)
+            new ReadOnlySpan<byte>((byte*)pixels.Address + y * pixels.RowBytes, stride).CopyTo(sample.AsSpan(y * stride, stride));
+        var monochrome = strength == 0 ? DesaturateArtwork(source, dim: false) : BlurDownloadArtwork(source, strength);
+        return new DownloadPortrait(monochrome, ArtworkAccent.FromPixels(sample));
+    }
+
+    private static Bitmap BlurDownloadArtwork(Bitmap source, int strength)
+    {
+        using var monochrome = DesaturateArtwork(source, dim: false);
+        using var pixels = monochrome.Lock();
+        var info = new SKImageInfo(pixels.Size.Width, pixels.Size.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var input = new SKBitmap();
+        if (!input.InstallPixels(info, pixels.Address, pixels.RowBytes)) return DesaturateArtwork(source, dim: false);
+        using var result = new SKBitmap(info);
+        using var canvas = new SKCanvas(result);
+        var radius = Math.Clamp(Math.Max(info.Width, info.Height) / 45f, 1.5f, 12f) * strength / 100;
+        using var blur = SKImageFilter.CreateBlur(radius, radius, SKShaderTileMode.Clamp);
+        using var paint = new SKPaint { ImageFilter = blur };
+        canvas.Clear(SKColors.Transparent);
+        canvas.DrawBitmap(input, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest), paint);
+        return new WriteableBitmap(PixelFormat.Bgra8888, AlphaFormat.Premul,
+            result.GetPixels(), source.PixelSize, source.Dpi, result.RowBytes);
+    }
+
+    private static Bitmap DesaturateArtwork(Bitmap source) => DesaturateArtwork(source, dim: true);
+
+    private static unsafe WriteableBitmap DesaturateArtwork(Bitmap source, bool dim)
     {
         var result = new WriteableBitmap(source.PixelSize, source.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
         try
@@ -599,7 +662,9 @@ internal sealed partial class Launcher
                 var row = (byte*)pixels.Address + y * pixels.RowBytes;
                 for (var x = 0; x < pixels.Size.Width * 4; x += 4)
                 {
-                    var gray = (byte)((20 * row[x] + 130 * row[x + 1] + 39 * row[x + 2]) / 256);
+                    var gray = dim
+                        ? (byte)((20 * row[x] + 130 * row[x + 1] + 39 * row[x + 2]) / 256)
+                        : (byte)((18 * row[x] + 183 * row[x + 1] + 55 * row[x + 2]) / 256);
                     row[x] = row[x + 1] = row[x + 2] = gray;
                 }
             }
@@ -628,9 +693,17 @@ internal sealed partial class Launcher
 
         bool StillCurrent() => !_closed && !token.IsCancellationRequested && game.CustomPortraitId == customId && game.SteamId == steamId;
 
-        Task<Bitmap> DisplayPicture(Bitmap bitmap) => game.Archive != null
-            ? Task.Run(() => _archivedPortraits.GetValue(bitmap, DesaturateArtwork))
-            : Task.FromResult(bitmap);
+        Task<Bitmap> DisplayPicture(Bitmap bitmap)
+        {
+            // Virtualized rows release their cards. Archived cards also hold only the derived bitmap.
+            _recentCardImages.Remove(bitmap);
+            if (_recentCardImages.Count == RecentCardImageLimit) _recentCardImages.RemoveAt(0);
+            _recentCardImages.Add(bitmap);
+
+            if (game.Archive == null) return Task.FromResult(bitmap);
+            if (_archivedPortraits.TryGetValue(bitmap, out var grayscale)) return Task.FromResult(grayscale);
+            return Task.Run(() => _archivedPortraits.GetValue(bitmap, DesaturateArtwork));
+        }
     }
 
     private Task<Bitmap?> GetCustomPortrait(string id, CancellationToken token)
@@ -808,7 +881,15 @@ internal sealed partial class Launcher
         if (!_entries.TryGetValue(game, out var entry))
         {
             _entries[game] = entry = new LibraryEntry(game, LoadIcon);
-            if (game.SetupTransferId != null) entry.SetTransferStatus(LinkedTransferStatus(game));
+            if (game.SetupTransferId != null)
+            {
+                var transfer = GameTransfer(game);
+                var snapshot = transfer?.Snapshot;
+                var status = transfer != null && snapshot != null
+                    ? LinkedTransferStatus(transfer, snapshot)
+                    : game.SetupTransferOutcome ?? "Transfer interrupted";
+                entry.SetTransferStatus(status, LinkedDownloadProgress(snapshot));
+            }
         }
         return entry;
     }
@@ -822,45 +903,67 @@ internal sealed partial class Launcher
         var id = game.SteamId;
         var token = _background.Token;
         var online = CanFetch;
+        var version = ++entry.IconLoadVersion;
         entry.LoadedOnline = online;
         entry.Loading = true;
         try
         {
+            var custom = _store.CustomArtworkPath(game.CustomIconId);
+            if (custom != null)
+            {
+                var loaded = await LoadSidebarImage(() => TryReadBitmap(custom, 40, 40));
+                if (loaded || !StillCurrent()) return;
+            }
             var cached = id > 0 ? Path.Combine(_store.ArtworkDirectory, "icons", id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".jpg") : null;
             var cachedExists = File.Exists(cached);
             if (cachedExists)
             {
-                var picture = await Task.Run(() => TryReadBitmap(cached!, 40), token);
-                if (!StillCurrent()) { picture?.Dispose(); return; }
-                if (picture != null)
-                {
-                    entry.SetIcon(picture);
-                    return;
-                }
+                var loaded = await LoadSidebarImage(() => TryReadBitmap(cached!, 40));
+                if (loaded || !StillCurrent()) return;
             }
-            if (entry.Image == null)
+            if (entry.Image == null && !string.IsNullOrEmpty(path))
             {
-                var local = await Task.Run(() => WindowsDesktop.ExecutableIcon(path), token);
-                if (!StillCurrent()) { local?.Dispose(); return; }
-                entry.SetIcon(local);
+                await LoadSidebarImage(() => WindowsDesktop.ExecutableIcon(path));
+                if (!StillCurrent()) return;
             }
             if (id <= 0 || !online) return;
             var steamIcon = await _steam.GetIcon(id, token, refresh: cachedExists);
             if (steamIcon == null) return;
-            var downloaded = await Task.Run(() => ReadBitmap(steamIcon, 40), token);
-            if (StillCurrent()) entry.SetIcon(downloaded); else downloaded.Dispose();
+            await LoadSidebarImage(() => ReadBitmap(steamIcon, 40));
         }
-        catch (OperationCanceledException) { if (token.IsCancellationRequested) entry.LoadedOnline = false; }
+        catch (OperationCanceledException) { if (token.IsCancellationRequested && StillCurrent()) entry.LoadedOnline = false; }
         catch (Exception error) when (IsArtworkError(error)) { }
-        finally { entry.Loading = false; }
+        finally { if (entry.IconLoadVersion == version) entry.Loading = false; }
 
-        bool StillCurrent() => !_closed && _entries.TryGetValue(game, out var current) && current == entry;
+        bool StillCurrent() => !_closed && entry.IconLoadVersion == version &&
+            _entries.TryGetValue(game, out var current) && current == entry;
+
+        async Task<bool> LoadSidebarImage(Func<Bitmap?> read)
+        {
+            var (colour, monochrome) = await Task.Run(() =>
+            {
+                var picture = read();
+                if (picture == null) return (null, null);
+                try { return (picture, DesaturateArtwork(picture, dim: false)); }
+                catch { picture.Dispose(); throw; }
+            }, token);
+            if (colour == null || monochrome == null) return false;
+            if (StillCurrent())
+            {
+                entry.SetIcon(colour, monochrome);
+                return true;
+            }
+
+            colour.Dispose();
+            monochrome.Dispose();
+            return false;
+        }
     }
 
     private void RefreshVisibleIcons()
     {
         if (!CanFetch) return;
-        foreach (var entry in _shownEntries)
+        foreach (var entry in _shownEntries.Concat(_shownArchivedEntries))
             if (entry.Requested && !entry.Loading && !entry.LoadedOnline && entry.Game.SteamId > 0)
                 LoadIcon(entry);
     }
@@ -869,43 +972,70 @@ internal sealed partial class Launcher
     {
         _detailsRequest?.Cancel();
         SetArtwork(null, null);
-        foreach (var entry in _entries.Values) entry.Image?.Dispose();
+        foreach (var entry in _entries.Values) entry.DisposeIcon();
         foreach (var weak in _cardImages.Values) if (weak.TryGetTarget(out var bitmap)) bitmap.Dispose();
         foreach (var weak in _customPortraits.Values) if (weak.TryGetTarget(out var bitmap)) bitmap.Dispose();
+        _recentCardImages.Clear();
     }
 
     internal sealed class LibraryEntry(Game game, Action<LibraryEntry> load) : INotifyPropertyChanged
     {
         internal Game Game { get; } = game;
         internal Bitmap? Image { get; private set; }
+        private Bitmap? _monochromeIcon;
         internal bool Loading { get; set; }
         internal bool LoadedOnline { get; set; }
+        internal int IconLoadVersion { get; set; }
         internal bool Requested { get; private set; }
         public string Title => Game.Title;
         public bool HasTransfer => Game.SetupTransferId != null;
         public string? TransferStatus { get; private set; }
-        internal void SetTransferStatus(string status)
+        public double? DownloadProgress { get; private set; }
+
+        internal void SetTransferStatus(string status, double? progress = null)
         {
-            if (TransferStatus == status) return;
-            TransferStatus = status;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TransferStatus)));
+            if (TransferStatus != status)
+            {
+                TransferStatus = status;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TransferStatus)));
+            }
+            if (DownloadProgress != progress)
+            {
+                DownloadProgress = progress;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadProgress)));
+                RefreshIcon();
+            }
         }
         public IImage? SidebarIcon
         {
             get
             {
                 if (!Requested) { Requested = true; load(this); }
+                if (Game.Archive != null) return _monochromeIcon;
+                if (DownloadProgress is { } progress && Image is { } colour && _monochromeIcon is { } monochrome)
+                    return new ArtworkColourReveal(colour, monochrome, progress);
                 return Image;
             }
         }
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        internal void SetIcon(Bitmap? icon)
+        internal void SetIcon(Bitmap? icon, Bitmap? monochrome)
         {
-            var old = Image;
+            var oldImage = Image;
+            var oldMonochrome = _monochromeIcon;
             Image = icon;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarIcon)));
-            old?.Dispose();
+            _monochromeIcon = monochrome;
+            RefreshIcon();
+            oldImage?.Dispose();
+            oldMonochrome?.Dispose();
+        }
+
+        internal void RefreshIcon() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarIcon)));
+
+        internal void DisposeIcon()
+        {
+            Image?.Dispose();
+            _monochromeIcon?.Dispose();
         }
     }
 

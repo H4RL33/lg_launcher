@@ -1,9 +1,11 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace LGLauncher;
 
 internal sealed record GameArchiveJournal(Guid Id, string GameId, GameArchiveRecord Archive,
-    bool Restoring, Guid? ModId, GameArchiveIdentity? Prepared = null);
+    bool Restoring, Guid? ModId, GameArchiveIdentity? Prepared = null, string? MoveSource = null,
+    GameArchiveIdentity? MoveSourceIdentity = null, string? MoveSha256 = null);
 
 internal sealed record GameArchiveIdentity(long Length, DateTime Created, DateTime Modified)
 {
@@ -54,6 +56,17 @@ internal sealed class GameArchiveTransaction
             throw new InvalidDataException("The archive recovery record contains invalid paths.");
         GameArchiveFiles.CheckAncestors(InstallRoot);
         GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(ArchiveFile)!);
+        if (journal.MoveSource is { } source)
+        {
+            if (journal.Restoring || journal.ModId != null || !Path.IsPathFullyQualified(source) ||
+                Path.GetDirectoryName(source) is not { } sourceDirectory ||
+                String.Equals(source, ArchiveFile, StringComparison.OrdinalIgnoreCase) ||
+                !String.Equals(Path.GetFileName(source), Path.GetFileName(ArchiveFile), StringComparison.OrdinalIgnoreCase) ||
+                GameArchiveFiles.Contains(profile, source) || GameArchiveFiles.Contains(profile, ArchiveFile) ||
+                GameArchiveFiles.Contains(InstallRoot, source))
+                throw new InvalidDataException("The archive move contains invalid paths.");
+            GameArchiveFiles.CheckAncestors(sourceDirectory);
+        }
         if (journal.ModId is { } modId)
         {
             ModsLive = modPath(modId);
@@ -132,8 +145,76 @@ internal sealed class GameArchiveTransaction
         }
     }
 
-    internal void Reconcile(bool committed)
+    internal async Task CopyMoveAsync(IProgress<int>? progress, CancellationToken token, Func<CancellationToken, Task> checkpoint)
     {
+        var source = _journal.MoveSource ?? throw new InvalidOperationException("This archive is not being moved.");
+        var identity = GameArchiveIdentity.Read(source);
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[128 * 1024];
+        var percent = -1;
+        string checksum;
+        await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true))
+        {
+            await using (var output = new FileStream(ArchiveStage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
+            {
+                while (true)
+                {
+                    await checkpoint(token);
+                    var read = await input.ReadAsync(buffer, token);
+                    if (read == 0) break;
+                    digest.AppendData(buffer, 0, read);
+                    await output.WriteAsync(buffer.AsMemory(0, read), token);
+                    Report(input.Position, 0, 79);
+                }
+                await output.FlushAsync(token);
+                output.Flush(flushToDisk: true);
+            }
+            Report(0, 80, 19);
+            await using var copied = File.OpenRead(ArchiveStage);
+            checksum = Convert.ToHexString(digest.GetHashAndReset());
+            while (true)
+            {
+                await checkpoint(token);
+                var read = await copied.ReadAsync(buffer, token);
+                if (read == 0) break;
+                digest.AppendData(buffer, 0, read);
+                Report(copied.Position, 80, 19);
+            }
+            if (copied.Length != identity.Length || checksum != Convert.ToHexString(digest.GetHashAndReset()))
+                throw new IOException("The archive copy did not match the original.");
+        }
+        if (GameArchiveIdentity.Read(source) != identity)
+            throw new IOException("The source archive changed while it was being copied.");
+        _journal = _journal with { MoveSourceIdentity = identity, Prepared = GameArchiveIdentity.Read(ArchiveStage), MoveSha256 = checksum };
+
+        void Report(long position, int start, int range)
+        {
+            var next = start + (int)(range * Math.Min(1, position / (double)Math.Max(1, identity.Length)));
+            if (next == percent) return;
+            percent = next;
+            progress?.Report(percent);
+        }
+    }
+
+    internal void PublishMove()
+    {
+        var source = _journal.MoveSource ?? throw new InvalidOperationException("This archive is not being moved.");
+        GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(source)!);
+        GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(ArchiveFile)!);
+        if (GameArchiveIdentity.Read(source) != _journal.MoveSourceIdentity ||
+            GameArchiveIdentity.Read(ArchiveStage) != _journal.Prepared)
+            throw new IOException("The archive changed before the move could complete.");
+        Write(overwrite: true);
+        File.Move(ArchiveStage, ArchiveFile);
+    }
+
+    internal void Reconcile(bool committed, bool recovering = false)
+    {
+        if (_journal.MoveSource is { } source)
+        {
+            ReconcileMove(source, committed, recovering);
+            return;
+        }
         if (committed)
         {
             if (_journal.Restoring)
@@ -184,6 +265,36 @@ internal sealed class GameArchiveTransaction
         File.Delete(_journalFile);
     }
 
+    private void ReconcileMove(string source, bool committed, bool recovering)
+    {
+        GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(source)!);
+        GameArchiveFiles.CheckAncestors(Path.GetDirectoryName(ArchiveFile)!);
+        if (committed)
+        {
+            RequireVerifiedArchive();
+            if (Path.Exists(source))
+            {
+                if (GameArchiveIdentity.Read(source) != _journal.MoveSourceIdentity)
+                    throw new IOException("The original archive changed after copying. Both files were kept.");
+                if (recovering && _journal.MoveSha256 is { } expected)
+                {
+                    using var destination = File.OpenRead(ArchiveFile);
+                    if (Convert.ToHexString(SHA256.HashData(destination)) != expected)
+                        throw new IOException("The recovered archive copy failed checksum verification. Both files were kept.");
+                }
+                File.Delete(source);
+            }
+        }
+        else if (_journal.Prepared != null && !File.Exists(ArchiveStage) && File.Exists(ArchiveFile))
+        {
+            if (GameArchiveIdentity.Read(source) != _journal.MoveSourceIdentity)
+                throw new IOException("The original archive is unavailable. The copy was kept.");
+            RequireVerifiedArchive();
+            File.Delete(ArchiveFile);
+        }
+        File.Delete(ArchiveStage);
+        File.Delete(_journalFile);
+    }
     private void RollBackPublication(string live, string staged)
     {
         if (_journal.Prepared != null && File.Exists(Path.Combine(live, Marker)))

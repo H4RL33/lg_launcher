@@ -8,7 +8,8 @@ internal sealed partial class Launcher
     private const int MaximumHistoryEntries = 64;
 
     private sealed record ArticleView(Guid FeedId, string FeedTitle, RssArticle Article);
-    private sealed record ViewLocation(Page Page, GameCollection? Collection = null, Game? Game = null, ArticleView? Article = null);
+    private sealed record ViewLocation(Page Page, GameCollection? Collection = null, Game? Game = null, ArticleView? Article = null,
+        CommunityHubLocation? Hub = null, Guid? SocialProfileId = null, Guid? SocialRelationshipId = null);
     private sealed record HistoryEntry(ViewLocation View, int Offset = 0, Vector Scroll = default);
 
     private readonly List<HistoryEntry> _history = [new(new ViewLocation(Page.Home))];
@@ -92,6 +93,7 @@ internal sealed partial class Launcher
         Page.Game => view.Game != null && _library.Games.Contains(view.Game),
         Page.Collections => view.Collection == null || _library.Collections.Contains(view.Collection),
         Page.RssArticle => view.Article != null && RssSubscriptions.Any(feed => feed.Enabled && feed.Id == view.Article.FeedId),
+        Page.CommunityHub or Page.CommunityPost or Page.CommunityProfile => HasCommunitySession,
         _ => true
     };
 
@@ -121,6 +123,10 @@ internal sealed partial class Launcher
         _game = view.Game;
         _selectedModAssessment = null;
         _rssOpenArticle = view.Article;
+        _communityLocation = view.Hub;
+        _communityProfileId = view.SocialProfileId;
+        _communityRelationshipId = view.SocialRelationshipId;
+        _communityScrollToRestore = IsCommunityPage && entry.Scroll != default ? entry.Scroll : null;
         _offset = entry.Offset;
         SearchBox.Clear();
         CloseSearch();
@@ -128,7 +134,7 @@ internal sealed partial class Launcher
         Render();
         if (_page == Page.RssArticle && _rssOpenArticle is { } article) MarkRssArticleRead(article);
         _ = RefreshSelectedModStatus();
-        if (entry.Scroll != default && ContentScroll.IsVisible)
+        if (entry.Scroll != default && ContentScroll.IsVisible && !IsCommunityPage)
         {
             ContentScroll.UpdateLayout();
             ContentScroll.Offset = entry.Scroll;

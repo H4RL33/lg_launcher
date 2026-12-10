@@ -15,6 +15,7 @@ namespace LGLauncher;
 internal sealed partial class Launcher
 {
     private static readonly FilePickerFileType Executables = new("Windows executables") { Patterns = ["*.exe"] };
+    private static readonly FilePickerFileType GameLaunchFiles = new("Game launch files") { Patterns = GameSessions.LaunchFilePatterns };
     private static readonly FilePickerFileType Images = new("Images") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp"] };
     private const int ContributionReminderInterval = 50;
     private const string ProjectRepositoryUrl = "https://github.com/H4RL33/lg_launcher";
@@ -75,6 +76,7 @@ internal sealed partial class Launcher
             Dispatcher.UIThread.Post(() =>
             {
                 TryReviewMissingExecutables();
+                _ = TryOfferLocalQbittorrentStart();
                 TryShowContributionReminder();
                 TryAutomaticUpdate();
             }, DispatcherPriority.Background);
@@ -197,7 +199,7 @@ internal sealed partial class Launcher
 
     private async void AddFromFile()
     {
-        var path = await PickLocalPath("Choose a game executable", _library.Folder, Executables);
+        var path = await PickLocalPath("Choose a game executable", _library.Folder, GameLaunchFiles);
         if (path == null) return;
         if (IsWebDownloadIncomplete(path))
         {
@@ -231,7 +233,10 @@ internal sealed partial class Launcher
         var choose = ActionButton("Choose folder", () => Pick(ChooseFolder));
         var stop = ActionButton("Stop watching", () => Pick(() => ChangeFolder(null)), "quiet");
         stop.IsVisible = _library.Folder != null;
-        body.Children.Add(Actions(choose, stop));
+        var rescan = ActionButton("Rescan", () => Pick(RescanLibraryFolder), "quiet");
+        rescan.IsVisible = _library.Folder != null;
+        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
+        body.Children.Add(Actions(choose, rescan, stop));
         if (_library.IgnoredPaths.Count > 0)
             body.Children.Add(ActionButton("Restore ignored discoveries", () => Pick(() =>
             {
@@ -274,12 +279,14 @@ internal sealed partial class Launcher
         Field(body, "Game title", title);
         var executable = ModalTextField(game.Path, "Executable");
         var selectedTransfer = game.SetupTransferId == null ? null : GameTransfer(game);
+        var automaticTransferTitle = UsesTransferTitle(game) ? title.Text?.Trim() : null;
+        var transferTitleFromSteam = false;
         var browse = ActionButton("Browse", async () =>
         {
             string? start;
             try { start = Path.GetDirectoryName(executable.Text) ?? game.SetupTransferFolder; }
             catch (ArgumentException) { start = _library.Folder; }
-            var path = await PickLocalPath("Choose a game executable", start, Executables);
+            var path = await PickLocalPath("Choose a game executable", start, GameLaunchFiles);
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
         var pathField = Beside(executable, browse);
@@ -293,10 +300,12 @@ internal sealed partial class Launcher
                     null, item => item?.Snapshot.Name ?? "Installed executable", item =>
                     {
                         selectedTransfer = item;
+                        transferTitleFromSteam = false;
                         pathField.IsEnabled = item == null;
                         if (item != null)
                         {
-                            title.Text = Path.GetFileNameWithoutExtension(item.Snapshot.Name);
+                            automaticTransferTitle = TransferSuggestedTitle(item);
+                            title.Text = automaticTransferTitle;
                             executable.Clear();
                         }
                         return true;
@@ -341,7 +350,15 @@ internal sealed partial class Launcher
             body.Children.Add(playtimeError);
         }
         var app = ModalTextField(game.SteamId > 0 ? game.SteamId.ToString(CultureInfo.InvariantCulture) : null, "Steam App ID");
-        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token);
+        WireSteamAppSearch(body, app, title, searchSteam ?? ((query, cancellation) => _steam.Search(query, cancellation)), token,
+            match =>
+            {
+                if (selectedTransfer == null && game.SetupTransferId == null || automaticTransferTitle == null ||
+                    title.Text?.Trim() != automaticTransferTitle || String.IsNullOrWhiteSpace(match.Title)) return;
+                automaticTransferTitle = match.Title;
+                transferTitleFromSteam = true;
+                title.Text = automaticTransferTitle;
+            });
         var savedGenreText = String.Join(", ", game.GenreNames);
         var genreField = ModalTextField(savedGenreText, "Genres");
         genreField.PlaceholderText = "Genres, separated by commas";
@@ -439,9 +456,9 @@ internal sealed partial class Launcher
                 try { path = Path.GetFullPath(typedPath); }
                 catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
                 { error.Text = "Enter a valid Windows executable path."; return; }
-                if (!Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+                if (!GameSessions.IsLaunchFile(path) ||
                     ((adding || !path.Equals(game.Path, StringComparison.OrdinalIgnoreCase)) && !File.Exists(path)))
-                { error.Text = "Choose an existing .exe file."; return; }
+                { error.Text = "Choose an existing .exe, .cmd, .ps1, or .bat file."; return; }
                 if (IsWebDownloadIncomplete(path) || transferId != null && !CanSetUpTransferGame(game))
                 { error.Text = "Wait for the download to finish and choose the installed executable."; return; }
                 if (_library.Games.Any(entry => entry != game && path.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)))
@@ -460,7 +477,7 @@ internal sealed partial class Launcher
                 return;
             }
             var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
-            var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome);
+            var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
             var previousClassification = (game.Scale, game.AddedUtc);
@@ -495,6 +512,7 @@ internal sealed partial class Launcher
             game.SetupTransferId = pending ? transferId : null;
             game.SetupTransferFolder = pending ? game.SetupTransferFolder ?? selectedTransfer?.TargetDirectory : null;
             game.SetupTransferOutcome = pending ? game.SetupTransferOutcome : null;
+            game.SetupTransferAutoTitle = pending ? !transferTitleFromSteam && name == automaticTransferTitle : null;
             if (pending && selectedTransfer is { Snapshot: { } snapshot })
             {
                 if (snapshot.OutputPath != null)
@@ -537,7 +555,7 @@ internal sealed partial class Launcher
             if (!Save())
             {
                 (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
-                (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome) = previousSetup;
+                (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle) = previousSetup;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
                 (game.Scale, game.AddedUtc) = previousClassification;
@@ -556,8 +574,8 @@ internal sealed partial class Launcher
             if (steamIdChanged)
             {
                 _attemptedTags.Remove(id);
-                _attemptedGameDetails.Remove(id);
             }
+            if (steamIdChanged || pending && UsesTransferTitle(game)) _attemptedGameDetails.Remove(id);
             Status(adding ? "Added " + name + " to your library." : "Game updated.");
             InvalidateEntry(game);
             dialog.Close(true);
@@ -609,7 +627,7 @@ internal sealed partial class Launcher
     }
 
     private void WireSteamAppSearch(StackPanel body, TextBox app, TextBox title,
-        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime)
+        Func<string, CancellationToken, Task<List<SteamMatch>>> find, CancellationToken lifetime, Action<SteamMatch> selected)
     {
         app.MaxLength = 150;
         app.PlaceholderText = "App ID or game title";
@@ -640,6 +658,7 @@ internal sealed partial class Launcher
         matches.SelectionChanged += (_, _) =>
         {
             if (matches.SelectedItem is not SteamMatch match) return;
+            selected(match);
             app.Text = match.Id.ToString(CultureInfo.InvariantCulture);
             app.Focus();
         };
@@ -698,27 +717,39 @@ internal sealed partial class Launcher
         menu.Open(owner);
     }
 
-    private ContextMenu BuildGameMenu(Game game, PlacementMode placement)
+    private ContextMenu BuildGameMenu(Game game, PlacementMode placement, bool deferActions = false)
     {
         var menu = LauncherMenus.Create(placement);
-        if (game.Archive == null)
+        MenuItem? refresh = null;
+        MenuItem? archive = null;
+        if (!deferActions) PopulateActions();
+        menu.Opening += (_, _) =>
         {
-            menu.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
-            var edit = menu.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
-            edit.IsEnabled = !ArchiveOwnsGame(game);
-        }
-        menu.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
-        var refresh = menu.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
-        menu.Opening += (_, _) => refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
-        refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
-        menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
-        var archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
-            () => _ = ManageGameArchive(game), "LG.Icon.Archive");
-        archive.IsEnabled = ArchiveAvailable(game);
-        menu.Opening += (_, _) => archive.IsEnabled = ArchiveAvailable(game);
-        menu.AddSeparator();
-        menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
+            if (archive == null) PopulateActions();
+            refresh!.IsEnabled = CanRefresh();
+            archive!.IsEnabled = CanRequestGameArchive(game);
+        };
         return menu;
+
+        bool CanRefresh() => game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
+
+        void PopulateActions()
+        {
+            if (game.Archive == null)
+            {
+                menu.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
+                var edit = menu.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
+                edit.IsEnabled = !ArchiveOwnsGame(game);
+            }
+            menu.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
+            refresh = menu.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
+            refresh.IsEnabled = CanRefresh();
+            menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
+            archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
+                () => _ = ManageGameArchive(game), "LG.Icon.Archive");
+            menu.AddSeparator();
+            menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
+        }
     }
 
     private async void OpenGameFolder(Game game)

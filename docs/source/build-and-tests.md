@@ -9,7 +9,7 @@ Run commands from the repository root. The default Windows product is `build/Loo
 | After changes | `pwsh -NoProfile -File ./lint.ps1` |
 | Shared model, parsers, process tracking, or discovery | `pwsh -NoProfile -File ./build.ps1 -Test` |
 | Windows desktop behaviour, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
-| Library editor, Home shelves, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
+| Library editor, Home shelves, Collections overview, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
 | Social Tools accounts | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -SocialOnly` with the in-memory account service fixture. |
 | Loosey Overlay native screenshots | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaCapture.ps1` on an interactive Windows desktop with Graphics Capture. |
@@ -142,9 +142,23 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 [Source](../../tests/CoreTests.cs)
 
-- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
+- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, Steam icon downloads from store metadata when discussions are gated, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
+
+The script fixtures verify discovery, watcher events, saved arguments with literal percent signs, each script's working directory, and session completion. Run the PowerShell fixture in a Windows session whose execution policy permits locally created scripts.
+
+The SteamGridDB fixture covers title lookup, ranking, portrait filtering, square icon results by Steam App ID and SteamGridDB game ID, image URL validation, key isolation, and download size limits through injected HTTP responses.
+
+## `tests/CommunityClientTests.cs`
+
+Verifies the authenticated catalogue and review command transport with HTTP fixtures, including a created catalogue submission and a successful empty playtime acknowledgement. Run with the Windows core fixtures.
+
+[Community client fixtures](../../tests/CommunityClientTests.cs)
+
+## `tests/ReviewSystemSpecsTests.cs`
+
+Checks review-spec formatting using Windows CIM and Linux system-file and PCI samples. The fixture covers OS versions, kernel packages and release flavour fallbacks, CPU and GPU names, installed or reported memory, unavailable hardware, and cancellation. Run with the Windows core fixture runner. [Review system-spec fixtures](../../tests/ReviewSystemSpecsTests.cs)
 
 ## `tests/QbittorrentConnectionTests.cs`
 
@@ -230,11 +244,11 @@ The selected executable supplies the embedded fixtures. Any failed fixture fails
 
 [Mod harness](../../tests/Verify-AvaloniaMods.ps1)
 
-Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
+Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer actions, linked library entries and explicit executable setup independently of the native browser. It verifies the portrait progress bar and the colour reveal in cached Steam portraits and icons at three window widths. The harness reopens the fixture in a second launcher process and checks that a published download is still awaiting setup.
 
-Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. It captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
+Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. Use an NTFS workspace for the Windows download marker and hard link fixtures. The codec fixture verifies that decode workers exit on completion, mid-frame pause, and cancellation. The desktop fixture captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
 
-Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
+Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. It also checks loopback startup eligibility and the confirmation actions, and captures the prompt and sidebar outage status at three window widths. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
 
 ## `tests/verify_torrent_pause.py`
 

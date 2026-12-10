@@ -16,21 +16,25 @@ Profiles with unreadable JSON or null game, collection, or RSS subscription reco
 
 The optional `UsePreviewUpdates` preference records the Next preview opt-in. Fresh and existing profiles default to Stable when the field is absent. The optional `TileColumns` and `TileMinimumWidth` preferences store the game tile column limit and width threshold. Desktop defaults to six columns and 120 px when those fields are absent.
 
+The optional `CollectionTileColumns` and `CollectionTileMinimumWidth` preferences store the same two values for the Collections overview independently. Desktop defaults to ten columns and 162 px when those fields are absent.
+
+`DisableDownloadArtworkBlur` stores the opt-out for downloading portraits. `DownloadArtworkBlurStrength` accepts 25, 50, 75, or 100 percent. Missing or unsupported values use 50 percent, and disabling the effect retains the saved strength.
+
 The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the browser’s confirmation opt-in. Optional Web preferences provide defaults for older profiles, including enabled uBO Lite, pop-up blocking, a visible single tab, IPv4 DHT, a stop ratio of 1.0, hidden files, and filename extensions. The RSS internal-browser and internal-download-manager preferences both default to off. [Web settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
 
 Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
 
-`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
+`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. Completed sessions and playtime saved when quitting store optional `RecentPlaySegments` with bounded UTC start and end times. The owner profile can include a measured session still in progress without saving it. The recent total measures the overlap of these segments with the current 14-day window, counting overlapping intervals once. Older profiles have no recent-play segment history until the launcher records a new tracked session. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
-Desktop saves backdrop, portrait, and logo overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
+Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 
-Archive preferences store defaults for the destination directory, in-place storage, algorithm and effort. An archive record associates a title with its compressed file, original install folder, chosen algorithm, uncompressed game size and optional managed-mod installation identifier. Archives with custom access permissions also save a digest that Restore checks before applying those permissions. The record also saves any per-game opt-in to restore with the current Windows account as owner. Existing archive records can omit the algorithm and size. The launcher reads them from the archive when needed. Profiles without archive preferences default to LZMA2, Balanced and a separately chosen folder. [Game archives](desktop/archives.md)
+Archive preferences store defaults for the destination directory, in-place storage, algorithm and effort. An archive record associates a title with its compressed file, original install folder, chosen algorithm, uncompressed game size and optional managed-mod installation identifier. Archives with custom access permissions or Windows download markers save a digest in `AccessControlDigest` that Restore checks before staging. The record also saves any per-game opt-in to restore with the current Windows account as owner. Existing archive records can omit the algorithm and size. The launcher reads them from the archive when needed. Profiles without archive preferences default to LZMA2, Balanced and a separately chosen folder. [Game archives](desktop/archives.md)
 
-The optional `ArchiveUseCurrentOwner` and `PauseArchivesDuringGameplay` preferences default to off on fresh and existing profiles. The ownership preference supplies a default for new archives. Restore uses the archive record's saved choice. [Game archives](desktop/archives.md)
+The optional `ArchiveUseCurrentOwner` and `PauseArchivesDuringGameplay` preferences default to off on fresh and existing profiles. The ownership preference supplies a default for new archives. Restore uses the archive record's saved choice. `ArchiveMemoryMiB` stores the selected MiB or the system memory sentinel (-1). A missing value uses the desktop compression default of 2 GiB. [Game archives](desktop/archives.md)
 
 The optional `EnableLooseyOverlay` preference defaults to off and records whether to enable the Windows screenshot shortcut during gameplay. `DisableCaptureShutterSound` records a preference for silent capture. Older profiles play the shutter after successful captures when the overlay is enabled. [Loosey Overlay](desktop/capture.md)
 
@@ -40,9 +44,9 @@ The optional `DisableSocialTools` preference records when the player turns off S
 
 ## `src/ProfileStorage.cs`
 
-Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library.
+Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library, grouped by each file's volume.
 
-The scan skips links and other volumes, and counts overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. Logical lengths are bounded by the volume's used capacity. Unattributed used capacity and total free space supply the last two segments. Scans can be cancelled and examine up to 250,000 entries per refresh.
+The installed and profile folder scans skip links and other volumes, and count overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. A secondary volume with a recorded archive reports the archive bytes, other used capacity, and free space using its own capacity. Logical lengths are bounded by the used capacity on each volume. An unavailable archive drive leaves the other measurements available. Scans can be cancelled and examine up to 250,000 entries per refresh.
 
 [Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -54,13 +58,17 @@ The scan skips links and other volumes, and counts overlapping installed folders
 - **Depends on** — `HttpClient`, `System.Text.Json`, filesystem APIs, Steam Store, Community, and asset endpoints, and the Desktop artwork decode validator.
 - **Used by** — Desktop’s search/matching, game editor, artwork, logos, tags, genres, and refresh partials. `tests/CoreTests.cs` checks local parser fixtures, matching, asset selection, and transactional artwork refresh with injected responses.
 
-Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match.
+Manual title search tries the full query first. When Steam returns no apps, it tries up to three word or prefix queries and orders fallback results by edit distance from the original title. The user chooses the App ID. Automatic discovery uses a single Steam query and requires a unique normalized exact match. Full Steam details include the title from the matched App ID.
 
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
+
+`GetIcon` uses the matching App ID's `community_icon` hash from Valve's store asset metadata to download the square app icon. This works when anonymous Community discussions show a content warning. The Community discussions header remains a fallback for apps without a usable metadata icon. Icons use the existing `artwork/icons/<app-id>.jpg` cache. [Steamworks app icons](https://partner.steamgames.com/doc/store/assets/community)
 
 `GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 
 `GetGameDetails` fetches Steam's developer and publisher lists and parses complete English release dates for the matching app. Coming-soon and incomplete dates remain unset.
+
+`GetReviewSummary` requests aggregate totals for public Steam-purchase reviews across languages. The Community Hub displays the score description, positive percentage, and total when they are available. The parser validates the aggregate counts independently of the number of returned reviews. [Steamworks review API](https://partner.steamgames.com/doc/webapi/IUserReviewsService)
 
 ## `src/QbittorrentConnection.cs`
 
@@ -97,6 +105,16 @@ Sends, accepts, and removes friend requests and relations with the account's cur
 
 Lists, publishes and manages screenshot posts for a Steam App ID using the existing bearer session. Bounds JSON and image responses, validates identifiers and response media types, and preserves private image access through the account endpoint. Reads friend screenshot notifications separately from presence. [Community client](../../src/SocialAccountsClient.Community.cs) · [Hosted routes](social-service.md#supabasefunctionssocialscreenshotsts)
 
+Sends a post or review to an accepted friend by relationship ID. Reads up to 100 incoming share events from the authenticated Community shares endpoint and validates each event's destination before passing it to the notification history.
+
+## `src/SocialAccountsClient.Hubs.cs`
+
+Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots. Profile recent-game entries support optional Steam App IDs, two-week playtime totals, and authored review IDs. The client distinguishes the hosted service's unknown-route response from a missing community record.
+
+Peer profile responses can include viewer-specific access flags for recently played games, community activity, and friends. The optional `activeCommunities` array carries ranked game IDs, titles, and Steam App IDs when available. Earlier service versions can omit the array and access flags. The launcher still reads the legacy `activity` array to find review links when the recent-game response omits a review ID.
+
+[Community pages client](../../src/SocialAccountsClient.Hubs.cs)
+
 ## `src/SocialAccountsClient.GameActivity.cs`
 
 Reads the selected Steam App ID's private roster and activity feed, verifies the response and avatar revisions, and submits bounded batches with the current account session. The client sends the Steam App ID and milestone kind. It keeps local game titles, paths, and existing play history out of the per-game activity request.
@@ -110,6 +128,8 @@ Reads the selected Steam App ID's private roster and activity feed, verifies the
 - **Purpose** — Separates executable launch and elapsed-time tracking from window logic. Tracks active processes and completed durations by game ID, exposes an end-of-session callback, and lets callers acknowledge durations after saving them.
 - **Depends on** — .NET process, timing, and synchronisation APIs. The tracked process is the executable the user chose.
 - **Used by** — Desktop `Launcher.axaml.cs` handles launch, pauses background work as appropriate, and persists playtime. `tests/CoreTests.cs` exercises a short-lived process, its completion event, and the High priority opt-in.
+
+The picker, discovery scan, and folder watcher share the launch extensions `.exe`, `.cmd`, `.ps1`, and `.bat`. Windows Command Prompt runs batch files, and Windows PowerShell runs `.ps1` files with the effective execution policy. Scripts receive the saved arguments and run in their containing folder. Sessions follow the process the launcher starts, so a script that starts a separate process and exits ends the tracked session when the script exits.
 
 On Windows, Desktop can opt in to setting `ProcessPriorityClass.High` on the process started and tracked by `GameSessions.Launch`. The library stores the opt-in as `LauncherPreferences.SetProcessPriority`, with existing and fresh profiles defaulting to off. The priority change is best effort so short-lived processes and Windows access restrictions do not interrupt session tracking. High is the highest non-realtime Windows process priority class. [Windows scheduling priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)
 
@@ -134,3 +154,9 @@ RSS matching normalizes Unicode and punctuation, matches whole phrases case-inse
 Social entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates game starts, incoming friend requests, and request acceptances by kind, recipient, and event ID.
 
 [Source](../../src/LauncherNotifications.cs)
+
+## `src/SteamGridDbClient.cs`
+
+[Source](../../src/SteamGridDbClient.cs) · [SteamGridDB API v2](https://www.steamgriddb.com/api/v2)
+
+Queries the authenticated SteamGridDB API for game title matches and static artwork by Steam App ID or SteamGridDB game ID. It uses the icons endpoint for square game icons. Results are sorted by score or pixel area. The client limits request time and response size, accepts exact SteamGridDB image hosts including the current `cdn2.steamgriddb.com`, and fetches images without the API key. The Windows desktop client blocks redirects for these requests. Core fixtures use an injected HTTP transport.

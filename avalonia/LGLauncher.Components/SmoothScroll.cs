@@ -21,8 +21,8 @@ public static class SmoothScroll
         InputElement.PointerWheelChangedEvent.AddClassHandler<PopupRoot>((_, args) => OnWheel(args), RoutingStrategies.Tunnel);
     }
 
-    public static void EnableWheel(Window window) =>
-        window.AddHandler(InputElement.PointerWheelChangedEvent, (_, args) => OnWheel(args), RoutingStrategies.Tunnel);
+    public static void EnableWheel(InputElement input) =>
+        input.AddHandler(InputElement.PointerWheelChangedEvent, (_, args) => OnWheel(args), RoutingStrategies.Tunnel);
 
     public static void Cancel(ScrollViewer viewer)
     {

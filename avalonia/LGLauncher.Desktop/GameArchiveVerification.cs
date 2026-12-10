@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -15,7 +16,23 @@ internal static class GameArchiveVerification
 {
     public static async Task RunAsync(string root, CancellationToken token)
     {
+        Require(GameArchiveCompression.WorkerCount(1024, 32768, null, 32) == 31,
+            "custom budget can use processors above the old worker ceiling");
+        Require(GameArchiveCompression.WorkerCount(1024, GameArchiveCompression.SystemMemoryBudget, 12288, 32) == 8,
+            "system memory mode leaves a 4 GiB reserve");
+        Require(GameArchiveCompression.DecodeWorkerCount(1024, null, 32) == 5 &&
+            GameArchiveCompression.DecodeWorkerCount(8192, null, 32) == 31 &&
+            GameArchiveCompression.DecodeWorkerCount(GameArchiveCompression.SystemMemoryBudget, 4480, 32) == 2 &&
+            GameArchiveCompression.DecodeWorkerCount(GameArchiveCompression.SystemMemoryBudget, 4479, 32) == 1,
+            "decode pipeline processor ceiling, memory budget, and reserve");
+        Require(GameArchiveCompression.LeavesLessThanReserve(6145, 10240) &&
+            !GameArchiveCompression.LeavesLessThanReserve(6144, 10240),
+            "custom memory warning starts below the 4 GiB reserve");
+        if (Environment.ProcessorCount > 2)
+            await VerifySystemPoolGrowthAsync(token);
         var fixture = Directory.CreateDirectory(Path.Combine(root, "archive-codec"));
+        if (OperatingSystem.IsWindows())
+            await VerifyZoneIdentifierAsync(fixture.FullName, token);
         var source = Directory.CreateDirectory(Path.Combine(fixture.FullName, "game"));
         var mods = Directory.CreateDirectory(Path.Combine(fixture.FullName, "mods"));
         var bin = Directory.CreateDirectory(Path.Combine(source.FullName, "Binaries"));
@@ -36,6 +53,8 @@ internal static class GameArchiveVerification
         foreach (var algorithm in Enum.GetValues<ArchiveAlgorithm>())
         {
             await Task.Run(() => VerifyCheckpointsAsync(algorithm, payload, token), token);
+            await VerifyTinyFrameAsync(algorithm, Path.Combine(fixture.FullName, $"{algorithm}-tiny.looseyarchive"), token);
+            await VerifyParallelFramesAsync(algorithm, fixture.FullName, token);
             var suffix = algorithm == ArchiveAlgorithm.Lzma2 ? ".tar.xz" : ".tar.zst";
             var archive = Path.Combine(fixture.FullName, algorithm + suffix);
             var restored = Path.Combine(fixture.FullName, "restored-" + algorithm);
@@ -142,6 +161,210 @@ internal static class GameArchiveVerification
             Accessed = timestamp.Ticks,
             Attributes = directory ? FileAttributes.Directory : FileAttributes.Normal
         };
+    }
+
+    private static async Task VerifyZoneIdentifierAsync(string fixture, CancellationToken token)
+    {
+        const string stream = ":Zone.Identifier";
+        var source = Directory.CreateDirectory(Path.Combine(fixture, "zone-game")).FullName;
+        var executable = Path.Combine(source, "game.exe");
+        var mark = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/game\r\n"u8.ToArray();
+        await File.WriteAllTextAsync(executable, "game", token);
+        await File.WriteAllBytesAsync(executable + stream, mark, token);
+        await File.WriteAllBytesAsync(source + stream, [], token);
+
+        foreach (var algorithm in Enum.GetValues<ArchiveAlgorithm>())
+        {
+            var archive = Path.Combine(fixture, $"zone-{algorithm}.looseyarchive");
+            var restored = Path.Combine(fixture, $"zone-restored-{algorithm}");
+            var result = await GameArchive.CreateAsync(source, "game.exe", archive, algorithm, ArchiveEffort.Fast, null, null, token);
+            Require(result.AccessControlDigest != null, "a marked archive binds its markers to the saved record");
+            await ExpectRejectedAsync(() => GameArchive.ExtractAsync(archive, restored, null, null, token));
+            Require(!Directory.Exists(restored), "a marked archive requires its matching record before staging");
+            await GameArchive.ExtractAsync(archive, restored, null, null, token, expectedAccessControlDigest: result.AccessControlDigest);
+            Require((await File.ReadAllBytesAsync(Path.Combine(restored, "game.exe") + stream, token)).SequenceEqual(mark),
+                "restored file carries its original Mark of the Web");
+            Require((await File.ReadAllBytesAsync(restored + stream, token)).Length == 0,
+                "restored directory carries its empty named stream");
+            await GameArchive.VerifySourceAsync(archive, source, null, token);
+
+            var lastWrite = File.GetLastWriteTimeUtc(executable);
+            var checkpoints = 0;
+            // The sixth checkpoint is inside the single executable's unnamed-stream hash, after scanning its marker.
+            await ExpectRejectedAsync(() => GameArchive.VerifySourceAsync(result.VerifiedManifest, source, null, token, async ct =>
+            {
+                if (++checkpoints != 6)
+                    return;
+                await File.WriteAllBytesAsync(executable + stream, "[ZoneTransfer]\r\nZoneId=2\r\n"u8.ToArray(), ct);
+            }, allowGameOwnerReplacement: false));
+            Require((await File.ReadAllBytesAsync(executable + stream, token)).AsSpan().SequenceEqual("[ZoneTransfer]\r\nZoneId=2\r\n"u8),
+                "the test changed the marker during the hash");
+            await File.WriteAllBytesAsync(executable + stream, mark, token);
+            File.SetLastWriteTimeUtc(executable, lastWrite);
+        }
+
+        var copy = Path.Combine(fixture, "zone-copy");
+        GameArchiveFiles.CopyDirectory(source, copy, token);
+        var snapshot = await GameArchiveFiles.SnapshotAsync(source, token);
+        Require(await GameArchiveFiles.SnapshotAsync(copy, token) == snapshot,
+            "a staging copy preserves its markers");
+        var copiedExecutable = Path.Combine(copy, "game.exe");
+        var modified = File.GetLastWriteTimeUtc(copiedExecutable);
+        await File.WriteAllBytesAsync(copiedExecutable + stream, "[ZoneTransfer]\r\nZoneId=2\r\n"u8.ToArray(), token);
+        File.SetLastWriteTimeUtc(copiedExecutable, modified);
+        Require(await GameArchiveFiles.SnapshotAsync(copy, token) != snapshot,
+            "a staging fingerprint detects changed marker bytes");
+    }
+
+    private static async Task VerifySystemPoolGrowthAsync(CancellationToken token)
+    {
+        const ArchiveAlgorithm algorithm = ArchiveAlgorithm.Lzma2;
+        const ArchiveEffort effort = ArchiveEffort.Fast;
+        var allowance = GameArchiveCompression.WorkerMemoryMiB(algorithm, effort);
+        long available = GameArchiveCompression.SystemReserveMiB + allowance;
+        var frame = new byte[CheckpointGameArchiveStream.FrameSize(algorithm)];
+        var reported = 0;
+        using var archive = new MemoryStream();
+        using (var writer = CheckpointGameArchiveStream.OpenWriter(archive, algorithm, effort, _ => Task.CompletedTask,
+            token, GameArchiveCompression.SystemMemoryBudget, _ => reported++, frame.LongLength * 3, () => available))
+        {
+            await writer.WriteAsync(frame, token);
+            available = GameArchiveCompression.SystemReserveMiB + allowance - 1;
+            await writer.WriteAsync(frame, token);
+            Require(reported == 1, "system pool stays at one worker below the growth threshold");
+
+            available = GameArchiveCompression.SystemReserveMiB + 2L * allowance;
+            await Task.Delay(1050, token);
+            await writer.WriteAsync(frame, token);
+            Require(reported == 1, "system pool rechecks available memory and sends another frame without draining");
+            await writer.FinishAsync(token);
+        }
+        Require(reported == 3, "growing the system pool preserves all frames");
+    }
+
+    private static async Task VerifyTinyFrameAsync(ArchiveAlgorithm algorithm, string path, CancellationToken token)
+    {
+        var expected = new byte[] { 12, 34, 56 };
+        await using (var output = File.Create(path))
+            await GameArchiveCompression.WriteAsync(output, algorithm, ArchiveEffort.Fast,
+                (stream, writeToken) => stream.WriteAsync(expected, writeToken).AsTask(), token,
+                _ => Task.CompletedTask, estimatedBytes: expected.Length);
+
+        await using var input = File.OpenRead(path);
+        var budget = GameArchiveCompression.MinimumCustomMiB;
+        await using var reader = GameArchiveCompression.OpenReader(input, out _, token, decodeMemoryMiB: budget);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var actual = new byte[expected.Length];
+        await reader.ReadExactlyAsync(actual, deadline.Token);
+        Require(actual.SequenceEqual(expected) && reader.ReadByte() == -1, "tiny frame delivered by a single isolated decoder");
+    }
+
+    private static async Task VerifyParallelFramesAsync(ArchiveAlgorithm algorithm, string fixture, CancellationToken token)
+    {
+        var frameSize = CheckpointGameArchiveStream.FrameSize(algorithm);
+        var frame = new byte[frameSize];
+        frame[0] = 17;
+        frame[^1] = 97;
+        var reported = new List<int>();
+        using var archive = new MemoryStream();
+        await GameArchiveCompression.WriteAsync(archive, algorithm, ArchiveEffort.Fast, async (stream, writeToken) =>
+        {
+            await stream.WriteAsync(frame, writeToken);
+            await stream.WriteAsync(frame.AsMemory(1), writeToken);
+        }, token, _ => Task.CompletedTask, 1024, reported.Add, estimatedBytes: 2L * frameSize - 1);
+        Require(reported.SequenceEqual(new[] { frameSize, frameSize - 1 }), "only written frames advance compression progress");
+        using var decoder = GameArchiveCompression.OpenReader(archive, out _, token);
+        var first = new byte[frameSize];
+        await decoder.ReadExactlyAsync(first, token);
+        Require(first.AsSpan().SequenceEqual(frame), "parallel archive first frame");
+        await decoder.ReadExactlyAsync(first.AsMemory(0, frameSize - 1), token);
+        Require(first.AsSpan(0, frameSize - 1).SequenceEqual(frame.AsSpan(1)) && decoder.ReadByte() == -1,
+            "parallel archive frame order");
+        Require(GameArchiveCompression.WorkerCount(algorithm, ArchiveEffort.Maximum, 1024) == 1,
+            "minimum budget limits maximum effort to one worker");
+        if (Environment.ProcessorCount > 2)
+            await VerifyParallelDecodeAsync(archive.ToArray(), frame, first, Path.Combine(fixture, $"{algorithm}-frames.looseyarchive"), token);
+
+        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var partial = new MemoryStream();
+        try
+        {
+            await GameArchiveCompression.WriteAsync(partial, algorithm, ArchiveEffort.Fast, async (stream, writeToken) =>
+            {
+                await stream.WriteAsync(frame, writeToken);
+                canceled.Cancel();
+            }, canceled.Token, _ => Task.CompletedTask, 1024);
+            throw new InvalidOperationException("Cancellation completed an archive with pending worker output.");
+        }
+        catch (OperationCanceledException) when (canceled.IsCancellationRequested)
+        {
+            Require(partial.Length == CheckpointGameArchiveStream.Magic.Length + 1, "canceled worker output was discarded");
+        }
+    }
+
+    private static async Task VerifyParallelDecodeAsync(byte[] archive, byte[] frame, byte[] restored, string path,
+        CancellationToken token)
+    {
+        await File.WriteAllBytesAsync(path, archive, token);
+        Task? resumeTask = null;
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var input = File.OpenRead(path))
+        await using (var reader = GameArchiveCompression.OpenReader(input, out _, token,
+            readToken => resumeTask?.WaitAsync(readToken) ?? Task.CompletedTask, decodeMemoryMiB: 384))
+        {
+            var parallel = reader as ParallelArchiveFrameReader ??
+                throw new InvalidOperationException("File-backed verification did not select the frame decoder pool.");
+            await reader.ReadExactlyAsync(restored.AsMemory(0, 256), token);
+            using var pausedWorker = Process.GetProcessById(parallel.WorkerProcessIds.First());
+            resumeTask = resume.Task;
+            var remainder = reader.ReadExactlyAsync(restored.AsMemory(256), token).AsTask();
+            try
+            {
+                await pausedWorker.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token);
+                Require(!remainder.IsCompleted, "parallel decode exits its workers and waits at a partially consumed frame");
+            }
+            finally { resume.SetResult(); }
+            await remainder.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Require(restored.AsSpan().SequenceEqual(frame), "parallel decode resumes at the exact cursor");
+            await reader.ReadExactlyAsync(restored.AsMemory(0, frame.Length - 1), token);
+            using var finishedWorker = Process.GetProcessById(parallel.WorkerProcessIds.First());
+            Require(restored.AsSpan(0, frame.Length - 1).SequenceEqual(frame.AsSpan(1)) && reader.ReadByte() == -1,
+                "parallel decode maintains frame order across a pause");
+            Require(finishedWorker.HasExited && !parallel.WorkerProcessIds.Any(), "parallel decode reaps workers at end of data");
+        }
+
+        using (var canceled = CancellationTokenSource.CreateLinkedTokenSource(token))
+        using (var input = File.OpenRead(path))
+        {
+            await using var reader = GameArchiveCompression.OpenReader(input, out _, canceled.Token, decodeMemoryMiB: 384);
+            await reader.ReadExactlyAsync(restored.AsMemory(0, 1), token);
+            using var canceledWorker = Process.GetProcessById(((ParallelArchiveFrameReader)reader).WorkerProcessIds.First());
+            canceled.Cancel();
+            try
+            {
+                await reader.ReadExactlyAsync(restored.AsMemory(0, 1), canceled.Token);
+                throw new InvalidOperationException("A canceled parallel reader returned bytes.");
+            }
+            catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+            await reader.DisposeAsync();
+            Require(canceledWorker.HasExited, "parallel decode reaps canceled workers on disposal");
+        }
+
+        var header = CheckpointGameArchiveStream.Magic.Length + 1;
+        var secondFrame = header + CheckpointGameArchiveStream.FrameHeaderSize +
+            BinaryPrimitives.ReadInt32LittleEndian(archive.AsSpan(header + sizeof(int)));
+        archive[secondFrame + CheckpointGameArchiveStream.FrameHeaderSize] ^= 0x10;
+        await File.WriteAllBytesAsync(path, archive, token);
+        await ExpectRejectedAsync(async () =>
+        {
+            using var input = File.OpenRead(path);
+            await using var reader = GameArchiveCompression.OpenReader(input, out _, token, decodeMemoryMiB: 384);
+            await reader.ReadExactlyAsync(restored, token);
+            Require(restored.AsSpan().SequenceEqual(frame), "corruption does not reorder an earlier verified frame");
+            var read = await reader.ReadAsync(restored.AsMemory(0, 1), token);
+            throw new InvalidOperationException($"A damaged frame returned {read} bytes without reporting corruption.");
+        });
     }
 
     [SupportedOSPlatform("windows")]

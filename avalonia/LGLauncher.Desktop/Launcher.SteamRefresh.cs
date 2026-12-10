@@ -78,7 +78,8 @@ internal sealed partial class Launcher
     private async Task RefreshCardCache((int Id, bool Portrait) key)
     {
         if (_cardImageRequests.TryGetValue(key, out var pending)) await pending;
-        _cardImages.Remove(key);
+        if (_cardImages.Remove(key, out var cached) && cached.TryGetTarget(out var bitmap))
+            _recentCardImages.Remove(bitmap);
         _attemptedCardImages.Remove(key);
     }
 }

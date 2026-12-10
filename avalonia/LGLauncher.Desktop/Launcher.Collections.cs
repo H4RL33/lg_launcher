@@ -27,6 +27,7 @@ internal sealed partial class Launcher
         UpdateHeaders();
         AnchorSidebarHeading(LibrarySectionHeader);
         AnchorSidebarHeading(CollectionsSectionHeader);
+        AnchorSidebarHeading(ArchivedSectionHeader);
         PreferencesChanged += UpdateHeaders;
 
         void UpdateHeaders()
@@ -35,6 +36,13 @@ internal sealed partial class Launcher
                 GameSortLabels, SidebarGameSortLabels, index => SetLibrarySort(index, fromSidebar: true));
             CollectionsSectionHeader.Content = SidebarSectionHeader("Collections", CollectionsSectionClip, CollectionsSection, CollectionSortChoices(), _collectionsSort,
                 CollectionSortLabels, SidebarCollectionSortLabels, index => SetCollectionsSort(index, fromSidebar: true));
+            ArchivedSectionHeader.Content = SidebarSectionHeader("Archived", ArchivedSectionClip, ArchivedSection, GameSortChoices(), _archivedSort,
+                GameSortLabels, SidebarGameSortLabels, index =>
+                {
+                    _archivedSort = index;
+                    RenderSidebar();
+                    return true;
+                });
         }
     }
 
@@ -95,6 +103,8 @@ internal sealed partial class Launcher
         section.ClearValue(HeightProperty);
         section.IsVisible = !_collapsedSidebarSections.Contains(clip);
         clip.MaxHeight = section.IsVisible ? double.PositiveInfinity : 0;
+        // A settled list uses the shared scroll viewport even while its section is offscreen.
+        clip.ClipToBounds = false;
     }
 
     private void RevealSidebarSection(Border clip, Grid section, bool expanding)
@@ -119,6 +129,7 @@ internal sealed partial class Launcher
             SidebarLists.UpdateLayout();
         }
         var target = expanding ? clip.Bounds.Height : 0;
+        clip.ClipToBounds = true;
         section.Height = Math.Max(from, expanding ? target : section.Bounds.Height);
         clip.MaxHeight = from;
         AnimateMotion(clip, async token =>
@@ -202,11 +213,41 @@ internal sealed partial class Launcher
 
         const int pageSize = 24;
         _offset = Math.Min(_offset, (collections.Length - 1) / pageSize * pageSize);
-        var grid = new UniformGrid { ColumnSpacing = 12, RowSpacing = 14, HorizontalAlignment = HorizontalAlignment.Left };
+        var grid = new CollectionBrowseGrid(CollectionTileColumns, CollectionTileMinimumWidth);
         foreach (var collection in collections.Skip(_offset).Take(pageSize))
             grid.Children.Add(new Border { Child = CollectionBrowseCard(collection), Tag = collection });
         ShowCardGrid(grid);
         AddPagination(collections.Length, pageSize);
+    }
+
+    private sealed class CollectionBrowseGrid : UniformGrid
+    {
+        private const double CardAspectRatio = 5d / 4;
+        private readonly int _maximumColumns;
+        private readonly int _minimumWidth;
+
+        public CollectionBrowseGrid(int maximumColumns, int minimumWidth)
+        {
+            _maximumColumns = maximumColumns;
+            _minimumWidth = minimumWidth;
+            ColumnSpacing = 12;
+            RowSpacing = 14;
+            UseLayoutRounding = false;
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (double.IsFinite(availableSize.Width))
+            {
+                Columns = FittingTileColumns(availableSize.Width, ColumnSpacing, _minimumWidth, _maximumColumns);
+                var width = (availableSize.Width - (Columns - 1) * ColumnSpacing) / Columns;
+                foreach (var tile in Children)
+                {
+                    if (tile is Border { Child: CollectionCard card }) card.Height = width / CardAspectRatio;
+                }
+            }
+            return base.MeasureOverride(availableSize);
+        }
     }
 
     private CollectionCard BuildCollectionCard(GameCollection collection)

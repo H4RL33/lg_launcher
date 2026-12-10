@@ -47,12 +47,12 @@ internal sealed partial class Launcher
             _playing.Add(secondSession);
             var archive = RunGameArchive(game, record, restoring: false, removeMods: false, installation: null, ArchiveEffort.Fast);
             var operation = _footerOperations[0];
-            await WaitFor(() => operation.PausedForGameplay, "Archiving did not wait for games already running.");
+            await WaitFor(() => operation.IsPaused, "Archiving did not wait for games already running.");
             Require(!File.Exists(record.File) && File.Exists(game.Path) && !operation.Elapsed.IsRunning,
                 "Archiving changed files or counted gameplay time while paused.");
             _playing.Remove(firstSession);
             ApplyGameplayArchivePreference();
-            Require(operation.PausedForGameplay && !archive.IsCompleted, "The first game exit resumed archiving while another was running.");
+            Require(operation.IsPaused && !archive.IsCompleted, "The first game exit resumed archiving while another was running.");
 
             foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
             {
@@ -76,7 +76,7 @@ internal sealed partial class Launcher
             var archived = game.Archive!;
             var restore = RunGameArchive(game, archived, restoring: true, removeMods: false, installation: null);
             operation = _footerOperations[0];
-            await WaitFor(() => operation.PausedForGameplay, "Restore did not wait for a running game.");
+            await WaitFor(() => operation.IsPaused, "Restore did not wait for a running game.");
             _footerOperationRows[operation].Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await restore;
             Require(game.Archive == archived && File.Exists(archived.File) && !Directory.Exists(install),
@@ -84,7 +84,7 @@ internal sealed partial class Launcher
 
             restore = RunGameArchive(game, archived, restoring: true, removeMods: false, installation: null);
             operation = _footerOperations[0];
-            await WaitFor(() => operation.PausedForGameplay, "The second restore did not pause.");
+            await WaitFor(() => operation.IsPaused, "The second restore did not pause.");
             _playing.Remove(secondSession);
             ApplyGameplayArchivePreference();
             await restore;
