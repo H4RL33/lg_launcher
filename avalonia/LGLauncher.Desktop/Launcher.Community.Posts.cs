@@ -85,14 +85,14 @@ internal sealed partial class Launcher
                     }
                     content.Children.Add(Section(post.ViewerVote.HasValue ? "Poll results" : "Vote", poll));
                 }
+                var actions = Actions(CommunityShareButton(client, session, post.Id, review: false, token));
                 if (post.CanManage)
                 {
-                    var actions = Actions();
                     actions.Children.Add(ActionButton(post.Visibility == "public" ? "Make friends only" : "Make public", () =>
                         _ = Change(actions, "posts", new { action = "visibility", postId, visibility = OtherVisibility(post.Visibility) }), "quiet"));
                     actions.Children.Add(ActionButton("Delete post", () => _ = Delete(actions), "quiet"));
-                    content.Children.Add(actions);
                 }
+                content.Children.Add(actions);
             }
 
             void ShowLegacy(CommunityScreenshot screenshot)
@@ -170,15 +170,15 @@ internal sealed partial class Launcher
                     showHistory.Content = "Load older revisions";
                     showHistory.IsVisible = cursor != null;
                 }));
+                var reviewActions = Actions(CommunityShareButton(client, session, review.Id, review: true, token));
                 if (review.CanManage)
                 {
-                    var actions = Actions();
-                    actions.Children.Add(ActionButton("Edit review",
+                    reviewActions.Children.Add(ActionButton("Edit review",
                         () => OpenCommunityComposer(location with { GameId = review.GameId, Review = true }), "quiet"));
-                    actions.Children.Add(ActionButton("Delete review", () => _ = Delete(actions, review), "quiet"));
-                    reviewBody.Children.Add(actions);
+                    reviewActions.Children.Add(ActionButton("Delete review", () => _ = Delete(reviewActions, review), "quiet"));
                     historyPanel.Children.Add(ActionButton("History sharing", () => _ = RedactHistory(review), "quiet"));
                 }
+                reviewBody.Children.Add(reviewActions);
                 content.Children.Add(BuildCommunityReviewLayout(reviewBody, details, historyPanel));
             }
 

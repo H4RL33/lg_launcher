@@ -254,14 +254,17 @@ internal sealed partial class Launcher
         }
     }
 
-    private void PollCommunityScreenshotNotices(SocialAccountsClient client, SocialSession session, CancellationToken token)
+    private void PollCommunityNotices(SocialAccountsClient client, SocialSession session, CancellationToken token)
     {
         if (ReferenceEquals(session, _communityNoticeSession) && DateTimeOffset.UtcNow < _communityNoticePollAt) return;
         _communityNoticeSession = session;
         _communityNoticePollAt = DateTimeOffset.UtcNow.AddMinutes(2);
-        if (!_verification) _ = ReadNotices();
+        if (_verification)
+            return;
+        _ = ReadScreenshotNotices();
+        _ = ReadCommunityShareNotices(client, session, token);
 
-        async Task ReadNotices()
+        async Task ReadScreenshotNotices()
         {
             try
             {

@@ -101,6 +101,7 @@ const communityCommands = new Map([
     ["/v1/community/catalogue", { rpc: "loosey_catalogue_v1", bodyLimit: 2_700_000 }],
     ["/v1/community/reviews", { rpc: "loosey_reviews_v1", bodyLimit: 64 * 1024 }],
     ["/v1/community/posts", { rpc: "loosey_posts_v1", bodyLimit: 4_050_000 }],
+    ["/v1/community/shares", { rpc: "loosey_shares_v1", bodyLimit: 1024 }],
 ]);
 
 const tokenPattern = /^[a-f0-9]{64}$/i;
@@ -856,8 +857,17 @@ export function createSocialHandler(options: HandlerOptions): (request: Request)
         if (route.rpc === "loosey_catalogue_v1") result = await catalogueCommand(command, signal, endpoint);
         else if (route.rpc === "loosey_posts_v1") result = await communityMedia.posts(command, signal);
         else result = await rpc(command, signal, endpoint);
-        const { status, error: rejection, retryAfter, actor, source, network, sessionDigest, needsSteamMetadata, ...response } =
-            result as RpcResult & Record<string, unknown>;
+        const {
+            status,
+            error: rejection,
+            retryAfter: _retryAfter,
+            actor: _actor,
+            source: _source,
+            network: _network,
+            sessionDigest: _sessionDigest,
+            needsSteamMetadata: _needsSteamMetadata,
+            ...response
+        } = result as RpcResult & Record<string, unknown>;
         if (status === 204) return reply(204);
         if (status === 200 || status === 201) return reply(status, response);
         if (status === 401 || status === 412 || status === 413 || status === 428 || status === 429) {

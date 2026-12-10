@@ -1,19 +1,11 @@
-﻿# Loosey Launcher v0.2.1-next.5
+﻿# Loosey Launcher v0.2.1-next.6
 
 To receive this release, choose **Next preview** in **Settings → About → Version & Updates**.
 
 ## Added
 
-- Add games that use Windows command or batch files or PowerShell scripts. The game picker and watched folders recognise .cmd, .bat, and .ps1 alongside .exe.
-- Linked downloads show when qBittorrent is unavailable. On startup, Loosey Launcher can offer to open the local qBittorrent desktop client when its Web UI is unreachable.
+- Share a Community post or review with an accepted friend. Their Loosey Launcher notification opens the original item if they can still view it.
 
 ## Changed
 
-- Home scrolls more smoothly through portrait-heavy libraries.
-- Profiles fit better in compact windows. Other players' profiles show friends, recent games, and activity according to their sharing settings.
-- Archive restores release decoder memory when they finish, pause, or are cancelled.
-
-## Fixed
-
-- Open a friend's profile directly from an accepted friendship.
-- Files and Downloads keep table headers aligned with their rows after resizing or auto-fitting columns.
+- Profiles show the game communities each player has contributed to most in the past 90 days. Select a game icon or name to open its hub. The existing Community activity audience controls who can see the list.
