@@ -37,7 +37,8 @@ internal sealed record CommunityProfileResult(CommunityProfile Profile);
 internal sealed record CommunityProfile(Guid Id, string Username, string Bio, CommunityMedia? Avatar,
     bool Own, string? PlayedAudience, string? ActivityAudience, string? FriendsAudience, CommunityPlayedGame[]? RecentlyPlayed,
     CommunityProfileActivity[]? Activity, CommunityProfileFriend[]? Friends, bool? CanViewRecentlyPlayed = null,
-    bool? CanViewActivity = null, bool? CanViewFriends = null);
+    bool? CanViewActivity = null, bool? CanViewFriends = null, CommunityProfileCommunity[]? ActiveCommunities = null);
+internal sealed record CommunityProfileCommunity(Guid GameId, string Title, uint? SteamAppId = null);
 internal sealed record CommunityPlayedGame(Guid GameId, string Title, DateTimeOffset PlayedAt, uint? SteamAppId = null,
     long? TwoWeekPlaySeconds = null, Guid? ReviewId = null);
 internal sealed record CommunityProfileActivity(Guid GameId, Guid PostId, string Title, string Kind, DateTimeOffset CreatedAt,

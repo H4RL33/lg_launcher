@@ -40,6 +40,8 @@ The full-page fixture opens the Hub from Game Details and checks F5 refresh, the
 
 The owner profile fixture captures a matching service playtime total for a legacy title, a title with no recorded session history, and a title whose recorded sessions have expired. It checks each presentation independently.
 
+The peer profile fixture checks the ranked community links, their game icons and corner radii, the public empty state, and navigation to a linked hub. It captures the community panel at each fixture width.
+
 The catalogue fixture opens a request for an unmatched game with two disposable managed images. It captures the independent offer switches at the same widths and verifies that submitting the selected banner sends an AVIF derivative and preserves both local originals. It checks the approved hero and logo in a peer profile and hub, and the local layers in Home and the owner's profile.
 
 [Community verification](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs) · [Build and test guide](../build-and-tests.md)
@@ -62,11 +64,17 @@ The form offers separate switches for the local game's managed banner and enable
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs`
 
-Shows the loaded post or review title in the launcher heading, followed by the full post text, comments and profile links. The main author link shows the author avatar or the standard placeholder. Signed-in viewers select one poll answer and see counts and percentages once they vote. The feed uses a full-width 16:9 preview for an attached thumbnail or the first gallery image. Gallery detail fits the whole image and requests subsequent images as the viewer advances. Legacy screenshots use the existing authenticated media route and HDR viewer.
+Shows the loaded post or review title in the launcher heading, followed by the full post text, comments and profile links. The main author link shows the author avatar or the standard placeholder. Signed-in viewers select one poll answer and see counts and percentages once they vote. The feed uses a full-width 16:9 preview for an attached thumbnail or the first gallery image. Gallery detail fits the whole image and requests subsequent images as the viewer advances. The Share action opens the friend picker for posts and reviews. Legacy screenshots use the existing authenticated media route and HDR viewer.
 
 At 740 DIPs of available content width, the review shows the author, verdict and text in the main panel. The right column holds the optional specs, source and tracked playtime above a compact history panel. At narrower widths, the review, details and history stack in that order. Current playtime shows its update time when shared. The history loads on demand, and each title and date row opens its full revision snapshot. Older pages use the service cursor. Owners can change ordinary post visibility, delete posts, edit reviews, and withdraw selected optional fields from review history.
 
 [Post detail and image navigation](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Posts.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Community.Sharing.cs`
+
+Uses the standard modal and choice picker to share a post or review with one accepted friend. Send becomes available after the player picks a friend. Duplicate names include their friend codes in the picker. The recipient receives a notification that opens the original post or review under the current signed-in account. The selected friend needs access to the original content. The Friends refresh checks for shares at most once every two minutes alongside screenshot alerts, and notification history deduplicates each event per account.
+
+[Share dialog and poller](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Sharing.cs) · [Notifications](notifications.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Composer.cs`
 
