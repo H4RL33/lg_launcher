@@ -31,6 +31,8 @@ internal static class GameArchiveVerification
         if (Environment.ProcessorCount > 2)
             await VerifySystemPoolGrowthAsync(token);
         var fixture = Directory.CreateDirectory(Path.Combine(root, "archive-codec"));
+        if (OperatingSystem.IsWindows())
+            await VerifyZoneIdentifierAsync(fixture.FullName, token);
         var source = Directory.CreateDirectory(Path.Combine(fixture.FullName, "game"));
         var mods = Directory.CreateDirectory(Path.Combine(fixture.FullName, "mods"));
         var bin = Directory.CreateDirectory(Path.Combine(source.FullName, "Binaries"));
@@ -159,6 +161,59 @@ internal static class GameArchiveVerification
             Accessed = timestamp.Ticks,
             Attributes = directory ? FileAttributes.Directory : FileAttributes.Normal
         };
+    }
+
+    private static async Task VerifyZoneIdentifierAsync(string fixture, CancellationToken token)
+    {
+        const string stream = ":Zone.Identifier";
+        var source = Directory.CreateDirectory(Path.Combine(fixture, "zone-game")).FullName;
+        var executable = Path.Combine(source, "game.exe");
+        var mark = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/game\r\n"u8.ToArray();
+        await File.WriteAllTextAsync(executable, "game", token);
+        await File.WriteAllBytesAsync(executable + stream, mark, token);
+        await File.WriteAllBytesAsync(source + stream, [], token);
+
+        foreach (var algorithm in Enum.GetValues<ArchiveAlgorithm>())
+        {
+            var archive = Path.Combine(fixture, $"zone-{algorithm}.looseyarchive");
+            var restored = Path.Combine(fixture, $"zone-restored-{algorithm}");
+            var result = await GameArchive.CreateAsync(source, "game.exe", archive, algorithm, ArchiveEffort.Fast, null, null, token);
+            Require(result.AccessControlDigest != null, "a marked archive binds its markers to the saved record");
+            await ExpectRejectedAsync(() => GameArchive.ExtractAsync(archive, restored, null, null, token));
+            Require(!Directory.Exists(restored), "a marked archive requires its matching record before staging");
+            await GameArchive.ExtractAsync(archive, restored, null, null, token, expectedAccessControlDigest: result.AccessControlDigest);
+            Require((await File.ReadAllBytesAsync(Path.Combine(restored, "game.exe") + stream, token)).SequenceEqual(mark),
+                "restored file carries its original Mark of the Web");
+            Require((await File.ReadAllBytesAsync(restored + stream, token)).Length == 0,
+                "restored directory carries its empty named stream");
+            await GameArchive.VerifySourceAsync(archive, source, null, token);
+
+            var lastWrite = File.GetLastWriteTimeUtc(executable);
+            var checkpoints = 0;
+            // The sixth checkpoint is inside the single executable's unnamed-stream hash, after scanning its marker.
+            await ExpectRejectedAsync(() => GameArchive.VerifySourceAsync(result.VerifiedManifest, source, null, token, async ct =>
+            {
+                if (++checkpoints != 6)
+                    return;
+                await File.WriteAllBytesAsync(executable + stream, "[ZoneTransfer]\r\nZoneId=2\r\n"u8.ToArray(), ct);
+            }, allowGameOwnerReplacement: false));
+            Require((await File.ReadAllBytesAsync(executable + stream, token)).AsSpan().SequenceEqual("[ZoneTransfer]\r\nZoneId=2\r\n"u8),
+                "the test changed the marker during the hash");
+            await File.WriteAllBytesAsync(executable + stream, mark, token);
+            File.SetLastWriteTimeUtc(executable, lastWrite);
+        }
+
+        var copy = Path.Combine(fixture, "zone-copy");
+        GameArchiveFiles.CopyDirectory(source, copy, token);
+        var snapshot = await GameArchiveFiles.SnapshotAsync(source, token);
+        Require(await GameArchiveFiles.SnapshotAsync(copy, token) == snapshot,
+            "a staging copy preserves its markers");
+        var copiedExecutable = Path.Combine(copy, "game.exe");
+        var modified = File.GetLastWriteTimeUtc(copiedExecutable);
+        await File.WriteAllBytesAsync(copiedExecutable + stream, "[ZoneTransfer]\r\nZoneId=2\r\n"u8.ToArray(), token);
+        File.SetLastWriteTimeUtc(copiedExecutable, modified);
+        Require(await GameArchiveFiles.SnapshotAsync(copy, token) != snapshot,
+            "a staging fingerprint detects changed marker bytes");
     }
 
     private static async Task VerifySystemPoolGrowthAsync(CancellationToken token)

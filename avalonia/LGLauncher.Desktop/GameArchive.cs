@@ -14,6 +14,7 @@ internal static class GameArchive
 {
     private const int LegacyVersion = 1;
     private const int PermissionsVersion = 2;
+    private const int ZoneIdentifierVersion = 3;
     private const int BufferSize = 128 * 1024;
     private const int ManifestLimit = 64 * 1024 * 1024;
     private const int EntryLimit = 250_000;
@@ -31,7 +32,8 @@ internal static class GameArchive
 
     internal sealed record Entry(string Name, bool Directory, long Length, string? Digest,
         long Created, long Modified, long Accessed, FileAttributes Attributes,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccessControl = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccessControl = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ZoneIdentifier = null);
 
     internal sealed record Manifest(int Version, ArchiveAlgorithm Algorithm, string Executable, List<Entry> Entries);
 
@@ -63,8 +65,10 @@ internal static class GameArchive
 
             progress?.Report(5);
             entries = await HashSourcesAsync(roots, entries, new ProgressRange(progress, 5, 29, entries), token, checkpoint);
-            var accessDigest = AccessControlDigest(entries, token);
-            var manifest = new Manifest(accessDigest == null ? LegacyVersion : PermissionsVersion, algorithm, executable, entries);
+            var metadataDigest = MetadataDigest(entries, token);
+            var version = entries.Any(entry => entry.ZoneIdentifier != null) ? ZoneIdentifierVersion
+                : metadataDigest != null ? PermissionsVersion : LegacyVersion;
+            var manifest = new Manifest(version, algorithm, executable, entries);
             var metadataPath = Path.Combine(Path.GetDirectoryName(outputPath)!, $".loosey-archive-{Guid.NewGuid():N}.manifest");
             await using var metadata = new FileStream(metadataPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                 BufferSize, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
@@ -122,7 +126,7 @@ internal static class GameArchive
                 if (GameArchiveIdentity.Read(outputPath) != identity || verified.Algorithm != algorithm ||
                     verified.Executable != executable || !verified.Entries.SequenceEqual(entries))
                     throw new InvalidDataException("The compressed archive does not match the installation that was read.");
-                result = new(OriginalGameBytes(verified), accessDigest, verified, identity);
+                result = new(OriginalGameBytes(verified), metadataDigest, verified, identity);
             }
             catch
             {
@@ -201,6 +205,19 @@ internal static class GameArchive
         if (entries.Count != expected.Count || entries.Any(entry =>
                 !expected.TryGetValue(entry.Name, out var previous) || previous with { Accessed = entry.Accessed } != entry))
             throw new InvalidDataException("The installation changed while the archive was being created.");
+
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        // Sharing on the main stream does not prevent edits to its named streams during a hashing pause.
+        foreach (var entry in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            var path = Resolve(roots, entry.Name);
+            EnsureRealPath(path);
+            if (GameArchiveFileSystem.ReadZoneIdentifier(path) != entry.ZoneIdentifier)
+                throw new InvalidDataException($"The installation's Windows download marker changed: {path}");
+        }
     }
 
     private static async Task RunAsync(Func<Task> action, CancellationToken token)
@@ -231,6 +248,7 @@ internal static class GameArchive
         var entries = new List<Entry>();
         var pending = new Stack<(string Name, string Path)>(roots.Reverse().Select(root => (root.Key, root.Value)));
         var seen = new HashSet<string>(PathComparer);
+        var remainingZoneIdentifierBytes = ManifestLimit;
         foreach (var root in roots.Values)
             EnsureRealPath(root);
         while (pending.TryPop(out var item))
@@ -245,13 +263,16 @@ internal static class GameArchive
             var directory = attributes.HasFlag(FileAttributes.Directory);
             var replaceOwner = allowGameOwnerReplacement &&
                 (item.Name == GameRoot || item.Name.StartsWith(GameRoot + "/", StringComparison.Ordinal));
-            var access = GameArchiveFileSystem.ValidateSource(item.Path, directory, attributes, replaceOwner);
+            var (access, zoneIdentifier) = GameArchiveFileSystem.ValidateSource(item.Path, directory, attributes, replaceOwner);
+            remainingZoneIdentifierBytes -= zoneIdentifier?.Length ?? 0;
+            if (remainingZoneIdentifierBytes < 0)
+                throw new InvalidDataException("The game archive contains too much Windows download marker data.");
             if (roots.ContainsKey(item.Name) && !directory)
                 throw new InvalidDataException($"The archive source is not a directory: {item.Path}");
 
             var length = directory ? 0 : new FileInfo(item.Path).Length;
             entries.Add(new Entry(item.Name, directory, length, null, File.GetCreationTimeUtc(item.Path).Ticks,
-                File.GetLastWriteTimeUtc(item.Path).Ticks, File.GetLastAccessTimeUtc(item.Path).Ticks, attributes, access));
+                File.GetLastWriteTimeUtc(item.Path).Ticks, File.GetLastAccessTimeUtc(item.Path).Ticks, attributes, access, zoneIdentifier));
 
             if (directory)
             {
@@ -317,8 +338,8 @@ internal static class GameArchive
         if (roots != null && manifest.Entries.Any(entry => entry.Name == ModsRoot) && !roots.ContainsKey(ModsRoot))
             throw new InvalidDataException("The archive contains managed mods and needs a staging folder for them.");
         if (roots != null && !StringComparer.OrdinalIgnoreCase.Equals(
-            AccessControlDigest(manifest.Entries, token), expectedAccessControlDigest))
-            throw new InvalidDataException("The archive's access permissions do not match the saved library record.");
+            MetadataDigest(manifest.Entries, token), expectedAccessControlDigest))
+            throw new InvalidDataException("The archive's Windows metadata does not match the saved library record.");
 
         var directories = new List<(string Path, Entry Entry)>();
         var verificationProgress = new ProgressRange(progress, progressStart, 99, manifest.Entries);
@@ -414,7 +435,8 @@ internal static class GameArchive
             throw new InvalidDataException("The game archive manifest is damaged.", error);
         }
 
-        if (manifest == null || manifest.Version is not (LegacyVersion or PermissionsVersion) || manifest.Algorithm != algorithm ||
+        if (manifest == null || manifest.Version is not (LegacyVersion or PermissionsVersion or ZoneIdentifierVersion) ||
+            manifest.Algorithm != algorithm ||
             manifest.Entries == null || manifest.Entries.Count == 0 || manifest.Entries.Count > EntryLimit ||
             string.IsNullOrWhiteSpace(manifest.Executable))
             throw new InvalidDataException("The game archive uses an unsupported manifest version or algorithm.");
@@ -425,6 +447,7 @@ internal static class GameArchive
 
         var seen = new Dictionary<string, Entry>(PathComparer);
         var hasAccessControl = false;
+        var hasZoneIdentifier = false;
         foreach (var entry in manifest.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -442,34 +465,52 @@ internal static class GameArchive
 
             if (entry.AccessControl is { } access)
             {
-                if (manifest.Version != PermissionsVersion)
+                if (manifest.Version < PermissionsVersion)
                     throw new InvalidDataException("An older game archive cannot contain explicit access permissions.");
                 GameArchiveAccessControl.Validate(access, entry.Directory);
                 hasAccessControl = true;
+            }
+            if (entry.ZoneIdentifier is { } zoneIdentifier)
+            {
+                if (manifest.Version != ZoneIdentifierVersion)
+                    throw new InvalidDataException("An older game archive cannot contain a Windows download marker.");
+                GameArchiveFileSystem.DecodeZoneIdentifier(zoneIdentifier);
+                hasZoneIdentifier = true;
             }
         }
 
         if (manifest.Version == PermissionsVersion && !hasAccessControl)
             throw new InvalidDataException("The game archive is missing its access permissions.");
+        if (manifest.Version == ZoneIdentifierVersion && !hasZoneIdentifier)
+            throw new InvalidDataException("The game archive is missing its Windows download markers.");
         if (!seen.TryGetValue(manifest.Executable, out var executable) || executable.Directory)
             throw new InvalidDataException("The archive does not contain its recorded executable.");
 
         return manifest;
     }
 
-    private static string? AccessControlDigest(List<Entry> entries, CancellationToken token)
+    // The library stores this as AccessControlDigest. Keep the existing ACL records byte-for-byte compatible.
+    private static string? MetadataDigest(List<Entry> entries, CancellationToken token)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var found = false;
         foreach (var entry in entries)
         {
             token.ThrowIfCancellationRequested();
-            if (entry.AccessControl is not { } access)
-                continue;
-            found = true;
-            hash.AppendData(entry.Directory ? "D"u8 : "F"u8);
-            AppendField(hash, entry.Name);
-            AppendField(hash, access);
+            if (entry.AccessControl is { } access)
+            {
+                found = true;
+                hash.AppendData(entry.Directory ? "D"u8 : "F"u8);
+                AppendField(hash, entry.Name);
+                AppendField(hash, access);
+            }
+            if (entry.ZoneIdentifier is { } zoneIdentifier)
+            {
+                found = true;
+                hash.AppendData(entry.Directory ? "d"u8 : "f"u8);
+                AppendField(hash, entry.Name);
+                AppendField(hash, zoneIdentifier);
+            }
         }
         return found ? Convert.ToHexString(hash.GetHashAndReset()) : null;
 
@@ -533,6 +574,8 @@ internal static class GameArchive
 
     private static void RestoreMetadata(string path, Entry entry)
     {
+        if (entry.ZoneIdentifier is { } zoneIdentifier)
+            GameArchiveFileSystem.RestoreZoneIdentifier(path, zoneIdentifier);
         var created = new DateTime(entry.Created, DateTimeKind.Utc);
         var modified = new DateTime(entry.Modified, DateTimeKind.Utc);
         var accessed = new DateTime(entry.Accessed, DateTimeKind.Utc);

@@ -25,6 +25,9 @@ internal sealed partial class Launcher
         var executable = Path.Combine(install, "fixture.exe");
         var payload = "fixture executable"u8.ToArray();
         File.WriteAllBytes(executable, payload);
+        var zoneIdentifier = "[ZoneTransfer]\r\nZoneId=3\r\n"u8.ToArray();
+        if (OperatingSystem.IsWindows())
+            File.WriteAllBytes(executable + ":Zone.Identifier", zoneIdentifier);
         var sample = _library.Games.First();
         var game = new Game
         {
@@ -297,6 +300,9 @@ internal sealed partial class Launcher
         Require(File.ReadAllBytes(executable).SequenceEqual(payload) && !File.Exists(record.File) &&
             _store.Load().Games.Single(item => item.Id == game.Id).Archive == null,
             "Restore did not recover the executable or clean up the archive.");
+        if (OperatingSystem.IsWindows())
+            Require(File.ReadAllBytes(executable + ":Zone.Identifier").SequenceEqual(zoneIdentifier),
+                "Restore from Storage did not recover the Mark of the Web.");
         await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "No archived games."),
             "The archived games list did not refresh after restoring the game.");
         File.Copy(Path.Combine(ArchiveProfile, "library.json.bak"), Path.Combine(backup, "library.json"), overwrite: true);
