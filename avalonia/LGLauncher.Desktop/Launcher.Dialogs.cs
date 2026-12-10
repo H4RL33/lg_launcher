@@ -15,6 +15,7 @@ namespace LGLauncher;
 internal sealed partial class Launcher
 {
     private static readonly FilePickerFileType Executables = new("Windows executables") { Patterns = ["*.exe"] };
+    private static readonly FilePickerFileType GameLaunchFiles = new("Game launch files") { Patterns = GameSessions.LaunchFilePatterns };
     private static readonly FilePickerFileType Images = new("Images") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp"] };
     private const int ContributionReminderInterval = 50;
     private const string ProjectRepositoryUrl = "https://github.com/H4RL33/lg_launcher";
@@ -75,6 +76,7 @@ internal sealed partial class Launcher
             Dispatcher.UIThread.Post(() =>
             {
                 TryReviewMissingExecutables();
+                _ = TryOfferLocalQbittorrentStart();
                 TryShowContributionReminder();
                 TryAutomaticUpdate();
             }, DispatcherPriority.Background);
@@ -197,7 +199,7 @@ internal sealed partial class Launcher
 
     private async void AddFromFile()
     {
-        var path = await PickLocalPath("Choose a game executable", _library.Folder, Executables);
+        var path = await PickLocalPath("Choose a game executable", _library.Folder, GameLaunchFiles);
         if (path == null) return;
         if (IsWebDownloadIncomplete(path))
         {
@@ -284,7 +286,7 @@ internal sealed partial class Launcher
             string? start;
             try { start = Path.GetDirectoryName(executable.Text) ?? game.SetupTransferFolder; }
             catch (ArgumentException) { start = _library.Folder; }
-            var path = await PickLocalPath("Choose a game executable", start, Executables);
+            var path = await PickLocalPath("Choose a game executable", start, GameLaunchFiles);
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
         var pathField = Beside(executable, browse);
@@ -454,9 +456,9 @@ internal sealed partial class Launcher
                 try { path = Path.GetFullPath(typedPath); }
                 catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
                 { error.Text = "Enter a valid Windows executable path."; return; }
-                if (!Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+                if (!GameSessions.IsLaunchFile(path) ||
                     ((adding || !path.Equals(game.Path, StringComparison.OrdinalIgnoreCase)) && !File.Exists(path)))
-                { error.Text = "Choose an existing .exe file."; return; }
+                { error.Text = "Choose an existing .exe, .cmd, .ps1, or .bat file."; return; }
                 if (IsWebDownloadIncomplete(path) || transferId != null && !CanSetUpTransferGame(game))
                 { error.Text = "Wait for the download to finish and choose the installed executable."; return; }
                 if (_library.Games.Any(entry => entry != game && path.Equals(entry.Path, StringComparison.OrdinalIgnoreCase)))

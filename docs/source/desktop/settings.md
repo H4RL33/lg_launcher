@@ -121,6 +121,8 @@ Centralises modal opening and field layout, font selection and popup font resour
 
 When a game save fails, Add game and Edit game keep the draft open and show a retry message in the form. The previous library and ignored paths are restored, and the discovery list and Steam retry state change only after a successful save.
 
+The launch-file picker and validation accept existing `.exe`, `.cmd`, `.ps1`, and `.bat` files. Mod setup uses its own executable-only filter for rendering targets.
+
 While signed in with activity sharing enabled, Add game saves a pending Social milestone alongside the new game. Failed saves restore the outbox with the previous library. [Game activity publisher](social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 Edit game shows total playtime as whole hours and minutes. An unchanged duration preserves the exact saved seconds, including any partial minute. An edited duration replaces the total in the same save as the other fields. Failed saves restore the previous total and keep the entered values available for retry. The edit leaves the last launch timestamp and session tracking state intact. Later tracked sessions add to the edited total.

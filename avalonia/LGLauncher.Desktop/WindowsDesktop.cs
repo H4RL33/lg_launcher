@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,6 +14,24 @@ internal static class WindowsDesktop
 {
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupName = "LG Launcher";
+
+    public static string? FindQbittorrentExecutable()
+    {
+        var localPrograms = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        return new[] { programFiles, programFilesX86, Path.Combine(localPrograms, "Programs") }
+            .Where(directory => Path.IsPathFullyQualified(directory))
+            .Select(directory => Path.Combine(directory, "qBittorrent", "qbittorrent.exe"))
+            .FirstOrDefault(File.Exists);
+    }
+
+    public static bool IsQbittorrentRunning()
+    {
+        var processes = Process.GetProcessesByName("qbittorrent");
+        foreach (var process in processes) process.Dispose();
+        return processes.Length > 0;
+    }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public static string? GetStartupCommand()

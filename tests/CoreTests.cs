@@ -358,6 +358,25 @@ internal static class CoreTests
             var scan = Discovery.Scan(root, CancellationToken.None);
             Check(scan.Any(game => game.Title == "Star Voyage" && game.Path == executable), "Nested executable uses its game folder name");
             Check(scan.Count == 2 && scan.Any(game => game.Title == "Aurora"), "Standalone executable is found and uninstaller is excluded");
+            var scripts = Directory.CreateDirectory(Path.Combine(root, "Script fixtures"));
+            foreach (var extension in new[] { ".cmd", ".bat", ".PS1" })
+            {
+                var script = Path.Combine(scripts.FullName, "Play %PATH% & Game" + extension);
+                var body = extension == ".PS1"
+                    ? "Set-Content -LiteralPath result.txt -Value $args[0]"
+                    : "@echo off\r\n>result.txt echo %~1";
+                File.WriteAllText(script, body);
+                Check(Discovery.Scan(scripts.FullName, CancellationToken.None).Any(game => game.Path == script),
+                    "Discovery finds " + extension + " launch scripts");
+                using var finished = new ManualResetEventSlim();
+                using var sessions = new GameSessions();
+                sessions.Ended += (_, _) => finished.Set();
+                sessions.Launch(extension, script, "\"two %PATH% words\"");
+                var result = Path.Combine(scripts.FullName, "result.txt");
+                Check(finished.Wait(TimeSpan.FromSeconds(8)) && File.Exists(result) && File.ReadAllText(result).Trim() == "two %PATH% words",
+                    extension + " runs from its own folder, receives arguments, and completes its session");
+                File.Delete(result);
+            }
             var matches = new[] { new SteamMatch(41, "Star Voyage 2", null), new SteamMatch(19, "STAR: VOYAGE", null) };
             Check(SteamCatalog.ExactMatch("Star Voyage", matches).Id == 19, "Only normalized exact titles auto-match");
             Check(SteamCatalog.ExactMatch("Aurora", matches) == null, "Similar titles are left unmatched");
@@ -659,6 +678,9 @@ internal static class CoreTests
                 watcher.Start();
                 File.WriteAllText(Path.Combine(watched.FullName, "NewGame.exe"), "new");
                 Check(changed.Wait(TimeSpan.FromSeconds(8)), "New executables trigger a watcher notification");
+                changed.Reset();
+                File.WriteAllText(Path.Combine(watched.FullName, "NewGame.cmd"), "new");
+                Check(changed.Wait(TimeSpan.FromSeconds(8)), "New launch scripts trigger a watcher notification");
             }
 
             using (var finished = new ManualResetEventSlim())

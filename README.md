@@ -10,6 +10,8 @@ For code changes, start with the [developer documentation](docs/README.md), [cod
 
 Manage each game's artworks, logos, tags, genres, and more through intuitive interfaces. Or, alternatively, search for your game on Steam to source all of this automatically!
 
+Add a game by choosing its `.exe`, `.cmd`, `.ps1`, or `.bat` launch file. Discovery looks for the same file types in your watched library folder. PowerShell scripts run under your Windows PowerShell execution policy.
+
 Loosey Launcher stores manually entered metadata and copies of imported artwork and theme music in your Windows profile at `%LOCALAPPDATA%\LG Launcher`. After saving, you can move or delete the original media files.
 
 Use **Browse SteamGridDB** in **Manage metadata** to choose a community portrait, backdrop, logo, or game icon. Configure your personal SteamGridDB API key from **Settings → Storage → Artwork** or the first time you browse. Selected artwork is stored locally when you save the metadata. The **Game icon** field also accepts a local ICO, PNG, JPEG, or BMP file. Clear it to restore the automatic icon.
@@ -31,6 +33,8 @@ Game Community Hubs are full launcher pages for signed-in players to post text, 
 
 Reviews support Recommended, Mixed, and Not Recommended verdicts, optional system specs and game source, and independent playtime snapshots and live sharing. Each saved edit has a revision. Full-page profiles show recently played games, community activity, and friends according to the owner's Social sharing settings.
 
+Sections stay visible on peer profiles. A withheld section shows that the owner prefers to keep it private from the current viewer.
+
 ### Built-in Browser, Transfer Manager, and File Manager
 
 Use the built-in web browser to open your favourite game catalogues, or anything else, with support for tabs, bookmarks, and anything else you'd need.
@@ -40,6 +44,8 @@ Implemented using the Microsoft Edge WebView2 runtime, performance is good, and 
 Open downloads from the browser in the built-in transfer manager to track progress, an ETA, and even open torrent files and magnet links to use either Loosey Launcher's built-in experimental torrent client, or connect to an external qBittorrent instance!
 
 New qBittorrent transfers download into the folder you choose and retain the torrent's original layout. Removing these transfers from Loosey keeps their files in place.
+
+When the enabled qBittorrent connection points to localhost and the desktop app is closed, Loosey can offer to start qBittorrent when you open the launcher. Linked downloads show **qBittorrent unavailable** while their connection is down.
 
 You can mark a transfer as a game download to add it to your library. As it downloads, colour fills the game tile and its sidebar icon from left to right. The tile's bottom progress bar uses the artwork's accent colour when artwork accents are enabled.
 
@@ -52,6 +58,8 @@ Storage shows how much space game archives use on the profile drive and on each 
 Loosey Launcher supports LZMA2 and Zstandard with three effort levels. Higher effort can produce smaller archives and uses more processing time and memory. Set a preset or custom compression memory budget in Storage or in the Archive dialog, or use system memory with a 4 GiB reserve.
 
 With **Use system memory**, a running archive can add compression workers as more memory becomes available.
+
+Framed archive verification and restore use short-lived decoder processes so their memory is released when the operation finishes.
 
 On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
 

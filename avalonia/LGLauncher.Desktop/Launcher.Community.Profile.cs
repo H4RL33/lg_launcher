@@ -44,8 +44,10 @@ internal sealed partial class Launcher
         {
             try
             {
-                var response = await client.CommunityCommand<CommunityProfileResult>(session, "posts",
-                    new { action = "profile", profileId, relationshipId, includeBanner = false }, token);
+                var command = new Dictionary<string, object> { ["action"] = "profile", ["includeBanner"] = false };
+                if (profileId is { } targetProfile) command["profileId"] = targetProfile;
+                if (relationshipId is { } relationship) command["relationshipId"] = relationship;
+                var response = await client.CommunityCommand<CommunityProfileResult>(session, "posts", command, token);
                 if (token.IsCancellationRequested || !ReferenceEquals(session, _socialSession)) return;
                 var profile = response.Profile ?? throw new InvalidDataException("The community profile was missing.");
                 ShowProfile(profile);
@@ -103,19 +105,19 @@ internal sealed partial class Launcher
                 avatar.Show(image);
                 pictures.Add(image);
             }
-            var username = String.IsNullOrWhiteSpace(profile.Username) ? "Loosey player" : profile.Username;
+            var username = ProfileUsername(profile);
             var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { Heading(username) } };
             if (!String.IsNullOrWhiteSpace(profile.Bio)) labels.Children.Add(Label(profile.Bio, muted: true));
             var title = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 12, Children = { avatar, labels } };
             Grid.SetColumn(labels, 1);
             identity.Children.Add(title);
             content.Children.Add(identity);
-            var primary = new StackPanel { Spacing = 12 };
-            var social = new StackPanel { Spacing = 12 };
-            AddRecentlyPlayed(profile, primary);
-            AddCommunityActivity(profile, primary);
-            AddProfileFriends(profile, social, legacyFriends);
-            var sections = new Grid { ColumnSpacing = 12, RowSpacing = 12, Children = { primary, social } };
+            var recentlyPlayed = BuildRecentlyPlayed(profile);
+            var friends = BuildProfileFriends(profile, legacyFriends);
+            var activity = BuildCommunityActivity(profile);
+            var primary = new StackPanel { Spacing = 12, Children = { recentlyPlayed } };
+            var sections = new Grid { ColumnSpacing = 12, RowSpacing = 12, Children = { primary, friends, activity } };
+            foreach (var section in sections.Children) section.VerticalAlignment = VerticalAlignment.Top;
             content.Children.Add(sections);
             sections.SizeChanged += (_, args) => PositionSections(args.NewSize.Width);
             PositionSections(content.Bounds.Width);
@@ -123,19 +125,44 @@ internal sealed partial class Launcher
 
             void PositionSections(double width)
             {
-                var hasBothColumns = width >= 740 && primary.Children.Count > 0 && social.Children.Count > 0;
-                var columns = hasBothColumns ? 2 : 1;
-                if (sections.ColumnDefinitions.Count == columns && sections.RowDefinitions.Count != 0) return;
-                sections.ColumnDefinitions = ColumnDefinitions.Parse(hasBothColumns ? "*,260" : "*");
-                sections.RowDefinitions = RowDefinitions.Parse(hasBothColumns ? "Auto" : "Auto,Auto");
-                Grid.SetColumn(social, hasBothColumns ? 1 : 0);
-                Grid.SetRow(social, hasBothColumns ? 0 : 1);
-                sections.RowSpacing = primary.Children.Count > 0 && social.Children.Count > 0 ? 12 : 0;
+                var useColumns = width >= 740;
+                if (sections.ColumnDefinitions.Count == (useColumns ? 2 : 1)) return;
+                if (useColumns)
+                {
+                    sections.Children.Remove(activity);
+                    primary.Children.Add(activity);
+                }
+                else if (primary.Children.Remove(activity))
+                {
+                    sections.Children.Add(activity);
+                }
+                sections.ColumnDefinitions = ColumnDefinitions.Parse(useColumns ? "*,260" : "*");
+                sections.RowDefinitions = RowDefinitions.Parse(useColumns ? "Auto" : "Auto,Auto,Auto");
+                Grid.SetColumn(friends, useColumns ? 1 : 0);
+                Grid.SetRow(friends, useColumns ? 0 : 1);
+                Grid.SetRow(activity, 2);
             }
         }
 
-        void AddRecentlyPlayed(CommunityProfile profile, StackPanel destination)
+        static string ProfileUsername(CommunityProfile profile) =>
+            String.IsNullOrWhiteSpace(profile.Username) ? "Loosey player" : profile.Username;
+
+        string? ProfileSharingMessage(CommunityProfile profile, bool? canView, string? audience, bool hasEntries, string section)
         {
+            if (profile.Own || canView == true) return null;
+            if (canView == false || audience == "private")
+                return $"{ProfileUsername(profile)} prefers not to share {section}.";
+
+            // Earlier services return the same empty array for an empty or withheld section.
+            if (hasEntries || audience == "public" || audience == "friends" && relationshipId != null) return null;
+            return audience == "friends" ? "Shared with friends only." : "Sharing information is unavailable.";
+        }
+
+        Control BuildRecentlyPlayed(CommunityProfile profile)
+        {
+            if (ProfileSharingMessage(profile, profile.CanViewRecentlyPlayed, profile.PlayedAudience,
+                    profile.RecentlyPlayed is { Length: > 0 }, "recently played games") is { } message)
+                return Section("Recently played", Label(message, muted: true));
             var rows = new StackPanel { Spacing = 9 };
             var nowUtc = DateTime.UtcNow;
             if (profile.Own)
@@ -166,11 +193,8 @@ internal sealed partial class Launcher
                         recent.TwoWeekPlaySeconds, () => OpenHub(new CommunityHubLocation(recent.GameId)), recent.GameId, recent.ReviewId));
                 }
             }
-            if (rows.Children.Count > 0 || profile.Own)
-            {
-                if (rows.Children.Count == 0) rows.Children.Add(Label("No recently played games.", muted: true));
-                destination.Children.Add(Section("Recently played", rows));
-            }
+            if (rows.Children.Count == 0) rows.Children.Add(Label("No recently played games.", muted: true));
+            return Section("Recently played", rows);
         }
 
         Control RecentGameRow(string title, int steamId, Game? local, long? seconds, Action navigate,
@@ -266,8 +290,11 @@ internal sealed partial class Launcher
 
         }
 
-        void AddCommunityActivity(CommunityProfile profile, StackPanel destination)
+        Control BuildCommunityActivity(CommunityProfile profile)
         {
+            if (ProfileSharingMessage(profile, profile.CanViewActivity, profile.ActivityAudience,
+                    profile.Activity is { Length: > 0 }, "their community activity") is { } message)
+                return Section("Community activity", Label(message, muted: true));
             var rows = new StackPanel { Spacing = 5 };
             foreach (var item in profile.Activity ?? [])
             {
@@ -282,16 +309,17 @@ internal sealed partial class Launcher
                 rows.Children.Add(ProfileLink($"{label} · {item.Title}", () => OpenCommunityPost(new CommunityHubLocation(
                     item.GameId, PostId: item.PostId, Review: item.Kind == "review"))));
             }
-            if (rows.Children.Count > 0 || profile.Own)
-            {
-                if (rows.Children.Count == 0) rows.Children.Add(Label("No community activity.", muted: true));
-                destination.Children.Add(Section("Community activity", rows));
-            }
+            if (rows.Children.Count == 0) rows.Children.Add(Label("No community activity.", muted: true));
+            return Section("Community activity", rows);
         }
 
-        void AddProfileFriends(CommunityProfile profile, StackPanel destination, SocialFriend[]? legacyFriends)
+        Control BuildProfileFriends(CommunityProfile profile, SocialFriend[]? legacyFriends)
         {
-            var friends = new StackPanel { Spacing = 5 };
+            if (ProfileSharingMessage(profile, profile.CanViewFriends, profile.FriendsAudience,
+                    profile.Friends is { Length: > 0 }, "their friends list") is { } message)
+                return Section("Friends", Label(message, muted: true));
+            const double minimumColumnWidth = 180;
+            var friends = new Grid { Name = "CommunityProfileFriends", ColumnSpacing = 12, RowSpacing = 5 };
             var visibleAvatars = new Queue<(SocialAvatarView View, Guid Id, bool Legacy)>();
             var loadingAvatars = false;
             var loadingPaused = false;
@@ -302,24 +330,40 @@ internal sealed partial class Launcher
             }
             foreach (var person in profile.Friends ?? [])
                 friends.Children.Add(FriendProfileRow(person.Username, person.Id, legacy: false, requestAvatar: true));
-            if (friends.Children.Count > 0 || profile.Own)
+            if (friends.Children.Count == 0) friends.Children.Add(Label("No friends to show.", muted: true));
+            var section = Section("Friends", friends);
+            if (profile.Own)
             {
-                if (friends.Children.Count == 0) friends.Children.Add(Label("No friends to show.", muted: true));
-                var section = Section("Friends", friends);
-                if (profile.Own)
+                var manage = CommunityGalleryArrow("Manage friends", "LG.Icon.Settings");
+                manage.Classes.Add("quiet");
+                if (manage.Content is SymbolIcon icon && LucideIconCatalog.Find("users-round") is { } people)
+                    icon.Data = people.Geometry;
+                manage.Click += (_, _) => _ = ShowSocialFriends();
+                var caption = new TextBlock { Text = "Friends", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                caption.Bind(TextBlock.FontSizeProperty, this.GetResourceObservable("LG.Font.17"));
+                var header = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), Children = { caption, manage } };
+                Grid.SetColumn(manage, 1);
+                section.Header = header;
+            }
+            friends.SizeChanged += (_, args) => PositionFriends(args.NewSize.Width);
+            PositionFriends(friends.Bounds.Width);
+            return section;
+
+            void PositionFriends(double width)
+            {
+                var columns = Math.Clamp((int)((width + friends.ColumnSpacing) / (minimumColumnWidth + friends.ColumnSpacing)),
+                    1, friends.Children.Count);
+                if (friends.ColumnDefinitions.Count == columns) return;
+                friends.ColumnDefinitions = new ColumnDefinitions();
+                for (var index = 0; index < columns; index++)
+                    friends.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
+                friends.RowDefinitions = new RowDefinitions();
+                for (var index = 0; index < friends.Children.Count; index++)
                 {
-                    var manage = CommunityGalleryArrow("Manage friends", "LG.Icon.Settings");
-                    manage.Classes.Add("quiet");
-                    if (manage.Content is SymbolIcon icon && LucideIconCatalog.Find("users-round") is { } people)
-                        icon.Data = people.Geometry;
-                    manage.Click += (_, _) => _ = ShowSocialFriends();
-                    var caption = new TextBlock { Text = "Friends", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-                    caption.Bind(TextBlock.FontSizeProperty, this.GetResourceObservable("LG.Font.17"));
-                    var header = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), Children = { caption, manage } };
-                    Grid.SetColumn(manage, 1);
-                    section.Header = header;
+                    if (index % columns == 0) friends.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    Grid.SetRow(friends.Children[index], index / columns);
+                    Grid.SetColumn(friends.Children[index], index % columns);
                 }
-                destination.Children.Add(section);
             }
 
             Control FriendProfileRow(string username, Guid id, bool legacy, bool requestAvatar)

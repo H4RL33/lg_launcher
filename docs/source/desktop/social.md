@@ -51,11 +51,17 @@ Accepted friends can open the other player's full profile from their row. The se
 
 Renders account and peer profiles in the normal launcher page area. The pencil sits beside the signed-in player's Profile title and opens the existing username, bio, and avatar editor. Profile uses the full-width page title style to remove the inset reserved for search. The Friends panel has a symbolic Manage friends action at the right of its title. Friend rows align their shared avatar controls with the heading's left inset. The launcher requests visible avatars in order and cancels pending reads on navigation. The existing service permissions decide whether a viewer receives an avatar or sees the placeholder.
 
+At content widths below 740 DIPs the sections stack as Recently played, Friends, and Community activity. Friends fills its panel in equal columns with at least 180 DIPs per column when space allows. At wider widths the Friends panel uses the right column beside Recently played and Community activity.
+
+The Social fixture checks the compact section order and friend columns, plus the spacing between left-column sections next to a tall Friends panel in the wide layout. It opens a peer profile through an accepted relationship and checks that withheld and empty sections show different labels.
+
 A profile shows community activity and up to three recently played games. Each row uses Home's landscape artwork, logo sources, and logo placement. Profile includes a separate game logo even when Home's logo preference is off. Steam header fallbacks use their embedded logos. Cards keep their full colour and omit the archive badge. The adjacent text shows tracked playtime from the past 14 days and links to the profile owner's review when the viewer can read it. Older services still supply the owner's account details and accepted friends, and the profile shows local playtime with a service availability message for sharing and review links.
 
 The owner's profile shows saved and currently tracked playtime from this device when available. It falls back to a matching total from the account service when this device has no session history for the game. A legacy lifetime total on its own displays **No session history yet**. Recorded sessions that have aged out of the window display zero. Peer profiles use the playtime supplied by the service for that viewer.
 
 Under Social settings, the profile sharing panel saves the audience for recently played games, activity, and friends. Each supports Only me, Friends only, and Signed-in players. Review playtime sharing is configured separately in each review.
+
+Peer profiles keep all three section panels. The viewer-specific access flags distinguish a section the owner prefers to keep private from a shared section with no entries. Earlier service versions provide enough information to show public and private states. When the viewer's access to an empty Friends only section cannot be determined, the panel displays the audience. [Profile visibility response](../social-service.md#supabasemigrations20261210091617_loosey_community_profile_visibilitysql)
 
 For a non-Steam entry, the profile layers the game's saved logo over its saved hero. If either layer is missing locally, the profile can fill it with approved catalogue artwork for that game. This also supplies both layers on peer profiles for games the viewer has not added to their library.
 

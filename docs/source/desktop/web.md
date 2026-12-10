@@ -78,6 +78,10 @@ Builds the Downloads table beneath a full-width field for Magnet and HTTPS `.tor
 
 [Downloads source](../../../avalonia/LGLauncher.Desktop/Launcher.Web.Transfers.cs)
 
+The Downloads table and linked sidebar rows show **qBittorrent unavailable** when polling loses the connection. For a linked download, this takes precedence over the last reported percentage until polling recovers or the files are available for setup.
+
+On startup, an enabled default connection on a loopback address can show the shared **Start qBittorrent?** confirmation once. The desktop executable must be present in a standard Windows install location, the process must be closed, and the configured port must refuse a local connection. Accepting the prompt rechecks the connection, process and port before launching the desktop client. Existing transfer polling reconnects when the WebUI is ready.
+
 Seeds and Peers each show connected and tracker-reported counts. Peers counts downloading peers separately from seeds. When multiple trackers report totals, the table uses the highest reported count for each group. A dash indicates unavailable data, including swarm size for trackerless torrents.
 
 Choose **Add game** from a download's context menu or select its name in the **Game source** field of the library's Add game dialog. The sidebar displays the transfer's progress. Publishing the files changes the library entry to **Awaiting setup** immediately. Torrents can continue seeding or finish cleanup after the game reaches that state. Failed, cancelled, and removed transfers leave their library entry in place with their recorded outcome. An unfinished transfer from a previous session displays **Transfer interrupted**, including after a normal quit. Files published during shutdown remain available for setup. In game details, **Set up executable** opens the editor so the user can choose an existing installed executable before Play becomes available.

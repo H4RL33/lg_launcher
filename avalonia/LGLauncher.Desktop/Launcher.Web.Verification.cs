@@ -588,6 +588,7 @@ internal sealed partial class Launcher
                 Capture(Path.Combine(captures, $"qbittorrent-settings-enabled-{width}.png"));
             }
             await VerifyQbittorrentQueue(target, fixture, captures, sizes);
+            await VerifyLocalQbittorrentOffer(captures, sizes, (IPEndPoint)listener.LocalEndpoint);
             useQbittorrent.IsChecked = false;
 
             TextBox FieldNamed(string name) => dialog.GetVisualDescendants().OfType<TextBox>()
@@ -600,6 +601,39 @@ internal sealed partial class Launcher
             lifetime.Cancel();
             await serve;
         }
+    }
+
+    private async Task VerifyLocalQbittorrentOffer(string captures, IEnumerable<(int Width, int Height)> sizes, IPEndPoint listening)
+    {
+        Require(!await IsLocalQbittorrentPortClosed(new Uri($"http://localhost:{listening.Port}/"), CancellationToken.None),
+            "A listening loopback endpoint qualified for the startup offer.");
+        Require(!await IsLocalQbittorrentPortClosed(new Uri("https://example.net/"), CancellationToken.None),
+            "A remote endpoint qualified for the startup offer.");
+        using var reserved = new TcpListener(IPAddress.Loopback, 0);
+        reserved.Server.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var closed = (IPEndPoint)reserved.Server.LocalEndPoint!;
+        Require(await IsLocalQbittorrentPortClosed(new Uri($"http://{closed.Address}:{closed.Port}/"), CancellationToken.None),
+            "A closed loopback endpoint did not qualify for the startup offer.");
+        Require(await IsLocalQbittorrentPortClosed(new Uri($"http://localhost:{closed.Port}/"), CancellationToken.None),
+            "A closed localhost endpoint did not qualify for the startup offer.");
+        var offer = ConfirmLocalQbittorrentStart();
+        var dialog = ActiveModDialog ?? throw new InvalidOperationException("The qBittorrent startup prompt was missing.");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The qBittorrent startup prompt did not resize.");
+            UpdateLayout();
+            Require(dialog.Bounds.Width <= ClientSize.Width && dialog.Bounds.Height <= ClientSize.Height,
+                "The qBittorrent startup prompt did not fit the launcher.");
+            Capture(Path.Combine(captures, $"qbittorrent-start-{width}.png"));
+        }
+        dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Cancel"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!await offer, "Cancelling the qBittorrent startup offer gave consent.");
+        offer = ConfirmLocalQbittorrentStart();
+        ActiveModDialog!.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Start qBittorrent"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(await offer, "The qBittorrent startup action did not give consent.");
     }
 
     private async Task VerifyQbittorrentQueue(string target, QbittorrentFixture fixture, string captures,
@@ -640,6 +674,40 @@ internal sealed partial class Launcher
             !queue.IsQbittorrentDownloadIncomplete(target) && !queue.IsQbittorrentDownloadIncomplete(existing) &&
             !queue.IsTorrentPayloadActive(existing),
             "The qBittorrent magnet did not report its launcher-owned state and progress.");
+
+        var offlineGame = new Game { Title = "A qBittorrent download", SetupTransferId = transfer.Id };
+        var previousQueue = _webTransfers;
+        var previousSaveAttempt = _nextTransferSaveAttempt;
+        _library.Games.Add(offlineGame);
+        _webTransfers = queue;
+        _pendingTransferOutcomes[offlineGame] = ("Awaiting setup", target);
+        _nextTransferSaveAttempt = Int64.MaxValue;
+        transfer.RemotePollingFailed = true;
+        try
+        {
+            Require(DescribeWebTransferState(transfer, transfer.Snapshot) == "qBittorrent unavailable",
+                "The transfer table reported the wrong outage status.");
+            RefreshLinkedTransferGames();
+            RenderSidebar();
+            foreach (var (width, height) in sizes)
+            {
+                (Width, Height) = (width, height);
+                await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The sidebar did not resize.");
+                await WaitFor(() => LibraryGames.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.IsEffectivelyVisible && label.Text == "qBittorrent unavailable"),
+                    "The sidebar did not show the outage in place of the cached percentage.");
+                Capture(Path.Combine(captures, $"qbittorrent-unavailable-{width}.png"));
+            }
+        }
+        finally
+        {
+            transfer.RemotePollingFailed = false;
+            _webTransfers = previousQueue;
+            _pendingTransferOutcomes.Remove(offlineGame);
+            _nextTransferSaveAttempt = previousSaveAttempt;
+            _library.Games.Remove(offlineGame);
+            RenderSidebar();
+        }
 
         try
         {
