@@ -368,8 +368,11 @@ internal sealed partial class Launcher
 
         var restoreSize = (Width, Height);
         var sizes = new[] { (Width: 730, Height: 510), (Width: 1230, Height: 805), (Width: 1600, Height: 900) };
+        var scripts = new[] { ".cmd", ".ps1", ".bat" }.Select(extension =>
+            Path.Combine(Program.DataDirectory, "Launch fixture" + extension)).ToArray();
         try
         {
+            foreach (var script in scripts) File.WriteAllText(script, "");
             foreach (var size in sizes)
             {
                 (Width, Height) = size;
@@ -377,13 +380,14 @@ internal sealed partial class Launcher
                 var picker = await OpenPicker();
                 var address = picker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath");
                 var entries = picker.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WebFilesEntries");
-                await WaitFor(() => entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == candidate),
-                    "Browse did not load the current executable's folder.");
+                await WaitFor(() => new[] { candidate }.Concat(scripts).All(path =>
+                    entries.Items.OfType<WebFileEntry>().Any(entry => entry.FullPath == path)),
+                    "Browse did not list executables and launch scripts from the current executable's folder.");
                 Require(address.Text == Program.DataDirectory &&
                     entries.Items.OfType<WebFileEntry>().Where(entry => !entry.IsFolder)
-                        .All(entry => entry.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)),
+                        .All(entry => GameSessions.IsLaunchFile(entry.FullPath)),
                     "The executable picker did not use the editor's start folder and file filter.");
-                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == candidate);
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == scripts[^1]);
                 var choose = picker.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Use this file"));
                 await WaitFor(() => choose.IsEnabled, "Selecting an executable did not enable confirmation.");
                 UpdateLayout();
@@ -415,16 +419,17 @@ internal sealed partial class Launcher
                 await WaitFor(() => Directory.Exists(created) && entries.Items.OfType<WebFileEntry>()
                         .Any(entry => entry.FullPath == created && entry.IsFolder),
                     "The executable picker toolbar did not create and display the folder.");
-                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == candidate);
+                entries.SelectedItem = entries.Items.OfType<WebFileEntry>().Single(entry => entry.FullPath == scripts[^1]);
                 await WaitFor(() => choose.IsEnabled, "The executable picker could not select a file after creating a directory.");
                 choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await WaitFor(() => executable.Text == candidate, "The selected executable did not populate the draft.");
+                await WaitFor(() => executable.Text == scripts[^1], "The selected launch script did not populate the draft.");
                 Require(editor.IsEffectivelyEnabled && game.Path == originalPath,
                     "Selecting an executable closed the editor or changed the saved game before confirmation.");
             }
         }
         finally
         {
+            foreach (var script in scripts) File.Delete(script);
             (Width, Height) = restoreSize;
             executable.Text = originalPath;
             UpdateLayout();

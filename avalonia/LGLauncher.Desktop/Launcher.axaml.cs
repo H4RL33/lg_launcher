@@ -206,6 +206,8 @@ internal sealed partial class Launcher : Window
             if ((updateMessage ?? Program.CompleteUpdateRestart()) is { } message) Status(message);
             _missingExecutableCheckPending = true;
             TryReviewMissingExecutables();
+            _localQbittorrentStartupPending = true;
+            _ = TryOfferLocalQbittorrentStart();
             TryAutomaticUpdate();
             AnimateView(MainShell, fadeOnly: true);
             QueueSteamMetadata();
@@ -219,12 +221,17 @@ internal sealed partial class Launcher : Window
             if (_ready && _watcher == null && Directory.Exists(_library.Folder)) { StartWatcher(); Scan(); }
             if (_ready && !_modFileOperation) _ = RefreshSelectedModStatus();
             TryReviewMissingExecutables();
+            _ = TryOfferLocalQbittorrentStart();
             TryShowContributionReminder();
             UpdateThemeMusic();
         };
         PropertyChanged += (_, args) =>
         {
-            if (args.Property == WindowStateProperty) TryReviewMissingExecutables();
+            if (args.Property == WindowStateProperty)
+            {
+                TryReviewMissingExecutables();
+                _ = TryOfferLocalQbittorrentStart();
+            }
         };
         Deactivated += (_, _) => StopThemeMusic();
         Closing += HandleClosing;

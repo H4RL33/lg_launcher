@@ -13,6 +13,7 @@ internal static class GameArchiveCompression
     internal const int SystemMemoryBudget = -1;
     internal const int SystemReserveMiB = 4096;
     internal const int MinimumCustomMiB = 192;
+    internal const int DecoderAllowanceMiB = 192;
     internal static readonly int[] MemoryBudgetsMiB = [1024, 2048, 4096, 8192];
     private const int XzBlockLimit = 262_144;
     private static ReadOnlySpan<byte> XzMagic => [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0];
@@ -73,9 +74,8 @@ internal static class GameArchiveCompression
 
     internal static int DecodeWorkerCount(int memoryMiB, long? availableMiB, int processors)
     {
-        const int decoderAllowanceMiB = 192;
         var budget = memoryMiB == SystemMemoryBudget ? availableMiB.GetValueOrDefault() - SystemReserveMiB : NormalizeBudget(memoryMiB);
-        return (int)Math.Clamp(budget / decoderAllowanceMiB, 1, Math.Max(1, processors - 1));
+        return (int)Math.Clamp(budget / DecoderAllowanceMiB, 1, Math.Max(1, processors - 1));
     }
 
     internal static bool LeavesLessThanReserve(int memoryMiB, long? availableMiB) =>

@@ -282,6 +282,14 @@ The moderator queue reports `hasBanner` and `hasLogo` for each pending request. 
 
 Canonical game responses report `hasBanner` and `hasLogo`. Signed-in clients can read approved artwork through the catalogue `artwork` action with the canonical `gameId` and `kind`. These requests return the bounded media object with private cache headers. [Catalogue artwork migration](../../supabase/migrations/20261208130000_loosey_community_catalogue_artwork.sql)
 
+## `supabase/migrations/20261210091617_loosey_community_profile_visibility.sql`
+
+Adds viewer-specific `canViewRecentlyPlayed`, `canViewActivity`, and `canViewFriends` flags to the profile response. The service uses the same owner and audience checks for the flags and the arrays. A shared section can return an empty array with a true flag. A withheld section returns an empty array with a false flag. The migration replaces the existing private profile function and preserves its grants and the public RPC contract. Apply the migration to supply these fields to the desktop. The existing Edge Function passes them through. [Profile visibility migration](../../supabase/migrations/20261210091617_loosey_community_profile_visibility.sql)
+
+The profile request accepts the unused null `profileId` sent by earlier launchers when opening a profile through an accepted relationship. A request may provide one non-null selector.
+
+The hosted Loosey Accounts project records this migration as `20261210104440_loosey_community_profile_visibility`, the version assigned by the Supabase migration connector.
+
 ## `supabase/tests/community_posts_profiles.ts`
 
 Exercises the community posts route through the real Edge handler and migrations on a disposable PostgreSQL database with a fixture Storage API. It verifies service-only execution, visibility and media validation, upload recovery, expired object cleanup, comment and poll permissions, review discussions, profile audiences, and storage quota changes. The fixture disables the newer typed-array codecs on newer Deno versions so it covers the hosted runtime's media path. The same fixture can be run with Deno 2.1.4 and `--no-check` to use its runtime with these TypeScript sources.

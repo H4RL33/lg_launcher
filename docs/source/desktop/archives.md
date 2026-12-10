@@ -20,6 +20,8 @@ If the installation has managed mods, the confirmation offers an opt-in to remov
 
 **Pause archives during gameplay** starts off. Turn it on in Storage to pause Archive and Restore when a game launched from Loosey Launcher is running. Work can finish its current block before it pauses. Jobs begun during gameplay wait before creating their staging files. The last game exit or turning the setting off resumes the operation automatically. Cancel stays available, and a library commit already in progress runs to completion.
 
+Framed archives run compression and decompression in temporary worker processes. When the codec phase finishes or pauses, the workers exit and Windows releases their memory. The launcher retains the archive transaction and its verification state. Older single-stream formats remain readable.
+
 [Desktop archive actions](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.cs) · [Storage](settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveFiles.cs`

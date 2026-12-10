@@ -45,6 +45,8 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         const access = await database.query<{ private: boolean }>(`
             select not has_function_privilege('anon', 'public.loosey_posts_v1(jsonb)', 'execute')
                 and not has_function_privilege('authenticated', 'public.loosey_posts_v1(jsonb)', 'execute')
+                and not has_function_privilege('authenticated',
+                    'social_private.community_profile(jsonb, uuid, timestamptz)', 'execute')
                 and exists (select 1 from storage.buckets where id = 'loosey-community-media' and not public) as private
         `);
         check(access.rows[0].private, "The posts RPC must be service-only");
@@ -230,7 +232,8 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         await call("author", 204, settings);
         const { profile: initial } = await call("friend", 200, { action: "profile", profileId: author });
         check(
-            initial.recentlyPlayed.length === 0 && initial.friends[0].id === friend,
+            initial.canViewRecentlyPlayed === true && initial.canViewActivity === true && initial.canViewFriends === true &&
+                initial.recentlyPlayed.length === 0 && initial.friends[0].id === friend,
             "Private play must never become visible retroactively",
         );
         await call("author", 204, played);
@@ -245,6 +248,13 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             relationshipId: relationship.id,
         });
         check(throughFriendship.id === author, "Accepted relations resolve to the other profile");
+        const { profile: legacyFriendship } = await call("friend", 200, {
+            action: "profile",
+            relationshipId: relationship.id,
+            profileId: null,
+        });
+        check(legacyFriendship.id === author, "An unused null profile ID does not break older clients opening a friend profile");
+        await call("friend", 422, { action: "profile", relationshipId: relationship.id, profileId: reader });
         await call("reader", 404, { action: "profile", relationshipId: relationship.id });
         check(
             view.recentlyPlayed.length === 1 && view.recentlyPlayed[0].twoWeekPlaySeconds === 5400 &&
@@ -260,11 +270,25 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
             "New clients can omit the profile banner while preserving other profile fields");
         const { profile: stranger } = await call("reader", 200, { action: "profile", profileId: author });
         check(
-            stranger.recentlyPlayed.length === 0 && stranger.friends.length === 0 &&
+            stranger.canViewRecentlyPlayed === false && stranger.canViewFriends === false &&
+                stranger.canViewActivity === true && stranger.recentlyPlayed.length === 0 && stranger.friends.length === 0 &&
                 stranger.activity.length === 1 && stranger.activity[0].postId === ballot.id &&
                 stranger.activity[0].activityKind === "post",
             "Public activity must not widen post or profile section access",
         );
+        await call("author", 204, { ...settings, banner: undefined, activityAudience: "friends", friendsAudience: "public" });
+        const { profile: limitedViewer } = await call("reader", 200, { action: "profile", profileId: author });
+        check(
+            limitedViewer.canViewActivity === false && limitedViewer.activity.length === 0 &&
+                limitedViewer.canViewFriends === true && limitedViewer.friends[0].id === friend,
+            "A signed-in stranger can see a public friends list but cannot see friends-only activity",
+        );
+        const { profile: activityViewer } = await call("friend", 200, { action: "profile", profileId: author });
+        check(
+            activityViewer.canViewActivity === true && activityViewer.activity.some((item: { postId: string }) => item.postId === ballot.id),
+            "Accepted friends can see friends-only community activity",
+        );
+        await call("author", 204, { ...settings, banner: undefined });
         const { review } = await call("author", 200, {
             action: "save",
             gameId: game,
@@ -281,7 +305,7 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         await call("author", 204, { ...settings, banner: undefined, playedAudience: "public" });
         const { profile: reviewHidden } = await call("reader", 200, { action: "profile", profileId: author });
         check(
-            reviewHidden.recentlyPlayed[0].reviewId === undefined,
+            reviewHidden.canViewRecentlyPlayed === true && reviewHidden.recentlyPlayed[0].reviewId === undefined,
             "Public play history cannot reveal a friends-only review",
         );
         await call("author", 204, { ...settings, banner: undefined });
@@ -295,7 +319,8 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         await call("friend", 404, { action: "media", postId: post.id, index: 0 });
         const { profile: formerFriend } = await call("friend", 200, { action: "profile", profileId: author });
         check(
-            formerFriend.recentlyPlayed.length === 0 && formerFriend.friends.length === 0,
+            formerFriend.canViewRecentlyPlayed === false && formerFriend.canViewFriends === false &&
+                formerFriend.recentlyPlayed.length === 0 && formerFriend.friends.length === 0,
             "Removal drops section access",
         );
         await call("reader", 404, { action: "delete", postId: post.id });
@@ -303,7 +328,21 @@ Deno.test("community posts, discussions and profiles enforce visibility and tran
         await call("author", 200, { action: "visibility", postId: post.id, visibility: "public" });
         await call("reader", 200, { action: "media", postId: post.id, index: 0 });
         await call("author", 204, { action: "delete", postId: post.id });
-        await call("author", 204, { ...settings, banner: null, playedAudience: "private" });
+        await call("author", 204, {
+            ...settings,
+            banner: null,
+            playedAudience: "private",
+            activityAudience: "private",
+            friendsAudience: "private",
+        });
+        const { profile: owner } = await call("author", 200, { action: "profile" });
+        check(owner.canViewRecentlyPlayed === true && owner.canViewActivity === true && owner.canViewFriends === true,
+            "The owner can see each section even when all three are private");
+        const { profile: privateProfile } = await call("reader", 200, { action: "profile", profileId: author });
+        check(privateProfile.canViewRecentlyPlayed === false && privateProfile.canViewActivity === false &&
+            privateProfile.canViewFriends === false && privateProfile.recentlyPlayed.length === 0 &&
+            privateProfile.activity.length === 0 && privateProfile.friends.length === 0,
+            "Private sections expose a visibility flag without exposing their contents");
         check(storage.size === 0, "Post and banner deletion remove their backing Storage objects");
         await call("author", 204, { action: "delete", postId: ballot.id });
         const interrupted = { ...draft, requestId: crypto.randomUUID() };

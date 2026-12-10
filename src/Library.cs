@@ -525,10 +525,10 @@ namespace LGLauncher
                 if (excludePath != null && excludePath(folder.Item1)) continue;
                 try
                 {
-                    foreach (var path in Directory.EnumerateFiles(folder.Item1, "*.exe"))
+                    foreach (var path in Directory.EnumerateFiles(folder.Item1))
                     {
                         token.ThrowIfCancellationRequested();
-                        if (!String.Equals(System.IO.Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!GameSessions.IsLaunchFile(path)) continue;
                         if (excludePath != null && excludePath(path)) continue;
                         var name = System.IO.Path.GetFileNameWithoutExtension(path);
                         if (Regex.IsMatch(name, @"^(unins|unitycrashhandler|crashreport|crashpad|vc_redist|vcredist|dxsetup|easyanticheat).*|^(setup|install|uninstall|updater|repair)([-_. ].*|\d*)$", RegexOptions.IgnoreCase)) continue;
@@ -585,8 +585,8 @@ namespace LGLauncher
             // Dotted directory names can contain newly added games too.
             var renamed = args as RenamedEventArgs;
             if (args.ChangeType == WatcherChangeTypes.Deleted || Directory.Exists(args.FullPath) ||
-                args.FullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-                (renamed != null && renamed.OldFullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) Schedule();
+                GameSessions.IsLaunchFile(args.FullPath) ||
+                (renamed != null && GameSessions.IsLaunchFile(renamed.OldFullPath))) Schedule();
         }
 
         private void Schedule()
