@@ -109,6 +109,8 @@ Lists, publishes and manages screenshot posts for a Steam App ID using the exist
 
 Sends bounded authenticated JSON commands for the canonical catalogue, reviews, posts, discussions, profiles, sharing settings, and recent play. The legacy screenshot client and wire format remain available. Typed review responses keep the live playtime separate from the revision snapshots. Profile recent-game entries support optional Steam App IDs, two-week playtime totals, and authored review IDs. The client distinguishes the hosted service's unknown-route response from a missing community record.
 
+Peer profile responses can include viewer-specific access flags for recently played games, community activity, and friends. The fields are optional for compatibility with earlier service versions.
+
 [Community pages client](../../src/SocialAccountsClient.Hubs.cs)
 
 ## `src/SocialAccountsClient.GameActivity.cs`
@@ -124,6 +126,8 @@ Reads the selected Steam App ID's private roster and activity feed, verifies the
 - **Purpose** — Separates executable launch and elapsed-time tracking from window logic. Tracks active processes and completed durations by game ID, exposes an end-of-session callback, and lets callers acknowledge durations after saving them.
 - **Depends on** — .NET process, timing, and synchronisation APIs. The tracked process is the executable the user chose.
 - **Used by** — Desktop `Launcher.axaml.cs` handles launch, pauses background work as appropriate, and persists playtime. `tests/CoreTests.cs` exercises a short-lived process, its completion event, and the High priority opt-in.
+
+The picker, discovery scan, and folder watcher share the launch extensions `.exe`, `.cmd`, `.ps1`, and `.bat`. Windows Command Prompt runs batch files, and Windows PowerShell runs `.ps1` files with the effective execution policy. Scripts receive the saved arguments and run in their containing folder. Sessions follow the process the launcher starts, so a script that starts a separate process and exits ends the tracked session when the script exits.
 
 On Windows, Desktop can opt in to setting `ProcessPriorityClass.High` on the process started and tracked by `GameSessions.Launch`. The library stores the opt-in as `LauncherPreferences.SetProcessPriority`, with existing and fresh profiles defaulting to off. The priority change is best effort so short-lived processes and Windows access restrictions do not interrupt session tracking. High is the highest non-realtime Windows process priority class. [Windows scheduling priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)
 

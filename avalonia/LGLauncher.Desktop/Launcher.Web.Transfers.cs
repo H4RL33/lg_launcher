@@ -1,4 +1,7 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
@@ -21,6 +24,8 @@ internal sealed partial class Launcher
     private readonly Dictionary<Game, (string Outcome, string Folder)> _pendingTransferOutcomes = [];
     private long _nextTransferSaveAttempt;
     private event Action? LinkedTransferChanged;
+    private bool _localQbittorrentStartupPending;
+    private bool _checkingLocalQbittorrentStartup;
 
     private WebTransfers WebTransferQueue
     {
@@ -87,6 +92,73 @@ internal sealed partial class Launcher
     private void RestoreQbittorrentTransfers()
     {
         if (LoadQbittorrentProfile() is { Jobs.Count: > 0 }) _ = WebTransferQueue;
+    }
+
+    private bool CanOfferLocalQbittorrentStart() =>
+        !_closed && IsVisible && WindowState != WindowState.Minimized && !DialogHost.HasModal;
+
+    private async Task TryOfferLocalQbittorrentStart()
+    {
+        if (!_localQbittorrentStartupPending || _checkingLocalQbittorrentStartup || !CanOfferLocalQbittorrentStart()) return;
+        if (!OperatingSystem.IsWindows() || LoadQbittorrentProfile() is not { Enabled: true, DefaultServer: { } server } profile ||
+            QbittorrentConnection.ParseAddress(server.Address) is not { IsLoopback: true } endpoint)
+        {
+            _localQbittorrentStartupPending = false;
+            return;
+        }
+
+        _checkingLocalQbittorrentStartup = true;
+        try
+        {
+            if (WindowsDesktop.FindQbittorrentExecutable() is not { } executable || WindowsDesktop.IsQbittorrentRunning() ||
+                !await IsLocalQbittorrentPortClosed(endpoint, _background.Token))
+            {
+                _localQbittorrentStartupPending = false;
+                return;
+            }
+            if (!CanOfferLocalQbittorrentStart()) return;
+            _localQbittorrentStartupPending = false;
+            if (!profile.Enabled || profile.DefaultServer != server || WindowsDesktop.IsQbittorrentRunning()) return;
+
+            if (!await ConfirmLocalQbittorrentStart() || _closed ||
+                !profile.Enabled || profile.DefaultServer != server || WindowsDesktop.IsQbittorrentRunning()) return;
+            if (!await IsLocalQbittorrentPortClosed(endpoint, _background.Token) || _closed ||
+                !profile.Enabled || profile.DefaultServer != server || WindowsDesktop.IsQbittorrentRunning()) return;
+
+            using var process = Process.Start(new ProcessStartInfo(executable)
+            {
+                WorkingDirectory = Path.GetDirectoryName(executable),
+                UseShellExecute = true
+            });
+        }
+        catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException)
+        {
+            _localQbittorrentStartupPending = false;
+            if (!_closed) Status("Could not start qBittorrent: " + error.Message);
+        }
+        finally
+        {
+            _checkingLocalQbittorrentStartup = false;
+        }
+    }
+
+    private Task<bool> ConfirmLocalQbittorrentStart() =>
+        Confirm("Start qBittorrent?", "qBittorrent is closed. Start it to connect to your local downloads.", "Start qBittorrent");
+
+    private static async Task<bool> IsLocalQbittorrentPortClosed(Uri endpoint, CancellationToken cancellationToken)
+    {
+        if (!endpoint.IsLoopback) return false;
+        using var client = new TcpClient();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Windows can take just over two seconds per address to report a refused connection.
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            await client.ConnectAsync(endpoint.DnsSafeHost, endpoint.Port, timeout.Token);
+            return false;
+        }
+        catch (SocketException error) { return error.SocketErrorCode == SocketError.ConnectionRefused; }
+        catch (OperationCanceledException) { return false; }
     }
 
     private async void ApplyGameplayTransferPreference()
@@ -469,6 +541,7 @@ internal sealed partial class Launcher
     private static string LinkedTransferStatus(WebTransfer transfer, WebTransferSnapshot snapshot)
     {
         if (snapshot.OutputPath != null) return "Awaiting setup";
+        if (transfer.RemotePollingFailed) return DescribeWebTransferState(transfer, snapshot);
         var progress = snapshot.Progress;
         if (progress.State == WebDownloadState.Cancelled && transfer.ShutdownCancellationRequested) return "Transfer interrupted";
         if (progress.State == WebDownloadState.Active && progress.Total > 0)
@@ -503,7 +576,8 @@ internal sealed partial class Launcher
                     _pendingTransferOutcomes[game] = (status, folder);
                 }
             }
-            if (_pendingTransferOutcomes.TryGetValue(game, out var pending)) status = pending.Outcome;
+            if (transfer?.RemotePollingFailed != true && _pendingTransferOutcomes.TryGetValue(game, out var pending))
+                status = pending.Outcome;
             GetEntry(game).SetTransferStatus(status, LinkedDownloadProgress(snapshot));
             if (_page == Page.Game && _game == game) UpdateGamePlayAction(game, false);
         }
@@ -529,7 +603,7 @@ internal sealed partial class Launcher
     private static string DescribeWebTransferState(WebTransfer transfer, WebTransferSnapshot snapshot)
     {
         var progress = snapshot.Progress;
-        if (transfer.RemotePollingFailed) return "WebUI unavailable";
+        if (transfer.RemotePollingFailed) return "qBittorrent unavailable";
         if (transfer.IsQbittorrent && !transfer.RemoteCommandsAvailable && progress.State != WebDownloadState.Failed) return "Connecting";
         if (transfer.HeldForGameplay && progress.State == WebDownloadState.Stopped) return "Paused for gameplay";
         if (transfer.IsQbittorrent && progress.State == WebDownloadState.Stopped && snapshot.OutputPath != null) return "Completed";

@@ -327,6 +327,11 @@ internal sealed partial class Launcher
         await WaitFor(() => catalogueCard is { Artwork: not null, Logo: not null },
             "The peer profile did not layer the approved non-Steam hero and logo.");
         var friends = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(section => Equals(section.Header, "Friends"));
+        var activity = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+            .Single(section => Equals(section.Header, "Community activity"));
+        var recentlyPlayed = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+            .Single(section => Equals(section.Header, "Recently played"));
+        var friendGrid = friends.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "CommunityProfileFriends");
         var friendAvatar = friends.GetVisualDescendants().OfType<SocialAvatarView>().Single(avatar =>
             AutomationProperties.GetName(avatar) == "Fixture Friend avatar");
         await WaitFor(() => friendAvatar.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null),
@@ -339,15 +344,55 @@ internal sealed partial class Launcher
             var friendsHeading = friends.GetVisualDescendants().OfType<ContentPresenter>().Single(presenter => Equals(presenter.Content, "Friends"));
             Require(friendAvatar.TranslatePoint(default, friendsHeading) is { X: >= 0 and <= 1 },
                 "The friend row did not align with the Friends heading.");
+            var sections = (Grid)friends.Parent!;
+            if (sections.Bounds.Width < 740)
+            {
+                Require(activity.TranslatePoint(default, friends) is { } position && position.Y >= friends.Bounds.Height + 11,
+                    "Community activity did not follow Friends in the stacked layout.");
+                Require(friendGrid.Bounds.Width < 372 || Grid.GetColumn(friendGrid.Children[1]) == 1,
+                    "The stacked Friends panel did not use its available width for columns.");
+            }
+            else
+            {
+                Require(Grid.GetColumn(friends) == 1 && ReferenceEquals(recentlyPlayed.Parent, activity.Parent) &&
+                    friendGrid.ColumnDefinitions.Count == 1,
+                    "The wide profile did not keep Friends in the right column.");
+                friends.MinHeight = recentlyPlayed.Bounds.Height + activity.Bounds.Height + 150;
+                UpdateLayout();
+                Require(activity.TranslatePoint(default, recentlyPlayed) is { } position &&
+                    Math.Abs(position.Y - recentlyPlayed.Bounds.Height - 12) < 1,
+                    "A tall Friends panel stretched the spacing between the left-column sections.");
+                friends.MinHeight = 0;
+                UpdateLayout();
+            }
             Capture(Path.Combine(captures, $"community-page-profile-{width}.png"));
             if (width == sizes[0].Width)
             {
-                friends.BringIntoView();
+                activity.BringIntoView();
                 UpdateLayout();
                 Capture(Path.Combine(captures, $"community-page-profile-friends-{width}.png"));
                 ContentScroll.Offset = default;
             }
         }
+        OpenCommunityProfile(relationshipId: fixture.ProfileRelationshipId);
+        await WaitFor(() => TextVisible("Fixture Friend prefers not to share recently played games.") &&
+            TextVisible("Fixture Friend prefers not to share their friends list.") && TextVisible("No community activity."),
+            "The peer profile did not distinguish withheld sections from an empty public section.");
+        foreach (var (width, height) in sizes)
+        {
+            (Width, Height) = (width, height);
+            await WaitFor(() => Math.Abs(ClientSize.Width - width) < 2, "The private peer profile did not resize.");
+            UpdateLayout();
+            var panels = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+                .Where(section => section.Header is "Recently played" or "Community activity" or "Friends").ToArray();
+            Require(panels.Length == 3 && panels.All(panel => panel.Bounds.Width > 0 && panel.Bounds.Height > 0),
+                "A withheld section lost its panel.");
+            Capture(Path.Combine(captures, $"community-page-profile-visibility-{width}.png"));
+        }
+        MoveInHistory(-1);
+        await WaitFor(() => FindPageButton("Fixture Friend") != null, "Back did not restore the shared peer profile.");
+        catalogueCard = PageBody.GetVisualDescendants().OfType<LandscapeGameCard>()
+            .Single(card => card.Title == CommunityFixture.NonSteamTitle);
         PressPageButton(catalogueCard);
         await WaitFor(() =>
         {
@@ -632,6 +677,8 @@ internal sealed partial class Launcher
         private readonly Guid _nonSteamGameId = Guid.NewGuid();
         private readonly Guid _authorId = Guid.NewGuid();
         private readonly Guid _friendId = Guid.NewGuid();
+        private readonly Guid _secondFriendId = Guid.NewGuid();
+        internal Guid ProfileRelationshipId { get; } = Guid.NewGuid();
         private readonly Guid _galleryId = Guid.NewGuid();
         private readonly Guid _pollId = Guid.NewGuid();
         private readonly Guid _reviewId = Guid.NewGuid();
@@ -764,26 +811,30 @@ internal sealed partial class Launcher
                     case "media":
                         return Json(FullPageMedia!);
                     case "profile":
-                        if (ShowOwnProfile && (!body.TryGetProperty("profileId", out var ownerTarget) || ownerTarget.ValueKind == JsonValueKind.Null))
+                        var throughRelationship = body.TryGetProperty("relationshipId", out var relationship);
+                        if (throughRelationship && (relationship.GetGuid() != ProfileRelationshipId || body.TryGetProperty("profileId", out _)))
+                            return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity);
+                        if (ShowOwnProfile && !throughRelationship && !body.TryGetProperty("profileId", out _))
                         {
                             return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Local Player", "", null,
                                 true, "friends", null, null,
                                 [new CommunityPlayedGame(_gameId, "Fixture Community Game", _created, appId, 5400, _reviewId)],
                                 [], [])));
                         }
-                        if (body.TryGetProperty("profileId", out var profileId) && profileId.ValueKind == JsonValueKind.String &&
-                            profileId.GetGuid() == _friendId)
+                        if (throughRelationship || body.TryGetProperty("profileId", out var profileId) &&
+                            profileId.ValueKind == JsonValueKind.String && profileId.GetGuid() == _friendId)
                         {
                             var pixels = GC.AllocateUninitializedArray<byte>(SocialAccountsClient.AvatarPixelBytes);
                             Array.Fill(pixels, (byte)180);
                             return Json(new CommunityProfileResult(new CommunityProfile(_friendId, "Fixture Friend", "",
                                 new CommunityMedia("application/octet-stream", Convert.ToBase64String(pixels)),
-                                false, null, null, null, null, null, null)));
+                                false, "private", "public", "private", [], [], [],
+                                CanViewRecentlyPlayed: false, CanViewActivity: true, CanViewFriends: false)));
                         }
                         return Json(new CommunityProfileResult(new CommunityProfile(_authorId, "Fixture Player", "A profile from the fixture.",
                             new CommunityMedia("application/octet-stream", Convert.ToBase64String(
                                 Enumerable.Repeat((byte)210, SocialAccountsClient.AvatarPixelBytes).ToArray())),
-                            false, null, null, null,
+                            false, "friends", "public", "friends",
                             [
                                 new CommunityPlayedGame(_gameId, "Fixture Community Game", _created, appId, 5400, _reviewId),
                                 new CommunityPlayedGame(_nonSteamGameId, NonSteamTitle, _created.AddDays(-1)),
@@ -791,7 +842,9 @@ internal sealed partial class Launcher
                                 new CommunityPlayedGame(Guid.NewGuid(), "Fourth fixture game", _created.AddDays(-3))
                             ],
                             [new CommunityProfileActivity(_gameId, _galleryId, gallery.Title, "post", _created)],
-                            [new CommunityProfileFriend(_friendId, "Fixture Friend")])));
+                            [new CommunityProfileFriend(_friendId, "Fixture Friend"),
+                                new CommunityProfileFriend(_secondFriendId, "Another Fixture Friend")],
+                            CanViewRecentlyPlayed: true, CanViewActivity: true, CanViewFriends: true)));
                     case "vote":
                         _vote = body.GetProperty("option").GetInt32();
                         return Json(new CommunityAcknowledgement());

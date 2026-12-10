@@ -807,20 +807,6 @@ internal sealed partial class Launcher
             };
         }
 
-        if (path.Contains('"') || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
-            path.Split(Path.DirectorySeparatorChar).Any(segment => segment.EndsWith(' ') || segment.EndsWith('.')))
-        {
-            throw new ArgumentException("Choose a standard Windows file path.", nameof(path));
-        }
-
-        // Cmd expands this quoted variable once, so any percent signs in the path stay literal.
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
-        {
-            Arguments = "/d /v:off /s /c \"\"%LG_LAUNCHER_BATCH_PATH%\"\"",
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = false
-        };
-        start.Environment["LG_LAUNCHER_BATCH_PATH"] = path;
-        return start;
+        return GameSessions.BatchStartInfo(path);
     }
 }

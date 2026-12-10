@@ -21,7 +21,10 @@ internal static class Program
         if (args is ["--archive-compression-worker", var archiveAlgorithm, var archiveEffort] &&
             Enum.TryParse<ArchiveAlgorithm>(archiveAlgorithm, out var algorithm) && Enum.IsDefined(algorithm) &&
             Enum.TryParse<ArchiveEffort>(archiveEffort, out var effort) && Enum.IsDefined(effort))
-            return ArchiveCompressionWorker.Run(algorithm, effort);
+            return ArchiveCodecWorker.Run(algorithm, effort);
+        if (args is ["--archive-decompression-worker", var archiveDecoder] &&
+            Enum.TryParse<ArchiveAlgorithm>(archiveDecoder, out var decoder) && Enum.IsDefined(decoder))
+            return ArchiveCodecWorker.Decode(decoder);
         if (args is ["--verify-torrent-pause", var torrent, var output])
             return TorrentPauseVerification.RunAsync(torrent, output).GetAwaiter().GetResult();
         if (args is ["--verify-mods", var fixtureDirectory])
