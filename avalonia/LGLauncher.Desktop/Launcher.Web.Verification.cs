@@ -293,6 +293,18 @@ internal sealed partial class Launcher
                 "The long filename was visible in the Files auto-fit fixture.");
             VerifyWebColumnSizing(_webFiles, "WebFilesHeaders", "patch-01.txt", column: 2);
             VerifyWebColumnSizing(_webFiles, "WebFilesHeaders", "patch-01.txt", column: 0, minimumFit: 350);
+            var resizedTableWindow = (Width, Height);
+            var resizedTableSizes = new[] { (730, 510), (1230, 805), (1600, 900) }
+                .Select(size => FitVerificationWindow(size.Item1, size.Item2)).Distinct();
+            foreach (var size in resizedTableSizes)
+            {
+                (Width, Height) = size;
+                await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 2, "The resized Files table window did not fit.");
+                UpdateLayout();
+                VerifyWebTable(_webFiles, "WebFilesAddressBar", "WebFilesHeaders", ["Name", "Type", "Size", "Modified"], "patch-01.txt");
+                Capture(Path.Combine(directory, $"web-files-resized-{size.Width}.png"));
+            }
+            (Width, Height) = resizedTableWindow;
             await VerifyWebTransferWarning(directory);
             await VerifyWebDownloadDirectory(root, directory);
         }
@@ -1992,21 +2004,25 @@ internal sealed partial class Launcher
         UpdateLayout();
         var draggedWidth = header.ColumnDefinitions[column].ActualWidth;
         Require(Math.Abs(draggedWidth - initialWidth - 42) < 1, $"The {headerName} divider did not resize when dragged.");
-        VerifyRowWidth(draggedWidth);
+        VerifyRowWidths();
 
         handle.RaiseEvent(new PointerPressedEventArgs(handle, pointer, this, end, 0, pressed, KeyModifiers.None, 2));
         UpdateLayout();
         var fittedWidth = header.ColumnDefinitions[column].ActualWidth;
         Require(fittedWidth > minimumFit && fittedWidth < draggedWidth - 1, $"The {headerName} edge did not autofit on double-click.");
-        VerifyRowWidth(fittedWidth);
+        VerifyRowWidths();
 
-        void VerifyRowWidth(double expected)
+        void VerifyRowWidths()
         {
             var row = (Grid)FindWebTableRow(view, rowName).Child!;
             Require(!row.Children.OfType<Border>().Any(border => border.Name == "WebTableColumnDivider"),
                 $"The {rowName} row had a visible column separator.");
-            Require(Math.Abs(row.ColumnDefinitions[column].ActualWidth - expected) < 1,
-                $"The {rowName} row did not stay aligned with the resized header.");
+            var rowDefinition = row.ColumnDefinitions[column];
+            var headerDefinition = header.ColumnDefinitions[column];
+            Require(header.ColumnDefinitions.Zip(row.ColumnDefinitions)
+                    .All(pair => Math.Abs(pair.First.ActualWidth - pair.Second.ActualWidth) < .01),
+                $"The {rowName} row did not stay aligned after resizing column {column}. " +
+                $"Header {headerDefinition.ActualWidth:0.###}, row {rowDefinition.ActualWidth:0.###}.");
         }
     }
 
