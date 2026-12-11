@@ -263,8 +263,7 @@
         <Setter Property="Background" Value="{DynamicResource LG.Accent}"/>
     </Style>
     <Style Selector="Slider.lg-audio-slider.caption-audio">
-        <Setter Property="Height" Value="24"/>
-        <Setter Property="Margin" Value="0,2,0,0"/>
+        <Setter Property="Height" Value="26"/>
     </Style>
     <Style Selector="Slider.lg-audio-slider.caption-audio /template/ Thumb">
         <Setter Property="Width" Value="10"/>
