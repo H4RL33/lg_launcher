@@ -278,7 +278,7 @@ internal sealed partial class Launcher
             _tray.Clicked += (_, _) => RestoreWindow();
         }
         _tray.IsVisible = true;
-        StopThemeMusic();
+        FadeThemeMusic();
         Hide();
         return true;
     }

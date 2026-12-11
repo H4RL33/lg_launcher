@@ -10,6 +10,8 @@ using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
 using SkiaSharp;
 
 namespace LGLauncher;
@@ -313,10 +315,14 @@ internal sealed partial class Launcher
         }
         File.WriteAllText(badPath, "This is not an image.");
         WriteSilentTheme(audioPath);
-        var player = new ThemeMusicPlayer();
-        try { Require(player.Play(audioPath), "The Windows theme music player could not start a silent WAV fixture."); }
-        finally { player.Stop(); }
-        await VerifyThemeMusicTransitions(audioPath);
+        Require(ThemeMusicPlayer.CanOpen(audioPath), "Media Foundation could not decode a silent WAV fixture.");
+        VerifyThemeMusicEffects();
+        if (OperatingSystem.IsWindows())
+        {
+            using var devices = new MMDeviceEnumerator();
+            if (devices.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+                await VerifyThemeMusicTransitions(audioPath);
+        }
         foreach (var extension in new[] { ".mp3", ".ogg", ".opus" })
         {
             var sample = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone" + extension);
@@ -325,6 +331,16 @@ internal sealed partial class Launcher
             var decodedLength = new FileInfo(destination).Length;
             Require(extension == ".mp3" ? decodedLength == new FileInfo(sample).Length : decodedLength == 12044,
                 $"The {extension} fixture did not preserve the track length.");
+        }
+        var opusPath = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone.opus");
+        using (var opus = new ThemeOpusTrack(opusPath))
+        {
+            var frames = new float[6016];
+            Require(opus.Read(frames) == 6000 && opus.Read(frames) == 0 && frames.Any(value => value != 0),
+                "The stored Opus fixture did not decode through its last unpadded sample.");
+            opus.Rewind();
+            Require(opus.Read(frames) == 6000 && ThemeMusicPlayer.CanOpen(opusPath),
+                "Stored Opus audio could not rewind or open in the theme player.");
         }
         var steam = Path.Combine(fixture, "Steam");
         var album = Path.Combine(steam, "steamapps", "music", game.Title + " Soundtrack");
@@ -357,6 +373,28 @@ internal sealed partial class Launcher
             await WaitFor(() => DialogHost.HasModal, "The game context menu did not open Manage metadata.");
             UpdateLayout();
             var fields = DialogHost.GetVisualDescendants().OfType<MediaFileField>().ToDictionary(field => field.FileLabel);
+            var musicField = fields["Theme music"];
+            musicField.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use audio URL"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => FindAudioAddress() != null, "The theme audio field did not open its URL prompt.");
+            var urlInput = FindAudioAddress()!;
+            var useUrl = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use URL"));
+            urlInput.Text = "file:///C:/audio.wav";
+            useUrl.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(FindAudioAddress() == urlInput && musicField.SelectedPath == null,
+                "The URL prompt accepted a local path.");
+            var initialViewport = new Size(Width, Height);
+            foreach (var viewport in new[] { new Size(730, 510), new Size(1230, 805), new Size(1600, 900) })
+            {
+                (Width, Height) = (viewport.Width, viewport.Height);
+                await Task.Delay(50);
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"theme-audio-url-{viewport.Width}.png"));
+            }
+            (Width, Height) = (initialViewport.Width, initialViewport.Height);
+            urlInput.Text = "https://example.com/fixture.opus";
+            useUrl.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => musicField.SelectedPath == "https://example.com/fixture.opus",
+                "The URL prompt did not stage the entered address in the media field.");
             var iconEntry = GetEntry(game);
             _ = iconEntry.SidebarIcon;
             fields["Backdrop artwork"].SelectFile(imagePath);
@@ -434,6 +472,9 @@ internal sealed partial class Launcher
             ShowHistoryEntry(view, animate: false);
             Require(Save(), "Could not remove the game media verification fixture from the library.");
         }
+
+        TextBox? FindAudioAddress() => DialogHost.GetVisualDescendants().OfType<TextBox>()
+            .SingleOrDefault(input => AutomationProperties.GetName(input) == "Audio URL");
 
         Image[] MosaicImages() => PageBody.GetVisualDescendants().OfType<CollectionCard>()
             .Where(card => card.Title == manual.Name || card.Title == dynamic.Name)
@@ -657,6 +698,55 @@ internal sealed partial class Launcher
                 response = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { success = true, data = results }));
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = response });
+        }
+    }
+
+    private static void VerifyThemeMusicEffects()
+    {
+        var samples = new float[48_000];
+        var quiet = new ThemeMusicSamples(new ThemeMusicFixtureTone(.025f), () => { }) { Gain = 1 };
+        quiet.Read(samples);
+        var dryLevel = quiet.Level;
+        Require(dryLevel is > .01f and < .04f, "The theme music meter did not measure the decoded tone.");
+        quiet.Gain = 0;
+        quiet.Read(samples);
+        Require(quiet.Level == 0 && samples.All(sample => sample == 0), "Muting left audio or meter activity.");
+
+        var normalized = new ThemeMusicSamples(new ThemeMusicFixtureTone(.025f), () => { }) { Gain = 1, Normalize = true };
+        for (var block = 0; block < 8; block++) normalized.Read(samples);
+        Require(normalized.Level > dryLevel * 1.5f, "Theme music normalization did not raise a quiet recording.");
+
+        var previousLevel = 0f;
+        foreach (var target in new[] { -19f, -14f, -11f })
+        {
+            var preset = new ThemeMusicSamples(new ThemeMusicFixtureTone(.18f), () => { })
+            {
+                Gain = 1,
+                Normalize = true,
+                TargetLoudnessDb = target
+            };
+            for (var block = 0; block < 8; block++) preset.Read(samples);
+            Require(preset.Level > previousLevel, "The theme music loudness presets were not ordered from quiet to loud.");
+            previousLevel = preset.Level;
+        }
+
+        var reverb = new ThemeMusicSamples(new ThemeMusicFixtureTone(.8f, impulse: true), () => { }) { Gain = 1, Reverb = 1 };
+        reverb.Read(samples);
+        Require(samples.Skip(1000).Any(sample => Math.Abs(sample) > .00001f), "The reverb did not create a tail after an impulse.");
+    }
+
+    private sealed class ThemeMusicFixtureTone(float amplitude, bool impulse = false) : ISampleProvider
+    {
+        private int _frame;
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 1);
+
+        public int Read(Span<float> buffer)
+        {
+            for (var sample = 0; sample < buffer.Length; sample++, _frame++)
+                buffer[sample] = impulse
+                    ? (_frame == 0 ? amplitude : 0f)
+                    : amplitude * MathF.Sin(_frame * (2f * MathF.PI * 440 / 48_000));
+            return buffer.Length;
         }
     }
 

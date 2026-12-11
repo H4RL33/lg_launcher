@@ -37,11 +37,11 @@ Renders Appearance, Library, and About. About places release notes for the insta
 
 `SettingsActionRow` and `AddSettingsActionRow` align actions to the right and insert a rule between consecutive rows. `SettingsGameDetails` gives Managed installations and Archived games the same game icon frame, fallback symbol, and title layout.
 
-Library → Game Details contains the Windows **Theme music** toggle, off by default. When enabled, game details play a local custom or matched Steam soundtrack track while the launcher is active. [Theme music](steam.md)
+Library → Audio contains the Windows theme music switch, normalisation, loudness presets, fade timings and effects. The title bar also offers a global theme music switch and volume slider. [Audio settings](#avalonialglauncherdesktoplauncheraudiosettingscs)
 
 Library → General enables playtime tracking on new and existing profiles by default. Turning it off hides duration statistics and playtime sorts while keeping launch dates. Sidebar sections using a playtime sort return to A–Z. The compact trash button sits at the right edge and shares the symbolic delete styling used in Mods. It opens the shared destructive confirmation and saves the cleared durations as one profile change.
 
-Library → Game Tiles controls the mod indicator and playtime caption independently. Both default to visible. Disabling playtime tracking hides the caption and temporarily disables its visibility switch. Columns sets a maximum of one through ten. Minimum width selects a tile-width threshold from 32 to 256 px. Fresh and existing profiles default to six columns and 120 px. The layout subtracts a column at each successive threshold and restores columns as the view widens. At extremely narrow widths one tile can use the available space.
+Library → Game Tiles controls the mod indicator, archive indicator, and playtime caption independently. All default to visible. The archive indicator applies to portrait tiles and Recently played landscape cards. Archived games keep their placement in the sidebar when the indicator is hidden. Disabling playtime tracking hides the caption and temporarily disables its visibility switch. Columns sets a maximum of one through ten. Minimum width selects a tile-width threshold from 32 to 256 px. Fresh and existing profiles default to six columns and 120 px. The layout subtracts a column at each successive threshold and restores columns as the view widens. At extremely narrow widths one tile can use the available space.
 
 Library → Game Tiles also controls blur on unfinished download artwork. It defaults to on at 50% of the original effect, with 25%, 50%, 75%, and 100% choices. Turning it off disables the strength picker and keeps its value for the next time the effect is enabled. Downloading tiles continue to reveal colour and show progress.
 
@@ -66,11 +66,22 @@ The scale picker offers presets and a Custom dialog that accepts any whole perce
 
 [Desktop settings source](../../../avalonia/LGLauncher.Desktop/Launcher.Settings.cs) · [Steam and artwork](steam.md)
 
+## `avalonia/LGLauncher.Desktop/Launcher.AudioSettings.cs`
+
+Builds the Windows title-bar theme music switch and volume slider and the Audio section in Library settings. Theme music starts off and volume defaults to 30%. Volume changes preview during a thumb drag and save on release. The switch has a single saved value shared with Library settings. Volume normalisation is optional. Its Loudness picker offers Quiet, Normal, and Loud, with Normal selected by default. These presets select playback normalisation targets. The title-bar slider controls output level directly.
+
+The editable start delay, fade-in, and fade-out fields use whole milliseconds from 0 to 60000. Their defaults are 1000, 350, and 350 respectively. Separate optional sliders control the amount of reverberation and the backdrop visualiser. The visualiser brightens artwork using smoothed audio level and respects Reduce Motion. Both effects start off.
+
+- **Depends on** `LauncherPreferences`, the existing settings row, menu, and numeric input helpers, the launcher title-bar chrome, and `ThemeMusicPlayer`.
+- **Used by** the title bar, Library settings, the game details artwork layer, and theme playback.
+
+[Audio settings source](../../../avalonia/LGLauncher.Desktop/Launcher.AudioSettings.cs) · [Theme music](steam.md#avalonialglauncherdesktoplauncherthememusiccs)
+
 ## `avalonia/LGLauncher.Desktop/Launcher.Storage.cs`
 
 Game archives configures the destination, algorithm, effort, compression memory and Windows restore ownership defaults. The separate Archived games section shows original and compressed sizes and offers Move and Restore. [Game archives](archives.md)
 
-Builds the Storage destination in Settings. The profile volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. Each other volume with a recorded archive adds its own drive-labelled bar with Game archives, Other, and Free space. Bars use theme brushes, accessible names, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
+Builds the Storage destination in Settings. Game library chooses, clears, or rescans the directory used by discovery. The shared folder picker starts at the saved directory. The launcher saves a new path before restarting discovery and keeps the previous path and discoveries if saving fails. The profile volume bar lists Installed games, Game archives, Game assets, Other launcher data, Other, and Free space. Each other volume with a recorded archive adds its own drive-labelled bar with Game archives, Other, and Free space. Bars use theme brushes, accessible names, and byte counts on hover. Positive categories retain a two-pixel minimum. The page measures disk usage off the UI thread using a snapshot of the library paths, cancels the scan when leaving Storage, and refreshes measured savings as the cache changes. A measurement that reaches the scan limit identifies the remaining data under Other. [How storage is measured](../core.md#srcprofilestoragecs)
 
 The standard preference switch saves the opt-in through the profile store. The worker scans existing Steam cache entries, consumes successful downloads, pauses during gameplay, and resumes when the final tracked game exits.
 
@@ -113,6 +124,8 @@ Loads installed release notes when their About section attaches. It reuses succe
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs`
 
+Game Details offers Edit game through the three-dot menu and the artwork menu's More submenu. Both menus use the same game actions and refresh availability when opened. Edit game opens the shared colour picker in a nested dialog. **Reset** returns to the automatic accent. Both choices stay in the editor draft until **Save changes** succeeds.
+
 The launcher publishes its selected font through the application styles so native popups, dialog fields, editable suggestions, menus and footer fly-outs use the same family. A local font choice still takes precedence for content such as RSS code. Choice menus and collection rule suggestions use the same panel and row padding tokens.
 
 Portrait and Recently played cards defer creating the menu items until first open. Each opening updates Steam refresh and archive availability. The shared game menu offers Archive for eligible installed titles and Restore for archived titles. The Archive dialog starts with the Storage defaults and accepts independent choices for the current title. File actions that need an installed executable are unavailable while the title is archived. [Game archives](archives.md)
@@ -135,7 +148,7 @@ The Steam App ID field accepts a numeric ID or a title query in Add game, Edit g
 
 Confirmation dialogs can use the shared red button treatment for the submit action. Removing a game, a cached mod download, or missing executable entries uses that treatment and focuses Cancel when the dialog opens. [Library maintenance](app.md#avalonialglauncherdesktoplauncherlibrarymaintenancecs)
 
-`ShowFirstUsagePrompts` runs on startup for new and reset profiles. It presents the usage disclosure first and then offers automatic updates on builds that support in-app updates.
+`ShowFirstUsagePrompts` runs on startup for new and reset profiles. It presents the usage disclosure first. If the profile has no game library directory, it offers the shared folder picker with a Skip for now action. Builds that support in-app updates also offer automatic updates. An existing directory stays selected through a first-usage reset.
 
 `TryShowContributionReminder` uses the same dismissible dialog on the first return from play and on each multiple of 50 returns. It waits until the launcher is visible and any open modal has closed. Its buttons open the project's GitHub repository or the existing Ko-fi page in the user's browser.
 

@@ -14,7 +14,7 @@ The Operations pulse icon shows the active count. The fly-out lists current work
 
 Queued archives appear in execution order after active work. Drag a queued row's grip to change its priority, or focus it and use Up, Down, Home, or End. Cancel removes that request. Progress and elapsed time start when the archive starts.
 
-The watch indicator at the bottom left opens the existing Library folder dialog, where Rescan refreshes discoveries. The indicator is disabled during update handoff. **Items for review** beside it opens Discoveries. Startup and watcher scans appear as active work and update the latest scan row without opening the fly-out. Scans wait during gameplay. Cancel stops a pending or running scan and keeps the existing discovery results.
+Rescan in Storage or Discoveries refreshes discovery from the game library directory. **Items for review** in the footer opens Discoveries. Startup and watcher scans appear as active work and update the latest scan row without opening the fly-out. Scans wait during gameplay. Cancel stops a pending or running scan and keeps the existing discovery results.
 
 When **Pause archives during gameplay** is enabled, the stage reads **Paused during gameplay** once work reaches its checkpoint. The elapsed time stops until the job resumes, the estimate is hidden, and Cancel remains available.
 

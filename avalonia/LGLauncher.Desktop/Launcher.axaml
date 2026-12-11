@@ -82,6 +82,8 @@
             <TextBlock x:Name="WindowTitle" Margin="12,0,8,0" VerticalAlignment="Center" FontSize="{DynamicResource LG.Font.12}"
                        TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" chrome:WindowDecorationProperties.ElementRole="User">
+                <StackPanel x:Name="TitleAudio" Orientation="Horizontal" Spacing="4" Margin="0,0,8,0"
+                            VerticalAlignment="Center" IsVisible="False"/>
                 <Button x:Name="SocialProfileButton" Classes="lg quiet" IsVisible="False"
                         Height="26" MinHeight="0" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
                         AutomationProperties.Name="Account menu" ToolTip.Tip="Account menu"/>
@@ -180,8 +182,10 @@
                                 <Grid ClipToBounds="True" Margin="0,0,0,2" IsHitTestVisible="False">
                                     <ContentControl x:Name="ArtworkHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                                     RenderTransformOrigin="50%,50%"/>
+                                    <Border x:Name="ThemeMusicGlow" Background="White" Opacity="0" IsHitTestVisible="False"/>
                                 </Grid>
                                 <Border IsHitTestVisible="False" Background="{DynamicResource LG.DetailShade}"/>
+                                <Border x:Name="GameAccentShade" IsVisible="False" IsHitTestVisible="False"/>
                                 <StackPanel x:Name="GameInfo" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                             MaxWidth="510" Margin="32,70,32,36" Spacing="11">
                                     <Image x:Name="GameLogo" IsVisible="False" MaxHeight="96" MaxWidth="360" Stretch="Uniform"
@@ -219,7 +223,6 @@
                                                 <TextBlock x:Name="PlayActionLabel" Text="Play" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button x:Name="EditGameButton" Content="Edit game" Classes="lg"/>
                                         <Button x:Name="RefreshSteamButton" Classes="lg" ToolTip.Tip="Refresh Steam metadata and artwork"
                                                 AutomationProperties.Name="Refresh Steam metadata and artwork">
                                             <lg:SymbolIcon Data="{DynamicResource LG.Icon.Refresh}" Width="17" Height="17"/>
@@ -239,10 +242,12 @@
                                 <Border x:Name="PanSurface" Background="Transparent" Cursor="SizeAll" IsVisible="False" Focusable="True"/>
                                 <lg:ArtworkToolbar x:Name="ArtworkTools" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="27,21"/>
                             </Grid>
-                            <Grid x:Name="GameSocialColumns" IsVisible="False" Margin="32,16,32,30"
-                                  RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="24" RowSpacing="22">
-                                <StackPanel x:Name="GameSocialPlayers" Spacing="10"/>
-                                <StackPanel x:Name="GameSocialFeed" Grid.Column="1" Spacing="10"/>
+                            <Grid x:Name="GameSocialRegion" IsVisible="False">
+                                <Grid x:Name="GameSocialColumns" IsVisible="False" Margin="32,16,32,30"
+                                      RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="24" RowSpacing="22">
+                                    <StackPanel x:Name="GameSocialPlayers" Spacing="10"/>
+                                    <StackPanel x:Name="GameSocialFeed" Grid.Column="1" Spacing="10"/>
+                                </Grid>
                             </Grid>
                         </StackPanel>
                     </ScrollViewer>
@@ -306,37 +311,33 @@
             </Grid>
         </Grid>
         <Border Grid.Row="2" x:Name="StatusSurface" Classes="artwork-chrome" BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="10,0,10,0">
-                <Button x:Name="ManageLibraryWatch" Classes="lg quiet" MinHeight="24" Padding="7,2"
-                        AutomationProperties.Name="Manage library folder" VerticalAlignment="Center">
-                    <lg:StatusIndicator x:Name="FolderWatchStatus" Label="No folder watched"/>
-                </Button>
-                <Button Grid.Column="1" x:Name="OpenReviews" Classes="lg quiet" MinHeight="24" Padding="7,2"
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="10,0,10,0">
+                <Button x:Name="OpenReviews" Classes="lg quiet" MinHeight="24" Padding="7,2"
                         AutomationProperties.Name="Items for review" VerticalAlignment="Center">
                     <TextBlock x:Name="ReviewCount" Classes="lg-muted"/>
                 </Button>
-                <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                     <ProgressBar x:Name="UpdateDownloadProgress" Grid.Column="1" Width="65" Height="5" IsVisible="False"
                                  AutomationProperties.Name="Update download progress" VerticalAlignment="Center"/>
                     <Button x:Name="UpdateAction" Grid.Column="2" Classes="lg" MinHeight="24" Padding="7,2" IsVisible="False"
                             VerticalAlignment="Center"/>
                 </Grid>
-                <TextBlock Grid.Column="3" x:Name="GameCount" Classes="lg-muted" VerticalAlignment="Center"/>
-                <Button Grid.Column="4" x:Name="OpenNotifications" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
+                <TextBlock Grid.Column="2" x:Name="GameCount" Classes="lg-muted" VerticalAlignment="Center"/>
+                <Button Grid.Column="3" x:Name="OpenNotifications" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
                         VerticalAlignment="Center" AutomationProperties.Name="Notifications">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <ContentControl x:Name="NotificationIcon" VerticalAlignment="Center"/>
                         <TextBlock x:Name="NotificationCount" Classes="lg-muted" VerticalAlignment="Center" IsVisible="False"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="5" x:Name="OpenOperations" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
+                <Button Grid.Column="4" x:Name="OpenOperations" Classes="lg quiet" MinWidth="29" MinHeight="24" Padding="4,0"
                         VerticalAlignment="Center" AutomationProperties.Name="Operations" ToolTip.Tip="Operations">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <lg:SymbolIcon Data="{DynamicResource LG.Icon.Operations}" Width="17" Height="17"/>
                         <TextBlock x:Name="ActiveOperationCount" Classes="lg-muted" VerticalAlignment="Center" IsVisible="False"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="6" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
+                <Button Grid.Column="5" x:Name="SupportButton" Classes="lg quiet" Width="29" MinHeight="24" Padding="0"
                         VerticalAlignment="Center" AutomationProperties.Name="Support Loosey Launcher on Ko-fi" ToolTip.Tip="Support Loosey Launcher on Ko-fi">
                     <lg:SymbolIcon Data="{DynamicResource LG.Icon.KoFi}" Width="17" Height="17"/>
                 </Button>

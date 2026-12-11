@@ -34,6 +34,7 @@ internal sealed partial class Launcher
             ArchivedGames.ItemCount == _library.Games.Count(game => game.Archive != null), "The sidebar did not load all games.");
         if (_library.Preferences.InterfaceFont is { } savedFont)
             Require(FontFamily.Name == savedFont, "The persisted interface font was not applied.");
+        if (legacyFixture && OperatingSystem.IsWindows()) await VerifyTitleAudioLayout(preview);
         if (!legacyFixture)
         {
             var softwareRendering = OperatingSystem.IsWindows() && _library.Preferences.DisableHardwareRendering;
@@ -45,10 +46,9 @@ internal sealed partial class Launcher
                     "Restarting with hardware rendering disabled still exposed GPU rendering.");
             }
             StartWatcher();
-            Require(ManageLibraryWatch.IsEffectivelyVisible &&
-                AutomationProperties.GetName(ManageLibraryWatch) == "Manage library folder" &&
-                Equals(ToolTip.GetTip(ManageLibraryWatch), _library.Folder ?? "Choose a library folder"),
-                "The existing watched folder setting did not render.");
+            Require(_store.Load().Folder == _library.Folder &&
+                (_watcher != null) == Directory.Exists(_library.Folder),
+                "The existing library directory setting did not survive startup.");
             if (_library.Games.FirstOrDefault() is { } existing)
             {
                 SelectGame(existing);
@@ -351,8 +351,7 @@ internal sealed partial class Launcher
         Require(Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop &&
             _startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
             AutomationProperties.GetName(OpenReviews) == "1 item for review" &&
-            Grid.GetColumn(ManageLibraryWatch) == 0 &&
-            Grid.GetColumn(ManageLibraryWatch) < Grid.GetColumn(OpenReviews) && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
+            Grid.GetColumn(OpenReviews) == 0 && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
             "Startup did not complete or the status line is out of order.");
         await VerifyLibraryScanOperations(Path.GetDirectoryName(preview)!);
 
@@ -446,16 +445,39 @@ internal sealed partial class Launcher
         _motion = false;
         ResetArtworkParallax(immediate: true);
         Classes.Remove("lg-motion");
-        Details.ContextMenu!.Placement = PlacementMode.Center;
-        Details.ContextMenu.Open(Details);
-        Require(((FrostedContextMenu)Details.ContextMenu).RevealProgress == 1,
-            "The artwork menu animated with motion disabled.");
-        VerifyMenuTheme(Details.ContextMenu, Path.Combine(Path.GetDirectoryName(preview)!, "artwork-menu.png"));
-        Require(Details.ContextMenu.Items.OfType<MenuItem>().Count(item => item.Icon is SymbolIcon) == 3,
-            "The artwork menu did not show an icon for each action.");
-        Details.ContextMenu.Close();
-        Require(!Details.ContextMenu.IsOpen, "The artwork menu animated its close with motion disabled.");
-        Details.ContextMenu.Placement = PlacementMode.Pointer;
+        var artworkMenu = (FrostedContextMenu)Details.ContextMenu!;
+        artworkMenu.Placement = PlacementMode.Center;
+        var originalWindowSize = (Width, Height);
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            using var artworkPointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            var backdropPoint = Details.TranslatePoint(new Point(Details.Bounds.Width * .45, 80), this)!.Value;
+            var rightClick = new PointerReleasedEventArgs(Details, artworkPointer, this, backdropPoint, 0,
+                new PointerPointProperties(), KeyModifiers.None, MouseButton.Right);
+            Details.RaiseEvent(new ContextRequestedEventArgs(rightClick) { RoutedEvent = ContextRequestedEvent });
+            Require(artworkMenu.IsOpen, "Right-clicking the backdrop did not open the artwork menu.");
+            Require(artworkMenu.RevealProgress == 1, "The artwork menu animated with motion disabled.");
+            var captures = Path.GetDirectoryName(preview)!;
+            VerifyMenuTheme(artworkMenu, Path.Combine(captures, $"artwork-menu-{size.Item1}.png"));
+            Require(artworkMenu.Items.OfType<MenuItem>().Count(item => item.Icon is SymbolIcon) == 3,
+                "The artwork menu did not show an icon for each action.");
+            var more = artworkMenu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Header, "More"));
+            Require(more != null && artworkMenu.Items[^2] is Separator && ReferenceEquals(artworkMenu.Items[^1], more) &&
+                more.Items.OfType<MenuItem>().Select(item => item.Header)
+                    .SequenceEqual(gameMenu.Items.OfType<MenuItem>().Select(item => item.Header)),
+                "The artwork menu did not offer the same game actions as the three-dot menu.");
+            more!.IsSubMenuOpen = true;
+            await WaitFor(() => more.GetVisualDescendants().OfType<Popup>().Any(popup =>
+                popup.IsOpen && popup.Child is { Bounds.Width: > 0 }), "The artwork submenu did not open.");
+            var submenuPopup = more.GetVisualDescendants().OfType<Popup>().Single(popup => popup.IsOpen);
+            CaptureControl(submenuPopup.Child!, Path.Combine(captures, $"artwork-submenu-{size.Item1}.png"));
+            artworkMenu.Close();
+            Require(!artworkMenu.IsOpen && !more.IsSubMenuOpen, "The artwork menu or its submenu remained open.");
+        }
+        (Width, Height) = originalWindowSize;
+        artworkMenu.Placement = PlacementMode.Pointer;
         await VerifyLauncherModals(game, preview);
         Capture(preview);
         SearchBox.Text = "genre: racing";
@@ -1204,11 +1226,78 @@ internal sealed partial class Launcher
             Require(Math.Abs(ContentScroll.Extent.Height - extent) < 1, "Realizing Home rows moved the scroll extent.");
         }
         Capture(Path.Combine(previews, "home-library-buffer.png"));
+        await VerifyHomeMenuDismissal(library, viewport, previews);
         library.ScrollIntoView(rows.Length - 1);
         await WaitFor(() => library.ContainerFromIndex(rows.Length - 1) is { } last &&
             last.TranslatePoint(default, viewport) is { } origin && origin.Y >= -1 &&
             origin.Y + last.Bounds.Height <= viewport.Bounds.Height + 1,
             "A request to bring the last virtualized Home row into view did not reach that row.");
+    }
+
+    private async Task VerifyHomeMenuDismissal(ItemsControl library, ScrollContentPresenter viewport, string previews)
+    {
+        var header = PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader");
+        var sortButton = header.GetVisualDescendants().OfType<Button>().First(button => button.Focusable);
+        Require(sortButton.Focus(NavigationMethod.Tab), "The Home sort button did not take focus before scrolling.");
+        ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y * .65);
+        UpdateLayout();
+        var offset = ContentScroll.Offset.Y;
+        var tile = HomeLibraryTiles(library).First(item =>
+            item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), viewport) is { Y: > 25 } point &&
+            point.Y < viewport.Bounds.Height - 25);
+        var card = (GameCard)tile.Child!;
+        var click = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), this)!.Value;
+        var away = viewport.TranslatePoint(new Point(4, viewport.Bounds.Height * .6), this)!.Value;
+        var menu = (FrostedContextMenu)card.ContextMenu!;
+        var focusTrace = new List<string>();
+        using var mouse = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        AddHandler(GotFocusEvent, TraceFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(RequestBringIntoViewEvent, TraceReveal, RoutingStrategies.Bubble, handledEventsToo: true);
+        try
+        {
+            var rightClick = new PointerReleasedEventArgs(card, mouse, this, click, 0,
+                new PointerPointProperties(), KeyModifiers.None, MouseButton.Right);
+            card.RaiseEvent(new ContextRequestedEventArgs(rightClick) { RoutedEvent = ContextRequestedEvent });
+            await WaitFor(() => menu.IsOpen && menu.RevealProgress == 1,
+                "Right-clicking a scrolled Home tile did not open its menu.");
+            var overlay = this.GetVisualDescendants().OfType<Control>()
+                .Single(layer => layer.IsVisible && layer.GetType().Name == "LightDismissOverlayLayer");
+            overlay.RaiseEvent(new PointerPressedEventArgs(overlay, mouse, this, away, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+            await WaitFor(() => !menu.IsOpen, "Clicking outside the Home tile menu did not dismiss it.");
+            UpdateLayout();
+            Require(Math.Abs(ContentScroll.Offset.Y - offset) < 1,
+                $"Dismissing a Home tile menu moved the page from {offset:0} to {ContentScroll.Offset.Y:0}. {String.Join("; ", focusTrace)}");
+            Require(sortButton.IsFocused && ContentScroll.BringIntoViewOnFocusChange,
+                "The Home tile menu did not restore focus or normal keyboard scrolling.");
+            Capture(Path.Combine(previews, "home-library-menu-dismissed.png"));
+
+            var tileButton = card.GetVisualDescendants().OfType<Button>().First();
+            Require(tileButton.Focus(NavigationMethod.Tab), "A Home tile did not accept keyboard focus.");
+            card.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = ContextRequestedEvent });
+            await WaitFor(() => menu.IsOpen, "The focused Home tile did not open its keyboard context menu.");
+            Require(ContentScroll.BringIntoViewOnFocusChange, "A keyboard-invoked Home tile menu disabled keyboard scrolling.");
+            menu.Close();
+            await WaitFor(() => !menu.IsOpen, "The Home keyboard context menu did not close.");
+        }
+        finally
+        {
+            RemoveHandler(GotFocusEvent, TraceFocus);
+            RemoveHandler(RequestBringIntoViewEvent, TraceReveal);
+            if (menu.IsOpen) menu.Close();
+        }
+
+        void TraceFocus(object? sender, FocusChangedEventArgs args)
+        {
+            if (args.Source is Control control)
+                focusTrace.Add($"focus {control.GetType().Name} {AutomationProperties.GetName(control)} ({args.NavigationMethod}, {ContentScroll.Offset.Y:0})");
+        }
+
+        void TraceReveal(object? sender, RequestBringIntoViewEventArgs args)
+        {
+            if (args.Source is Control control)
+                focusTrace.Add($"reveal {control.GetType().Name} {AutomationProperties.GetName(control)} ({ContentScroll.Offset.Y:0})");
+        }
     }
 
     private async Task VerifyHomeLibraryRightEdge(ItemsControl library, string previews)
@@ -2373,10 +2462,17 @@ internal sealed partial class Launcher
         Require(reset.IsEffectivelyEnabled, "Re-enabling automatic updates left the reset row disabled.");
         reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+        var previousDirectory = _library.Folder;
+        _library.Folder = null;
         var prompts = ShowFirstUsagePrompts();
         UpdateLayout();
         var accept = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "I understand"));
         accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Skip for now")),
+            "First launch did not offer the game library directory.");
+        Capture(Path.Combine(Path.GetDirectoryName(preview)!, "first-usage-library-directory.png"));
+        DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Skip for now"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (UpdateInstaller.SupportsAutomaticUpdates)
         {
             await WaitFor(() => DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Keep manual updates")),
@@ -2386,6 +2482,10 @@ internal sealed partial class Launcher
         }
         Require(await prompts && _store.Load().UsageNoticeAccepted && !_store.Load().Preferences.AutomaticUpdates,
             "The first-usage prompts did not save the new choices.");
+        Require(_store.Load().Folder == null && await ShowFirstUsagePrompts() && !DialogHost.HasModal,
+            "Skipping the library directory was not saved as a completed first launch.");
+        _library.Folder = previousDirectory;
+        Require(Save(), "Could not restore the fixture library directory.");
     }
 
     private async Task VerifyTextFieldHover(TextBox field, string preview)

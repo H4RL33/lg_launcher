@@ -24,6 +24,8 @@ The artwork sample supplies an optional accent alongside framing and glass. On G
 
 When motion is enabled, an artwork-to-artwork palette change uses the artwork fade's duration and easing. On every animation frame, the launcher updates the text and icon contrast against that frame's fill. An interrupted transition starts from the displayed colour, and reduced motion applies the target palette immediately.
 
+The per-game accent selected in Edit game takes precedence over the detected artwork colour and remains active when artwork accents are turned off. Reset uses the artwork preference and the launcher default as a fallback. In the artwork context menu, **More** follows a separator and opens the shared game actions in a nested popup.
+
 - **Depends on** the main window artwork and search hosts, `ArtworkFraming`, profile framing and custom artwork paths, `SteamCatalog` downloads, Avalonia bitmap APIs and SkiaSharp, `WindowsDesktop`, and the shared frosted menu and artwork toolbar components.
 - **Used by** the main window, navigation, settings, game and collection cards, logo decoding, Steam refresh, and artwork smoke checks. The main window disposes images at shutdown, and artwork requests recheck cancellation and target state before applying results.
 
@@ -82,11 +84,13 @@ Artwork imports use the same dimension limits as the desktop artwork decoder and
 
 The four image fields also offer on-demand SteamGridDB browsing. Choosing a result stages its address and attribution in the dialog. Saving downloads the complete image into the same launcher-managed artwork store as a local import and validates it before committing the metadata. Cancelling the dialog discards the pending choices.
 
+The theme music field also offers **Use audio URL** on Windows. It stages a single HTTP(S) address until **Save changes** downloads and encodes it. A successful import stores the new Opus asset and a source-host label. Cancelling or failing the import keeps the existing media.
+
 Below the four image fields, **Recently played logo position** adjusts that game's logo within its landscape card. The scale runs from 0 at the top through 50 at the centre to 100 at the bottom. The setting saves with the media overrides, and existing profiles use the centre.
 
 The game title sits at the right of the dialog heading and shows the full name on hover. Image recommendations are centred vertically beside their field labels when there is room on the same line.
 
-- **Depends on** — `MediaFileField`, the modal and storage helpers, `LibraryStore`, the bitmap decoder, `ThemeAudioImport`, and `ThemeMusicPlayer` for audio validation.
+- **Depends on** — `MediaFileField`, the modal and storage helpers, `LibraryStore`, the bitmap decoder, `ThemeAudioImport`, `ThemeAudioUrlImport`, and `ThemeMusicPlayer` for audio validation.
 - **Used by** — The game context menu and the Edit game footer. Desktop smoke exercises the nested modal and import transaction.
 
 [Game media source](../../../avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs)
@@ -103,7 +107,7 @@ The responsive grid shows up to four columns, typically three in narrower launch
 
 Tracks the active game details and plays the profile's uploaded audio when Theme music is enabled. For a Steam-matched game without playable custom audio, it searches the local Steam libraries' `steamapps/music` folders after normalising and deduplicating the registered library paths. It plays a track only when exactly one MP3 or WAV filename matches a recognised theme name in an album named for the game. Steam supplies downloadable albums whose availability and filenames vary by game. [Steam soundtrack documentation](https://partner.steamgames.com/doc/store/application/soundtrackapp)
 
-When the user switches games, the outgoing theme fades out immediately. The selected game must remain selected for one second before the launcher tries its custom track or searches for an installed Steam soundtrack. Choosing another game cancels the pending start or lookup. Music stops immediately when the window loses focus, leaves game details, minimises, closes, or launches a game, and when Theme music is turned off.
+When the user switches games, the outgoing theme fades out and the incoming theme waits for the configured start delay and the outgoing fade. Choosing another game cancels the pending start or lookup. Playback continues while the visible details page loses focus. A tracked game launch, leaving Game Details, minimising, hiding to the tray, or turning off theme music fades the current theme. Closing releases it immediately. Start delay and both fade times are configurable in Library → Audio.
 
 - **Depends on** the saved preference and media filename, the Windows Steam installation path, and `ThemeMusicPlayer`.
 - **Used by** main-window rendering and lifetime events, the Library settings toggle, and the theme music smoke fixture.
@@ -119,14 +123,41 @@ Chooses the profile extension for theme uploads and decodes uploaded mono or ste
 
 [Audio importer](../../../avalonia/LGLauncher.Desktop/ThemeAudioImport.cs)
 
+## `avalonia/LGLauncher.Desktop/ThemeAudioUrlImport.cs`
+
+Runs the installed `yt-dlp.exe` and `ffmpeg.exe` found on the Windows PATH. It downloads one item without expanding playlists or reading yt-dlp configuration, then explicitly re-encodes the audio to 128 kbps constant-bitrate Opus with FFmpeg's libopus encoder. The downloader accepts source items up to 64 MiB and 30 minutes. Staging bounds temporary storage and import time, terminates the worker on cancellation, and removes intermediate files. The validated compressed result moves into the profile's music directory before the existing metadata transaction commits it. [yt-dlp](https://github.com/yt-dlp/yt-dlp) · [FFmpeg libopus encoder](https://ffmpeg.org/ffmpeg-codecs.html#libopus)
+
+- **Depends on** — Installed yt-dlp and FFmpeg with libopus, temporary file storage, and `ThemeOpusTrack` for validating the converted result.
+- **Used by** — Saving an audio URL in Manage metadata.
+
+[Audio URL importer source](../../../avalonia/LGLauncher.Desktop/ThemeAudioUrlImport.cs)
+
+## `avalonia/LGLauncher.Desktop/ThemeOpusTrack.cs`
+
+Streams persisted Ogg Opus into the shared playback path. The reader applies the Opus header gain and trims codec pre-skip and final padding. It restarts decoding for each loop and holds only a decoded packet at a time. Playback of imported tracks uses the existing bundled Concentus decoder.
+
+- **Depends on** — `ThemeAudioImport.ReadOggHeader`, `Concentus`, `Concentus.Oggfile`, and NAudio's sample-provider interface.
+- **Used by** — `ThemeMusicPlayer` for persisted Opus playback and `ThemeAudioUrlImport` to verify the result before saving.
+
+[Opus track source](../../../avalonia/LGLauncher.Desktop/ThemeOpusTrack.cs)
+
 ## `avalonia/LGLauncher.Desktop/ThemeMusicPlayer.cs`
 
-Uses Windows Media Foundation to open local MP3 and WAV audio. Playback starts at zero and fades to 30% of the player's volume over 350 milliseconds. A game switch fades the current volume to zero over 350 milliseconds and releases the player. A loop keeps the current volume and any fade already in progress. Media import uses a separate, non-playing instance to check that Windows can open the file before saving it. [Windows Media Foundation playback](https://learn.microsoft.com/en-us/windows/win32/medfound/getting-started-with-mfplay)
+Uses a Windows Media Foundation reader to decode local MP3 and WAV tracks, or `ThemeOpusTrack` for persisted Opus. It sends processed samples to the shared-mode WASAPI output. Playback loops through the decoder, preserving effect state, master volume, and the current fade. The default master volume is 30%. The independent fade-in and fade-out envelopes default to 350 ms each. Zero milliseconds changes the envelope immediately. Media import checks that the reader decodes a sample without opening a playback device. [NAudio Windows audio backend](https://www.nuget.org/packages/NAudio.Wasapi/3.3.0)
 
-- **Depends on** — `mfplay.dll` and Avalonia's UI dispatcher. Playback notifications return to the UI thread before touching the current player.
+- **Depends on** — NAudio's Windows audio backend, `ThemeMusicSamples`, and Avalonia's UI dispatcher. Playback notifications return to the UI thread before touching the current player.
 - **Used by** — The theme music window lifecycle and metadata audio validation.
 
 [Windows player source](../../../avalonia/LGLauncher.Desktop/ThemeMusicPlayer.cs)
+
+## `avalonia/LGLauncher.Desktop/ThemeMusicSamples.cs`
+
+Processes the decoded track in streaming buffers. The optional normalization gradually moves the signal toward the chosen RMS target, with a bounded gain adjustment. Quiet, Normal, and Loud use −19, −14, and −11 dBFS RMS targets. The optional room reverb blends its tail with the original signal according to the selected strength. The master volume and fade apply after the effects. The backdrop reads the resulting RMS level, which reaches zero when the output is muted.
+
+- **Depends on** — NAudio's sample provider, gain control, and room reverb. The render thread owns the effects and reads the current playback settings for each buffer.
+- **Used by** — `ThemeMusicPlayer` and the Windows metadata fixture. The fixture measures generated tones with normalization and mute and checks the reverb tail after an impulse. It also runs the player transition tests when a Windows rendering endpoint is present.
+
+[Sample processing source](../../../avalonia/LGLauncher.Desktop/ThemeMusicSamples.cs)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Genres.cs`
 
