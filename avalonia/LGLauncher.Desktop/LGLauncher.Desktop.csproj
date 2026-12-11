@@ -5,7 +5,7 @@
     <RootNamespace>LGLauncher</RootNamespace>
     <Nullable>annotations</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <SkiaSharpVersion>4.157.1</SkiaSharpVersion>
     <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
     <ApplicationIcon>../../assets/launcher.ico</ApplicationIcon>
