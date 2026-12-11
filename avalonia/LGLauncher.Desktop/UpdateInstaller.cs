@@ -156,7 +156,7 @@ internal static class UpdateInstaller
         {
             VerifyStagedPackage(stage.DownloadPath, digest, length, version);
             Replace(stage.Target, stage.DownloadPath, stage.BackupPath);
-            WriteResult(stage, $"Loosey Launcher updated to {version}.");
+            WriteResult(stage, $"Loosey Launcher updated to {UpdateFeed.DisplayVersion(version)}.");
             if (RestartAndWait(stage)) return 0;
         }
         catch (Exception error) when (ExpectedFailure(error)) { }
@@ -195,7 +195,7 @@ internal static class UpdateInstaller
                 RequireVersion(updatedLauncher, version);
                 stage = stage with { Target = updatedLauncher };
                 installed = true;
-                message = $"Loosey Launcher updated to {version}.";
+                message = $"Loosey Launcher updated to {UpdateFeed.DisplayVersion(version)}.";
             }
         }
         catch (Exception error) when (ExpectedFailure(error))

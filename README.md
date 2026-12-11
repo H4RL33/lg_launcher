@@ -4,6 +4,8 @@ Loosey Launcher is an open-source Windows launcher for the PC games you install 
 
 For code changes, start with the [developer documentation](docs/README.md), [coding style](docs/coding-style.md), and [UI catalog](docs/ui/README.md). Automated checks run through `pwsh -NoProfile -File ./lint.ps1`.
 
+In **About → Version & Updates**, choose **Stable**, **Next preview**, or **Hotfix**. Hotfix offers emergency fixes and future Stable releases without switching channels. Enable **Automatic updates** in App Behaviour to install supported updates automatically at startup.
+
 ## Features
 
 ### Metadata Management & Auto-Discovery
