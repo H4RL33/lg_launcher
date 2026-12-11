@@ -16,7 +16,7 @@ The fixture checks the delete action's disabled and enabled states, cancels a co
 
 The artwork depth check verifies bounded widescreen sizing and renders a two-depth fixture through the parallax shader. Appearance checks verify the opt-in default, saved preference, and Reduce Motion override. The migration harness keeps these fixtures independent of a live model download and GPU inference.
 
-Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
+Implements the main desktop smoke check. The update fixtures save Hotfix in About, capture the picker at 730, 1230, and 1600 DIPs, and cover channel visibility, revision ordering, and promotion to a newer Stable build. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
 The Collections fixture checks full-width card rows, the 5:4 card aspect ratio, and single-line, multiline, and wrapped tooltips at narrow, typical, and wide window widths.
 
@@ -26,7 +26,7 @@ The startup fixture requires the classic desktop lifetime before checking the ma
 
 The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
 
-Update fixtures check the Stable and Next endpoints, exact package identity, preference for verified Loosey Launcher package names, legacy fallback, preview revision ordering, same-base stable promotion, and rejection of older, draft, or unrelated releases.
+Update fixtures check the Stable, Next, and Hotfix endpoints, exact package identity, preference for verified Loosey Launcher package names, legacy fallback, and rejection of older, draft, unpublished, or unrelated releases. They also check that a failed Hotfix tag lookup preserves an available Stable update.
 
 The navigation check verifies eviction of the oldest route at the 64-entry limit and Back and Forward after eviction. The genre fixture persists two Steam App IDs together and verifies that manual genres and a rematched game survive the batch. Search covers a query with terms split between the title and genres.
 

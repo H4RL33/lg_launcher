@@ -270,6 +270,8 @@ namespace LGLauncher
         }
     }
 
+    internal enum ReleaseChannel { Stable, Next, Hotfix }
+
     [DataContract]
     internal sealed class LauncherPreferences
     {
@@ -321,6 +323,17 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool DisableCaptureShutterSound { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AutomaticUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool UsePreviewUpdates { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool UseHotfixUpdates { get; set; }
+
+        internal ReleaseChannel UpdateChannel
+        {
+            get => UseHotfixUpdates ? ReleaseChannel.Hotfix : UsePreviewUpdates ? ReleaseChannel.Next : ReleaseChannel.Stable;
+            set
+            {
+                UseHotfixUpdates = value == ReleaseChannel.Hotfix;
+                UsePreviewUpdates = value == ReleaseChannel.Next;
+            }
+        }
         [DataMember(EmitDefaultValue = false)] public bool DisableContributionReminders { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AlwaysOpenMagnetLinks { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableWebAdBlocker { get; set; }

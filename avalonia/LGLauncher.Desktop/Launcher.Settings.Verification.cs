@@ -322,6 +322,9 @@ internal sealed partial class Launcher
             "About did not use the Stable channel for the existing profile.");
         await ChoosePreference(channel, "Next preview");
         Require(_store.Load().Preferences.UsePreviewUpdates, "Choosing Next did not save the channel.");
+        await ChoosePreference(channel, "Hotfix");
+        Require(_store.Load().Preferences.UpdateChannel == ReleaseChannel.Hotfix && !_store.Load().Preferences.UsePreviewUpdates,
+            "Choosing Hotfix did not save the channel or clear the preview opt-in.");
         foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
         {
             (Width, Height) = size;
@@ -335,7 +338,7 @@ internal sealed partial class Launcher
             await WaitFor(() => !channelMenu.IsOpen, "The channel picker did not close.");
         }
         await ChoosePreference(channel, "Stable");
-        Require(!_store.Load().Preferences.UsePreviewUpdates, "Returning to Stable did not clear the preview opt-in.");
+        Require(_store.Load().Preferences.UpdateChannel == ReleaseChannel.Stable, "Returning to Stable did not clear the Hotfix opt-in.");
         var newerVersion = new Version(version.Major, version.Minor, version.Build + 1);
         var newerTag = $"v{newerVersion}";
         var earlierResult = _updateResult;
@@ -1132,7 +1135,7 @@ internal sealed partial class Launcher
                 Content = new StringContent(JsonSerializer.Serialize(new
                 {
                     tag_name = tag,
-                    prerelease = tag.Contains("-next.", StringComparison.Ordinal),
+                    prerelease = tag.Contains("-next.", StringComparison.Ordinal) || tag.Contains("-hotfix.", StringComparison.Ordinal),
                     body = markdown
                 }))
             });

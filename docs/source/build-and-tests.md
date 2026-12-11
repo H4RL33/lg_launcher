@@ -38,15 +38,21 @@ The publication workflow starts when a maintainer pushes `vX.Y.Z-next.N` for a f
 
 For local Setup packaging, run `pwsh -NoProfile -File ./build.ps1 -PreviewRevision 1` and then `pwsh -NoProfile -File ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Smoke`. The preview tag and About use `X.Y.Z-next.N`. Windows product metadata and the Setup asset filename use the numeric form `X.Y.Z.N`. The preview uses the base Windows file version so Setup can replace successive previews and promote to the stable build. GitHub publishes the verified Setup downloads with the reviewed notes from the tag. [Preview release procedure](../workflow.md#publish-a-next-preview)
 
+## Hotfix Windows releases
+
+The workflow accepts `vX.Y.Z-hotfix.N` on the first-parent history of `hotfix/vX.Y.Z`. The tagged source must descend linearly from the exact Stable tag on `main`. One runner packages and smoke-tests Setup. Another runs lint, core fixtures, and the same-version Stable-to-Hotfix Setup upgrade. Both must pass for the tagged commit before publication. [Hotfix procedure](../workflow.md#publish-a-hotfix)
+
+For local packaging, run `pwsh -NoProfile -File ./build.ps1 -HotfixRevision 1` and then `pwsh -NoProfile -File ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Smoke`. The tag and launcher display `X.Y.Z-hotfix.1`. Windows product metadata and Setup filenames use `X.Y.Z.32768`. The fourth component is 32767 plus the Hotfix revision. Next revisions use 1–32767 directly. Both use the base Windows file version so Setup can apply same-version updates.
+
 ## `.github/workflows/publish-release.yml`
 
-Runs Windows packaging and Setup smoke in a read-only job. The tag’s base version must match the Desktop project. Stable tags must point to the first-parent history of `main` and Next tags must point to the first-parent history of `next`. For both channels, the packaging job builds Setup and stages the notes from the tag. The dependent write-enabled job waits for the parallel preview checks when publishing Next. It verifies the artifact handoff, tag commit, and notes blob, then publishes the installers and checks the GitHub API body and public downloads.
+Runs Windows packaging and Setup smoke in a read-only job. The tag’s base version must match the Desktop project. Stable tags must point to the first-parent history of `main` and Next tags must point to the first-parent history of `next`. Hotfix tags must descend from the exact Stable tag on the matching maintenance branch. The packaging job builds Setup and stages the notes from the tag. The dependent write-enabled job waits for the parallel verification when publishing Next or Hotfix. It verifies the artifact handoff, tag commit, and notes blob, then publishes the installers and checks the GitHub API body and public downloads.
 
 [Stable release workflow](../../.github/workflows/publish-release.yml) · [Stable Windows releases](#stable-windows-releases)
 
 ## `scripts/Test-ReleaseNotes.ps1`
 
-Checks that `RELEASE-NOTES.md` starts with the specified release tag heading, includes a visible bullet in Added, Changed, or Fixed, and stays within the 65,536-character limit in About. Release preparation pull requests and publication for both channels use this check. To check a preview locally from the repository root, run `pwsh -NoProfile -File ./scripts/Test-ReleaseNotes.ps1 -Tag vX.Y.Z-next.N` with the intended tag.
+Checks that `RELEASE-NOTES.md` starts with the specified release tag heading, includes a visible bullet in Added, Changed, or Fixed, and stays within the 65,536-character limit in About. Release preparation pull requests and publication for all channels use this check. To check a preview locally from the repository root, run `pwsh -NoProfile -File ./scripts/Test-ReleaseNotes.ps1 -Tag vX.Y.Z-next.N` with the intended tag.
 
 [Release notes check](../../scripts/Test-ReleaseNotes.ps1) · [Release templates](../workflow.md#commit-pull-request-and-release-templates)
 
@@ -60,7 +66,7 @@ Attaches Setup to a previously published stable release. Stage `Loosey-Launcher-
 
 [Source](../../build.ps1)
 
-- **Purpose** — Publishes the Windows x64 Avalonia single-file executable and stages it before replacing the normal build artifact. The executable requires the installed x64 .NET 10 Runtime. `-PreviewRevision N` builds a Next preview of the Desktop project’s base version. `-Smoke` runs migration and updater checks against the staged file. `-Test` runs the Windows core fixtures and keeps their outputs under `.build-work/core-tests/`.
+- **Purpose** — Publishes the Windows x64 Avalonia single-file executable and stages it before replacing the normal build artifact. The executable requires the installed x64 .NET 10 Runtime. `-PreviewRevision N` builds a Next preview of the Desktop project’s base version. Use `-HotfixRevision N` to build a Hotfix. `-Smoke` runs migration and updater checks against the staged file. `-Test` runs the Windows core fixtures and keeps their outputs under `.build-work/core-tests/`.
 - **Depends on** — PowerShell, the .NET 10 SDK, the Desktop and core fixture projects, bundled assets, and the appropriate smoke harnesses.
 - **Used by** — Development builds and verification. `build-installer.ps1` and official release staging use its verified executable as an input.
 
@@ -70,7 +76,7 @@ Attaches Setup to a previously published stable release. Stage `Loosey-Launcher-
 
 - **Purpose** — Builds `Loosey-Launcher-Setup-X.Y.Z.exe` from a versioned launcher executable. The optional smoke run gives Setup a unique identity, default folder name, and application mutex. It checks that new installs use `Loosey Launcher.exe` under the account's Local Programs directory, with a matching Start menu shortcut and HKCU display icon. It checks the installed executable hash, the installed update controls, uninstall, and that the fixture library hash survives launch and uninstall.
 - **Depends on** — PowerShell, Inno Setup’s `ISCC.exe`, `installer/LGLauncher.iss`, and a built Windows executable. Installer smoke runs under the current user's permissions and writes its log, isolated profile, and captures to `.build-work/installer-smoke/`.
-- **Used by** — Local packaging and the Stable and Next release workflow. The Setup file is written to `build/`.
+- **Used by** — Local packaging and the Stable, Next, and Hotfix release workflow. The Setup file is written to `build/`.
 
 ## `lint.ps1`
 
@@ -230,7 +236,7 @@ The same generated tone encoded as Ogg Opus. It checks that a supplied Opus trac
 
 [Source](../../tests/Verify-AvaloniaSetupUpdate.ps1)
 
-- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It restores the previous executable and shortcut layout, checks that a copied marker cannot apply an upgrade, and runs the real Setup update worker from the registered custom directory. It checks both executable hashes, the branded shortcut, uninstall registration, restart from the branded path, and staging cleanup. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
+- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It restores the previous executable and shortcut layout, checks that a copied marker cannot apply an upgrade, and runs the real Setup update worker from the registered custom directory. It checks both executable hashes, the branded shortcut, uninstall registration, restart from the branded path, and staging cleanup. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. `-HotfixUpgrade` exercises the same-base upgrade from Stable `0.0.2` to `0.0.2-hotfix.1`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
 - **Depends on** — Windows, the x64 .NET 10 SDK and runtime, Inno Setup, the Desktop project's `SetupFixtureAppId` build property, and `UpdateInstallVerification.cs`.
 - **Used by** — Direct verification when changing the installed update or setup handoff.
 

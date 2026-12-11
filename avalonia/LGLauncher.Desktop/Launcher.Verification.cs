@@ -265,24 +265,47 @@ internal sealed partial class Launcher
             {"tag_name":"v99.6.0-next.65535","prerelease":true}
             """;
         var previewFeed = $"[{previewAsset},{otherReleases}]";
-        var previewResult = UpdateFeed.Read(previewFeed, new Version(99, 2, 0, 9), includePreviews: true);
+        var previewResult = UpdateFeed.Read(previewFeed, new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(!UpdateFeed.Read(previewAsset, new Version(99, 1, 0)).UpdateAvailable &&
             previewResult.AvailableRelease?.Version == new Version(99, 2, 0, 10) &&
             previewResult.Installer?.Length == 123 && previewResult.SetupInstaller?.Length == 456 &&
-            !UpdateFeed.Read(previewFeed, new Version(99, 2, 0), includePreviews: true).UpdateAvailable &&
-            UpdateFeed.Read($"[{previewAsset},{asset}]", new Version(99, 2, 0, 10), includePreviews: true).AvailableRelease?.Version == new Version(99, 2, 0) &&
+            !UpdateFeed.Read(previewFeed, new Version(99, 2, 0), channel: ReleaseChannel.Next).UpdateAvailable &&
+            UpdateFeed.Read($"[{previewAsset},{asset}]", new Version(99, 2, 0, 10), channel: ReleaseChannel.Next).AvailableRelease?.Version == new Version(99, 2, 0) &&
             UpdateFeed.Read(asset, new Version(99, 2, 0, 10)).UpdateAvailable &&
             !UpdateFeed.Read(asset, new Version(99, 2, 1, 1)).UpdateAvailable,
             "The release channel accepted the wrong tags or packages, or did not preserve forward-only updates.");
+        var firstHotfix = new Version(99, 2, 0, 32768);
+        Require(UpdateFeed.ReleaseTag(firstHotfix) == "v99.2.0-hotfix.1" &&
+            UpdateFeed.Compare(firstHotfix, new Version(99, 2, 0)) > 0 &&
+            UpdateFeed.Compare(new Version(99, 2, 1), firstHotfix) > 0,
+            "Hotfix builds must supersede the Stable build of the same version and yield to a newer Stable build.");
+        var hotfixAsset = previewAsset.Replace("-next.10", "-hotfix.1").Replace("99.2.0.10.exe", "99.2.0.32768.exe");
+        var secondHotfix = hotfixAsset.Replace("-hotfix.1", "-hotfix.2").Replace("99.2.0.32768.exe", "99.2.0.32769.exe");
+        var hotfixFeed = $"[{previewAsset},{asset},{hotfixAsset},{secondHotfix}]";
+        Require(UpdateFeed.Read(hotfixFeed, new Version(99, 2, 0), ReleaseChannel.Hotfix).SetupInstaller?.Version ==
+                new Version(99, 2, 0, 32769) &&
+            UpdateFeed.Read($"[{hotfixAsset}]", new Version(99, 2, 0), ReleaseChannel.Hotfix).SetupInstaller?.Version == firstHotfix &&
+            !UpdateFeed.Read($"[{hotfixAsset}]", new Version(99, 2, 0), ReleaseChannel.Next).UpdateAvailable &&
+            !UpdateFeed.Read(hotfixAsset, new Version(99, 2, 0)).UpdateAvailable &&
+            !UpdateFeed.Read(hotfixFeed, new Version(99, 2, 0, 32769), ReleaseChannel.Hotfix).UpdateAvailable,
+            "The Hotfix channel selected the wrong package or leaked into another channel.");
+        var laterStable = asset.Replace("v99.2.0", "v99.2.1");
+        Require(UpdateFeed.Read($"[{hotfixAsset},{laterStable}]", firstHotfix, ReleaseChannel.Hotfix).AvailableRelease?.Version ==
+                new Version(99, 2, 1) &&
+            !UpdateFeed.Read($"[{previewAsset.Replace("99.2.0", "99.3.0")}]", firstHotfix, ReleaseChannel.Hotfix).UpdateAvailable &&
+            !UpdateFeed.Read($"[{hotfixAsset.Replace("-hotfix.1", "-hotfix.32768")}]", firstHotfix, ReleaseChannel.Hotfix).UpdateAvailable &&
+            !UpdateFeed.Read($"[{hotfixAsset.Replace("\"prerelease\":true", "\"prerelease\":false")}]", new Version(99, 2, 0),
+                ReleaseChannel.Hotfix).UpdateAvailable,
+            "Hotfix did not yield to a newer Stable build or accepted an invalid or preview tag.");
         var brandedPreviewAsset = previewAsset.Replace("LG-Launcher", "Loosey-Launcher");
         var combinedPreviewAsset = previewAsset.Replace("]}", "," + brandedPreviewAsset.Split('[', 2)[1]);
-        var brandedResult = UpdateFeed.Read($"[{combinedPreviewAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        var brandedResult = UpdateFeed.Read($"[{combinedPreviewAsset}]", new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(brandedResult.Installer?.Url.Segments[^1] == "Loosey-Launcher.exe" &&
             brandedResult.SetupInstaller?.Url.Segments[^1] == "Loosey-Launcher-Setup-99.2.0.10.exe",
             "The updater did not prefer the new portable and Setup asset names when legacy aliases were listed first.");
         var invalidBrandedAsset = combinedPreviewAsset.Replace(
             "releases/download/v99.2.0-next.10/Loosey-Launcher", "releases/download/v99.2.0-next.9/Loosey-Launcher");
-        var fallbackResult = UpdateFeed.Read($"[{invalidBrandedAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        var fallbackResult = UpdateFeed.Read($"[{invalidBrandedAsset}]", new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(fallbackResult.Installer?.Url.Segments[^1] == "LG-Launcher.exe" &&
             fallbackResult.SetupInstaller?.Url.Segments[^1] == "LG-Launcher-Setup-99.2.0.10.exe",
             "The updater did not fall back to valid legacy assets when the branded URLs were invalid.");
@@ -293,7 +316,7 @@ internal sealed partial class Launcher
                 "browser_download_url":"https://github.com/H4RL33/lg_launcher/releases/download/v99.2.0-next.10/Loosey-Launcher-Setup-99.2.0.10.exe"
             }]}]
             """;
-        var setupOnlyResult = UpdateFeed.Read(setupOnlyPreview, new Version(99, 2, 0, 9), includePreviews: true);
+        var setupOnlyResult = UpdateFeed.Read(setupOnlyPreview, new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(setupOnlyResult.UpdateAvailable && setupOnlyResult.SetupInstaller?.Length == 456 &&
             setupOnlyResult.Installer == null, "The installer-only preview was not offered to installed launchers.");
         using (var client = new HttpClient(new ReleaseFixture()))
@@ -302,11 +325,24 @@ internal sealed partial class Launcher
             Require(check.UpdateAvailable && check.ReleasePage?.AbsoluteUri == "https://github.com/H4RL33/lg_launcher/releases/tag/v99.2.0",
                 "The official update check did not link to the expected GitHub release.");
         }
-        using (var client = new HttpClient(new ReleaseFixture(includePreviews: true)))
+        using (var client = new HttpClient(new ReleaseFixture(ReleaseChannel.Next)))
         {
-            var check = await UpdateFeed.Check(CancellationToken.None, client, includePreviews: true);
+            var check = await UpdateFeed.Check(CancellationToken.None, client, channel: ReleaseChannel.Next);
             Require(check.UpdateAvailable && check.ReleasePage?.AbsoluteUri == "https://github.com/H4RL33/lg_launcher/releases/tag/v99.2.0-next.10",
                 "The Next update check did not link to the expected prerelease.");
+        }
+
+        using (var client = new HttpClient(new HotfixReleaseFixture()))
+        {
+            var check = await UpdateFeed.Check(CancellationToken.None, client, channel: ReleaseChannel.Hotfix);
+            Require(check.AvailableRelease?.Version == firstHotfix,
+                "The Hotfix check missed a published revision or accepted a newer unpublished tag.");
+        }
+        using (var client = new HttpClient(new HotfixReleaseFixture(failReferences: true)))
+        {
+            var check = await UpdateFeed.Check(CancellationToken.None, client, channel: ReleaseChannel.Hotfix);
+            Require(check.AvailableRelease?.Version == new Version(99, 2, 0),
+                "The Hotfix check discarded the available Stable update when the references endpoint failed.");
         }
 
         Require(_watcher != null, "The existing watched folder did not start.");
@@ -2423,17 +2459,43 @@ internal sealed partial class Launcher
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    private sealed class ReleaseFixture(bool includePreviews = false) : HttpMessageHandler
+    private sealed class HotfixReleaseFixture(bool failReferences = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var endpoint = includePreviews ? "?per_page=20" : "/latest";
+            var status = System.Net.HttpStatusCode.OK;
+            var content = request.RequestUri?.AbsolutePath switch
+            {
+                "/repos/H4RL33/lg_launcher/releases/latest" => """{"tag_name":"v99.2.0"}""",
+                "/repos/H4RL33/lg_launcher/git/matching-refs/tags/v99.2.0-hotfix" => """
+                    [{"ref":"refs/tags/v99.2.0-hotfix.1"},{"ref":"refs/tags/v99.2.0-hotfix.2"},
+                     {"ref":"refs/tags/v99.2.0-hotfix.32768"}]
+                    """,
+                "/repos/H4RL33/lg_launcher/releases/tags/v99.2.0-hotfix.1" =>
+                    """{"tag_name":"v99.2.0-hotfix.1","prerelease":true}""",
+                "/repos/H4RL33/lg_launcher/releases/tags/v99.2.0-hotfix.2" => null,
+                _ => throw new InvalidOperationException("The Hotfix check requested an unexpected endpoint.")
+            };
+            if (content == null) status = System.Net.HttpStatusCode.NotFound;
+            if (failReferences && request.RequestUri?.AbsolutePath.Contains("/git/", StringComparison.Ordinal) == true)
+                status = System.Net.HttpStatusCode.ServiceUnavailable;
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(content ?? "") });
+        }
+    }
+
+    private sealed class ReleaseFixture(ReleaseChannel channel = ReleaseChannel.Stable) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var recent = request.RequestUri?.Query == "?per_page=20";
+            var endpoint = recent ? "?per_page=20" : "/latest";
             Require(request.Method == HttpMethod.Get &&
+                recent == (channel == ReleaseChannel.Next) &&
                 request.RequestUri?.AbsoluteUri == "https://api.github.com/repos/H4RL33/lg_launcher/releases" + endpoint,
                 "The update check requested the wrong feed.");
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
-                Content = new StringContent(includePreviews
+                Content = new StringContent(recent
                     ? """[{"tag_name":"v99.2.0-next.10","draft":false,"prerelease":true}]"""
                     : """{"tag_name":"v99.2.0","html_url":"https://example.com/release","draft":false,"prerelease":false}""")
             });
