@@ -185,6 +185,46 @@ internal sealed partial class Launcher
         else if (!_closed && icons.Count > 0) RenderSidebar();
     }
 
+    private Control BuildLibraryDirectorySettings()
+    {
+        var directory = Label("", muted: true);
+        var choose = ActionButton("Choose directory", null);
+        AutomationProperties.SetName(choose, "Choose game library directory");
+        var rescan = ActionButton("Rescan", RescanLibraryFolder, "quiet");
+        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
+        var clear = ActionButton("Clear", null, "quiet");
+        Click(choose, () => _ = ChooseDirectory());
+        Click(clear, () =>
+        {
+            if (ChangeLibraryDirectory(null)) Refresh();
+        });
+        AutomationProperties.SetName(clear, "Clear game library directory");
+        Refresh();
+        return Section("Game library", new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                PreferenceRow("Game library directory", choose, "New games found here appear in Discoveries for review."),
+                SettingsActionRow(directory, Actions(rescan, clear))
+            }
+        });
+
+        async Task ChooseDirectory()
+        {
+            if (await PickLibraryDirectory() is { } selected && ChangeLibraryDirectory(selected)) Refresh();
+        }
+
+        void Refresh()
+        {
+            var selected = _library.Folder;
+            directory.Text = selected ?? "No directory selected";
+            ToolTip.SetTip(directory, selected);
+            choose.Content = selected == null ? "Choose directory" : "Change directory";
+            rescan.IsEnabled = clear.IsEnabled = selected != null;
+        }
+    }
+
     private Control BuildStorage()
     {
         var profile = Path.GetDirectoryName(_store.ArtworkDirectory)!;
@@ -200,6 +240,7 @@ internal sealed partial class Launcher
             Children =
             {
                 Section("Profile volume", usage),
+                BuildLibraryDirectorySettings(),
                 BuildArchiveSettings(),
                 BuildArchivedGamesSection(),
                 Section("Artwork", new StackPanel
@@ -237,8 +278,8 @@ internal sealed partial class Launcher
                     requested = false;
                     var gamePaths = _library.Games.Select(game => new ProfileStorage.GamePaths(game.Path, game.Archive?.File,
                         game.Archive == null && game.SetupTransferId == null)).ToArray();
-                    var watchedFolder = _library.Folder;
-                    var result = await Task.Run(() => (Volume: ProfileStorage.Measure(profile, watchedFolder, gamePaths, token),
+                    var libraryDirectory = _library.Folder;
+                    var result = await Task.Run(() => (Volume: ProfileStorage.Measure(profile, libraryDirectory, gamePaths, token),
                         Savings: _artworkOptimizer.Savings()), token);
                     if (!attached || token.IsCancellationRequested)
                         return;

@@ -10,19 +10,24 @@ public static class LauncherMenus
     public static ContextMenu Create(PlacementMode placement = PlacementMode.Pointer) =>
         new FrostedContextMenu { Placement = placement, Classes = { "lg-menu" } };
 
-    public static MenuItem AddAction(this ContextMenu menu, string label, Action action, string? iconKey = null, bool destructive = false)
+    public static MenuItem AddAction(this ContextMenu menu, string label, Action action, string? iconKey = null, bool destructive = false) =>
+        menu.Items.AddAction(label, action, iconKey, destructive);
+
+    public static MenuItem AddAction(this ItemCollection items, string label, Action action, string? iconKey = null, bool destructive = false)
     {
         var item = new MenuItem { Header = label, Classes = { "lg-menu-item" } };
         if (iconKey != null && Application.Current?.FindResource(iconKey) is Geometry geometry)
             item.Icon = new SymbolIcon { Data = geometry, Width = 16, Height = 16 };
         if (destructive) item.Classes.Add("destructive");
         item.Click += (_, _) => action();
-        menu.Items.Add(item);
+        items.Add(item);
         return item;
     }
 
-    public static void AddSeparator(this ContextMenu menu) =>
-        menu.Items.Add(new Separator { Classes = { "lg-menu-separator" } });
+    public static void AddSeparator(this ContextMenu menu) => menu.Items.AddSeparator();
+
+    public static void AddSeparator(this ItemCollection items) =>
+        items.Add(new Separator { Classes = { "lg-menu-separator" } });
 
     public static void UseTextEditingMenu(this TextBox field)
     {

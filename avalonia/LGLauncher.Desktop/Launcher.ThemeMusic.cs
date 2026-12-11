@@ -14,11 +14,12 @@ internal sealed partial class Launcher
 
     private void UpdateThemeMusic()
     {
-        if (!OperatingSystem.IsWindows() || _verification || !_ready || _closed || !IsVisible || !IsActive ||
+        if (!OperatingSystem.IsWindows() || _verification || !_ready || _closed) return;
+        if (!IsVisible ||
             WindowState == WindowState.Minimized || !_library.Preferences.PlayThemeMusic || _playing.Count > 0 ||
             _page != Page.Game || _game is not { } game)
         {
-            StopThemeMusic();
+            FadeThemeMusic();
             return;
         }
 
@@ -32,26 +33,30 @@ internal sealed partial class Launcher
 
         _themeMusicTransition?.Cancel();
         _themeMusicSelection = selection;
+        ConfigureThemeAudio();
         _themeMusic.FadeOut();
-        _ = StartThemeMusic(selection);
+        var prefs = _library.Preferences;
+        var delay = ThemeTiming(prefs.ThemeMusicStartDelay, DefaultThemeStartDelay);
+        if (_themeMusic.IsPlaying) delay = Math.Max(delay, ThemeTiming(prefs.ThemeMusicFadeOut, DefaultThemeFade));
+        _ = StartThemeMusic(selection, delay);
     }
 
-    private async Task StartThemeMusic(ThemeMusicSelection selection)
+    private async Task StartThemeMusic(ThemeMusicSelection selection, int delay)
     {
         using var transition = CancellationTokenSource.CreateLinkedTokenSource(_background.Token);
         _themeMusicTransition = transition;
         var token = transition.Token;
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(1), token);
+            await Task.Delay(delay, token);
             token.ThrowIfCancellationRequested();
-            if (_store.ThemeMusicPath(selection.CustomFile) is { } localFile && _themeMusic.Play(localFile)) return;
+            if (_store.ThemeMusicPath(selection.CustomFile) is { } localFile && PlayThemeMusic(localFile)) return;
             if (selection.SteamId <= 0 || !OperatingSystem.IsWindows()) return;
 
             var steamDirectory = ReadSteamDirectory();
             var music = await Task.Run(() => FindInstalledSteamTheme(steamDirectory, selection.Title, token), token);
             token.ThrowIfCancellationRequested();
-            if (music != null) _themeMusic.Play(music);
+            if (music != null) PlayThemeMusic(music);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (IsArtworkError(error) || error is SecurityException) { }
@@ -63,10 +68,30 @@ internal sealed partial class Launcher
 
     private void StopThemeMusic()
     {
+        CancelThemeMusicSelection();
+        _themeMusic.Stop();
+        RefreshThemeVisualizer();
+    }
+
+    private void FadeThemeMusic()
+    {
+        CancelThemeMusicSelection();
+        _themeMusic.FadeOut();
+        RefreshThemeVisualizer();
+    }
+
+    private void CancelThemeMusicSelection()
+    {
         _themeMusicTransition?.Cancel();
         _themeMusicTransition = null;
         _themeMusicSelection = null;
-        _themeMusic.Stop();
+    }
+
+    private bool PlayThemeMusic(string path)
+    {
+        var playing = _themeMusic.Play(path);
+        RefreshThemeVisualizer();
+        return playing;
     }
 
     private static string? FindInstalledSteamTheme(string steamDirectory, string title, CancellationToken token)

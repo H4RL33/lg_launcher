@@ -16,6 +16,7 @@ internal sealed partial class Launcher
     private string? _gameDetailsViewGameId;
     private int _gameActivityAppId;
     private bool _gameActivityLoading;
+    private Color? _gameActivityTint;
     private readonly Dictionary<Guid, (Guid Revision, WriteableBitmap Image)> _gameActivityAvatars = new();
     private readonly Dictionary<Guid, (Guid Revision, SocialAvatarView View)> _gameActivityAvatarTargets = new();
 
@@ -104,6 +105,7 @@ internal sealed partial class Launcher
         _gameActivityViewLifetime = null;
         _gameActivitySession = null;
         _gameActivitySnapshot = null;
+        UpdateGameActivityAccent(null);
         _gameActivityAppId = 0;
         _gameActivityLoading = false;
         GameSocialPlayers.Children.Clear();
@@ -126,9 +128,54 @@ internal sealed partial class Launcher
     {
         var showActivity = _gameActivitySession != null && !_editingArtwork;
         GameSocialColumns.IsVisible = showActivity;
+        GameSocialRegion.IsVisible = showActivity;
+        ApplyArtworkAccent();
         var available = GameDetailsScroll.Bounds.Height;
         var preview = showActivity ? Math.Min(84, available * .14) : 0;
         GameDetailsHero.MinHeight = Math.Max(0, available - preview);
+    }
+
+    private void UpdateGameActivityAccent(Color? gameAccent)
+    {
+        var canvas = ((ISolidColorBrush)this.FindResource("LG.Canvas")!).Color;
+        var tint = _page == Page.Game && !_editingArtwork && _gameActivitySnapshot != null && gameAccent is { } colour
+            ? ActivityTint(colour, canvas)
+            : (Color?)null;
+        if (_gameActivityTint == tint) return;
+        _gameActivityTint = tint;
+        GameAccentShade.IsVisible = tint.HasValue;
+        if (tint is not { } shade)
+        {
+            GameAccentShade.Background = null;
+            GameSocialRegion.Background = null;
+            return;
+        }
+
+        GameAccentShade.Background = new LinearGradientBrush
+        {
+            StartPoint = RelativePoint.TopLeft,
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new(Colors.Transparent, .30), new(Color.FromArgb(0x56, shade.R, shade.G, shade.B), .68), new(shade, 1) }
+        };
+        GameSocialRegion.Background = new LinearGradientBrush
+        {
+            StartPoint = RelativePoint.TopLeft,
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new(shade, 0), new(canvas, 1) }
+        };
+    }
+
+    private Color ActivityTint(Color accent, Color canvas)
+    {
+        var light = ArtworkAccent.Mix(accent, Colors.White, .28);
+        var muted = ((ISolidColorBrush)this.FindResource("LG.Muted")!).Color;
+        var requiredContrast = Math.Min(4.5, ArtworkAccent.Contrast(canvas, muted));
+        for (var step = 6; step > 0; step--)
+        {
+            var tint = ArtworkAccent.Mix(canvas, light, step * .04);
+            if (ArtworkAccent.Contrast(tint, muted) >= requiredContrast) return tint;
+        }
+        return canvas;
     }
 
     private void PositionGameActivityColumns()
@@ -202,6 +249,7 @@ internal sealed partial class Launcher
         }
 
         _gameActivitySnapshot = new(players, activities);
+        ApplyArtworkAccent();
         GameSocialPlayers.Children.Clear();
         GameSocialFeed.Children.Clear();
         _gameActivityAvatarTargets.Clear();

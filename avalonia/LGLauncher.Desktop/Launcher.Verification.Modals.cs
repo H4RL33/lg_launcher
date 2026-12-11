@@ -176,7 +176,7 @@ internal sealed partial class Launcher
     {
         await VerifyAutomaticUpdatePrompt(preview);
         SelectGame(game);
-        EditGameButton.Focus();
+        GameOptions.Focus();
         var steamResult = new TaskCompletionSource<List<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var steamMatches = new TaskCompletionSource<List<SteamMatch>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var searchedTitle = "";
@@ -200,6 +200,8 @@ internal sealed partial class Launcher
         var title = fields.Single(field => AutomationProperties.GetName(field) == "Game title");
         var app = fields.Single(field => AutomationProperties.GetName(field) == "Steam App ID");
         var genres = fields.Single(field => AutomationProperties.GetName(field) == "Genres");
+        Require(DialogHost.GetVisualDescendants().OfType<Button>().Any(button =>
+            AutomationProperties.GetName(button) == "Game accent colour"), "Edit game did not offer an accent colour override.");
         Require(fields.Any(field => AutomationProperties.GetName(field) == "Tags") &&
             DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Use Steam tags")),
             "The game editor did not offer manual and Steam tags.");
@@ -322,17 +324,43 @@ internal sealed partial class Launcher
         Require(!await confirming && DialogHost.HasModal && genres.IsFocused, "Dismissing a nested confirmation did not restore the game editor's focus.");
         genres.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
         await editing;
-        Require(!DialogHost.HasModal && MainShell.IsEffectivelyEnabled && EditGameButton.IsFocused && (game.Genres ?? []).SequenceEqual(originalGenres),
+        Require(!DialogHost.HasModal && MainShell.IsEffectivelyEnabled && GameOptions.IsFocused && (game.Genres ?? []).SequenceEqual(originalGenres),
             "Cancelling Edit game did not discard the fetched values and return focus to the launcher.");
         var savedSeconds = game.PlaySeconds;
         var savedLaunch = game.LastPlayedUtc;
         var unchanged = ShowGameEditor(game, false, (_, _) => Task.FromResult<List<string>?>(null));
         UpdateLayout();
+        var chooseAccent = DialogHost.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Game accent colour");
+        chooseAccent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var accentPicker = DialogHost.GetVisualDescendants().OfType<ModalDialog>()
+            .Single(dialog => AutomationProperties.GetName(dialog) == "Game accent colour");
+        var accentField = accentPicker.GetVisualDescendants().OfType<TextBox>().Single();
+        accentField.Text = "#CE783D";
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-accent-{size.Item1}.png"));
+        }
+        (Width, Height) = restoreSize;
+        accentPicker.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(game.CustomAccentColour == null, "Applying a colour in the picker changed the game before Save changes.");
         DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single().DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await unchanged;
         var saved = _store.Load().Games.Single(entry => entry.Id == game.Id);
-        Require(saved.PlaySeconds == savedSeconds && saved.LastPlayedUtc == savedLaunch,
-            "An editor save with untouched playtime changed the original seconds or launch date.");
+        Require(saved.PlaySeconds == savedSeconds && saved.LastPlayedUtc == savedLaunch && saved.CustomAccentColour == "#CE783D",
+            "The editor did not preserve untouched playtime and save the game accent override.");
+        var resettingAccent = ShowGameEditor(game, false, (_, _) => Task.FromResult<List<string>?>(null));
+        UpdateLayout();
+        DialogHost.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Reset game accent colour")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single().DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await resettingAccent;
+        Require(_store.Load().Games.Single(entry => entry.Id == game.Id).CustomAccentColour == null,
+            "Resetting the game accent override did not return the game to its automatic accent.");
         await VerifyGameEditorSaveFailure(game, preview);
 
         static bool VerticallyCentred(Control first, Control second, Control relativeTo)

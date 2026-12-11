@@ -12,9 +12,11 @@ In **About → Version & Updates**, choose **Stable**, **Next preview**, or **Ho
 
 Manage each game's artworks, logos, tags, genres, and more through intuitive interfaces. Or, alternatively, search for your game on Steam to source all of this automatically!
 
-Add a game by choosing its `.exe`, `.cmd`, `.ps1`, or `.bat` launch file. Discovery looks for the same file types in your watched library folder. PowerShell scripts run under your Windows PowerShell execution policy.
+Add a game by choosing its `.exe`, `.cmd`, `.ps1`, or `.bat` launch file. Discovery looks for the same file types in your game library directory. PowerShell scripts run under your Windows PowerShell execution policy.
 
 Loosey Launcher stores manually entered metadata and copies of imported artwork and theme music in your Windows profile at `%LOCALAPPDATA%\LG Launcher`. After saving, you can move or delete the original media files.
+
+In **Manage metadata**, choose a local theme music file or use **Use audio URL**. URL imports require yt-dlp and FFmpeg with libopus on your PATH. The launcher saves the downloaded theme as 128 kbps Opus and can play it offline.
 
 Use **Browse SteamGridDB** in **Manage metadata** to choose a community portrait, backdrop, logo, or game icon. Configure your personal SteamGridDB API key from **Settings → Storage → Artwork** or the first time you browse. Selected artwork is stored locally when you save the metadata. The **Game icon** field also accepts a local ICO, PNG, JPEG, or BMP file. Clear it to restore the automatic icon.
 
@@ -74,6 +76,7 @@ Use **Restore** from the game or the **Archived games** section in Storage to re
 Archives preserve Windows download markers (Mark of the Web). Restoring a marked game requires a destination that supports Windows named data streams. The launcher reports any other named data streams it cannot preserve before archiving the game.
 
 The sidebar groups archived titles under **Archived**, below **Collections**, and shows their icons in grayscale.
+Use **Settings → Library → Game Tiles → Show archive indicator** to control the archive badge on game cards.
 
 Request Archive on more games while an archive is running to add them to **Operations**. Drag the handles to change the queued order or use Up and Down on a focused handle.
 
@@ -81,7 +84,7 @@ Turn on **Pause archives during gameplay** in Storage to suspend archive and res
 
 In **Settings → Storage → Artwork**, **Optimize fetched artwork** reduces the size of downloaded Steam images. Use the trash button to clear optimized downloads. Steam can fetch them again as you browse, and imported artwork stays in your library.
 
-Use the folder-watch indicator in the footer to manage or rescan the watched library folder. **Operations** shows progress and lets you cancel a scan. **Items for review** opens Discoveries.
+Choose a game library directory during first launch or in **Settings > Storage > Game library**. Rescan from Storage or Discoveries. **Operations** shows progress and lets you cancel a scan. **Items for review** opens Discoveries.
 
 ### Extensive Customisation
 
@@ -92,6 +95,10 @@ You can also optionally enable:
 - Dynamic accent colours chosen from game artwork.
 - Translucency in the launcher interface and/or context menus.
 - Interactive artwork motion from your mouse cursor, and further use an optional depth model to generate depth-maps for 3D parallaxing (all running on your local GPU).
+
+### Game Details audio
+
+Enable **Theme music** in **Settings → Library → Audio** or from the title bar. Game Details can play an imported track or a matched local Steam soundtrack. The title bar controls volume. Audio settings include Quiet, Normal, and Loud presets for normalised playback, millisecond start and fade timings, reverb, and a music-reactive backdrop. A game launch fades the launcher theme out.
 
 ### In-game Features
 

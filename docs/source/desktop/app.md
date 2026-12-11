@@ -1,6 +1,6 @@
 # Application shell and startup
 
-The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The watched-folder indicator opens Library folder management. Items for review beside it opens Discoveries. [Footer fly-outs](operations.md)
+The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. Items for review opens Discoveries. Manage the game library directory in Storage. [Footer fly-outs](operations.md)
 
 [Desktop source index](README.md)
 
@@ -9,6 +9,8 @@ The footer's Notifications and Operations icons open a shared fly-out while the 
 The Windows build bundles ONNX Runtime and DirectML for the opt-in artwork depth feature and embeds their licenses and notices directly from the pinned NuGet packages. The model file is fetched on demand into the user profile. [Artwork depth pipeline](steam.md#avalonialglauncherdesktopartworkdepthcs)
 
 Defines the desktop executable, assembly version, linked core sources, and embedded resources. It embeds the OptiScaler catalog, references the 7z reader, the Markdig release-notes parser, and the experimental web and transfer packages, and marks single-file publishes as eligible for the in-app updater. The Setup upgrade smoke harness uses `SetupFixtureAppId` to build disposable bundles for its unique per-user registration.
+
+NAudio.Wasapi `3.3.0` provides Windows media decoding and playback, with its sample processing dependency included in single-file builds. [Theme music player](steam.md#avalonialglauncherdesktopthememusicplayercs)
 
 The project embeds its MIT license as `LGLauncher.LICENSE.txt`, so the portable executable and the executable installed by Windows Setup carry the notice. [Project license](../../../LICENSE)
 
@@ -39,9 +41,9 @@ Retains the upstream notice for Markdig. The Desktop project embeds it alongside
 
 ## `avalonia/LGLauncher.Desktop/ThemeAudio.LICENSE.txt`
 
-Bundles the upstream license notices for NVorbis, Concentus.Oggfile, and Concentus in the portable launcher. The Desktop project includes these dependencies for Ogg Vorbis and Opus imports.
+Bundles the upstream license notices for NVorbis, Concentus.Oggfile, Concentus, NAudio.Wasapi, and NAudio.Core in the portable launcher. The Desktop project includes these dependencies for Ogg Vorbis and Opus import and Windows theme music playback.
 
-[Audio decoder licenses](../../../avalonia/LGLauncher.Desktop/ThemeAudio.LICENSE.txt)
+[Theme audio licenses](../../../avalonia/LGLauncher.Desktop/ThemeAudio.LICENSE.txt)
 
 ## `avalonia/LGLauncher.Desktop/Program.cs`
 
@@ -119,7 +121,7 @@ The status bar bell opens the profile's notification history. The main window di
 
 Starting or ending a tracked game updates the optional gameplay pause for archive operations. [Game archives](archives.md)
 
-Library scans use the same watch and discovery paths at startup, after folder changes, and after filesystem events. Scans wait while a tracked game is running and restart after the last game exits unless canceled. Operations shows one current or most recent library scan. A canceled or superseded scan preserves the last completed discovery list. [Operations](operations.md)
+Library scans use the saved game library directory at startup, after directory changes, and after filesystem events. The directory selection preserves the library, its existing saved path, and discovery exclusions. Storage changes the directory and exposes a rescan action. Discoveries keeps rescan and restore-ignored actions. Scans wait while a tracked game is running and restart after the last game exits unless canceled. Operations shows one current or most recent library scan. A canceled or superseded scan preserves the last completed discovery list. [Operations](operations.md)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 

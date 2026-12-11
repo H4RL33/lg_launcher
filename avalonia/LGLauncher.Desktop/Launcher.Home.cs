@@ -22,6 +22,8 @@ internal sealed partial class Launcher
     private const int RecentlyPlayedLogoWidth = 320;
     private const int RecentlyPlayedLogoHeight = 152;
     private readonly HashSet<int> _unavailableShelfBackdrops = [];
+    private readonly HashSet<ContextMenu> _homePointerMenus = [];
+    private bool _homeMenuFocusScroll;
 
     private void RenderHome()
     {
@@ -50,9 +52,9 @@ internal sealed partial class Launcher
         if (_library.Games.Count == 0)
         {
             PageBody.Children.Add(Heading("Library"));
-            PageBody.Children.Add(Label("Add a game or watch a folder to get started.", muted: true));
+            PageBody.Children.Add(Label("Add a game or set up a library directory to get started.", muted: true));
             PageBody.Children.Add(Actions(ActionButton("Add game", AddFromFile, "primary"),
-                ActionButton("Choose library folder", ChooseFolder)));
+                ActionButton("Storage settings", () => Navigate(Page.Storage))));
         }
         else
         {
@@ -78,7 +80,7 @@ internal sealed partial class Launcher
             var card = new LandscapeGameCard
             {
                 Title = game.Title,
-                IsArchived = game.Archive != null,
+                IsArchived = game.Archive != null && !_library.Preferences.HideTileArchiveIndicator,
                 LogoVerticalPosition = game.EffectiveRecentLogoPosition,
                 Command = new LauncherCommand(() => SelectGame(game)),
                 ContextMenu = BuildGameMenu(game, PlacementMode.Pointer, deferActions: true)
@@ -406,6 +408,7 @@ internal sealed partial class Launcher
             foreach (var game in row)
             {
                 var card = BuildGameCard(game);
+                if (card.ContextMenu is { } menu) PreserveHomeScrollForPointerMenu(menu);
                 // Keep the movement and the card's hover transition on separate transforms.
                 var tile = new Border { Child = card, Tag = game };
                 tile.DetachedFromVisualTree += (_, _) => CancelMotion(tile);
@@ -423,6 +426,24 @@ internal sealed partial class Launcher
             PopulateHomeLibrary(library, columns);
         };
         return library;
+    }
+
+    private void PreserveHomeScrollForPointerMenu(ContextMenu menu)
+    {
+        menu.Opened += (_, _) =>
+        {
+            // Avalonia anchors keyboard-invoked context menus below the control, even when the menu's default is Pointer.
+            if (menu.Parent is not Popup { Placement: PlacementMode.Pointer } || !_homePointerMenus.Add(menu) ||
+                _homePointerMenus.Count != 1) return;
+            _homeMenuFocusScroll = ContentScroll.BringIntoViewOnFocusChange;
+            ContentScroll.SetCurrentValue(ScrollViewer.BringIntoViewOnFocusChangeProperty, false);
+        };
+        menu.Closed += (_, _) =>
+        {
+            // The popup restores focus before Closed. Let it return to the previously focused control without moving Home.
+            if (_homePointerMenus.Remove(menu) && _homePointerMenus.Count == 0)
+                ContentScroll.SetCurrentValue(ScrollViewer.BringIntoViewOnFocusChangeProperty, _homeMenuFocusScroll);
+        };
     }
 
     private sealed class HomeLibraryRow : UniformGrid
