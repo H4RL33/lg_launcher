@@ -97,7 +97,7 @@ The Profile heading uses the full-width title style with a compact pencil action
 
 ## `avalonia/LGLauncher.Desktop/Launcher.axaml.cs`
 
-Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
+Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed Stable, Next, or Hotfix tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
 
 Home hosts the complete library in a virtualised grid. Home and collection member grids fit the available width up to the saved tile column limit and use the minimum tile width and gaps. The sidebar exposes Home, Collections, Web, and RSS. It displays each archived game in Archived and every other game in Library. The selected game is highlighted in its current section. The status bar leads to Discoveries. The window stops transfers and releases browser controllers when it closes. Game details display playtime according to the saved setting and show Modded status from managed installations.
 
@@ -129,6 +129,8 @@ Library scans use the same watch and discovery paths at startup, after folder ch
 [Main window source](../../../avalonia/LGLauncher.Desktop/Launcher.axaml.cs) · [Library](library.md) · [Steam and artwork](steam.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Startup.cs`
+
+About uses the shared preference picker for Stable, Next preview, and Hotfix. Startup checks the saved channel and applies the existing automatic-install preference to all three.
 
 Coordinates the initial library scan, update check, and splash progress. The splash progress indicator uses the profile's default accent. Startup honours the usage acknowledgement before scanning and allows slow startup tasks to finish after the splash closes. About’s version and update group uses the shared animated picker for **Stable** and **Next preview**. Changing the channel refreshes the check and its release notes. About offers **Install update** for a verified package on a per-user installation and the release page for an earlier machine-wide installation.
 
