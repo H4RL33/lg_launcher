@@ -104,6 +104,15 @@
       ]
     },
     {
+      "id": "component.frosted-submenu-item",
+      "kind": "component",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/FrostedSubmenuItem.cs",
+      "summary": "Opens a native nested menu with the same surface, inset, and optional backdrop snapshot as the launcher context menu.",
+      "symbols": ["FrostedSubmenuItem", "FrostedSubmenuBackdrop"],
+      "related": ["component.frosted-context-menu", "style.menu-surface", "style.menu-item"]
+    },
+    {
       "id": "component.game-card",
       "kind": "component",
       "scope": "shared-avalonia",
@@ -920,9 +929,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs",
-      "summary": "Groups backdrop, portrait, logo, and game icon above the Recently played logo position and theme music. Image fields offer local file and on-demand SteamGridDB choices. The game title sits beside the modal heading.",
-      "symbols": ["ShowGameMetadata", "SaveGameMedia"],
-      "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input", "pattern.desktop.steamgriddb"]
+      "summary": "Groups backdrop, portrait, logo, and game icon above the Recently played logo position and theme music. Image fields offer local file and on-demand SteamGridDB choices. The theme field can also stage an audio URL through a nested dialog. The game title sits beside the modal heading.",
+      "symbols": ["ShowGameMetadata", "SaveGameMedia", "PickThemeAudioUrl"],
+      "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input", "style.text-box", "pattern.desktop.steamgriddb"]
     },
     {
       "id": "pattern.desktop.steamgriddb",
@@ -981,14 +990,15 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Supports choosing a library folder or opening the folder management dialog from the shell.",
+      "summary": "Offers an optional game library directory during first launch through the shared folder picker.",
       "symbols": [
-        "ChooseFolder",
-        "ManageLibraryFolder"
+        "OfferLibraryDirectory",
+        "PickLibraryDirectory"
       ],
       "related": [
         "pattern.desktop.dialogs",
-        "pattern.desktop.footer"
+        "pattern.desktop.storage",
+        "pattern.desktop.local-picker"
       ]
     },
     {
@@ -1013,11 +1023,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Groups the library folder watcher and Items for review on the left. Provides update progress and actions, the library count, the Notifications and Operations fly-out triggers, and Ko-fi.",
+      "summary": "Shows Items for review on the left. Provides update progress and actions, the library count, the Notifications and Operations fly-out triggers, and Ko-fi.",
       "symbols": [
         "StatusSurface",
-        "ManageLibraryWatch",
-        "FolderWatchStatus",
         "OpenReviews",
         "ReviewCount",
         "UpdateDownloadProgress",
@@ -1089,7 +1097,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Scrolls the game hero and its wrapping local, Community hub, and captures actions above the friend sections. The hero artwork fades vertically into the solid canvas.",
+      "summary": "Scrolls the game hero and its wrapping launch, options, Community hub, and captures actions above the friend sections. The hero artwork can fade into a lighter game-colour tint behind signed-in friend activity.",
       "symbols": [
         "Details",
         "GameDetailsScroll",
@@ -1105,12 +1113,13 @@
         "LastPlayed",
         "ModdedStatus",
         "PlayGame",
-        "EditGameButton",
+        "GameAccentShade",
         "RefreshSteamButton",
         "GameModsButton",
         "GameOptions",
         "CommunityHubButton",
         "MyCapturesButton",
+        "GameSocialRegion",
         "GameSocialColumns",
         "GameSocialPlayers",
         "GameSocialFeed"
@@ -1183,17 +1192,28 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Creates the game action menu shared by details and game cards. Cards create the actions and icons when the menu first opens. Offers Archive for eligible installations and Restore for archived games.",
+      "summary": "Shares game actions across the three-dot menu, game cards, and the artwork menu’s separated More submenu. Cards create the actions and icons when their menu first opens. Offers Archive for eligible installations and Restore for archived games.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
+        "PopulateGameActions",
         "OpenGameFolder"
       ],
       "related": [
         "helper.launcher-menus",
         "component.frosted-context-menu",
+        "component.frosted-submenu-item",
         "pattern.desktop.collection-picker"
       ]
+    },
+    {
+      "id": "pattern.desktop.game-accent-editor",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
+      "summary": "Lets Edit game choose a colour using the shared picker or reset to the automatic accent. The game only changes when the editor saves.",
+      "symbols": ["BuildGameAccentEditor"],
+      "related": ["component.colour-picker", "component.modal-dialog", "pattern.desktop.game-details"]
     },
     {
       "id": "pattern.desktop.genre-chips",
@@ -1215,7 +1235,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows, caches rendered tiles up to the decoded portrait width, and preserves scroll position when sorting or filtering. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
+      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows, caches rendered tiles up to the decoded portrait width, and preserves scroll position while sorting, filtering, or dismissing a pointer-opened game menu. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1311,8 +1331,8 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Artwork has optimization controls, measured savings, a bordered delete action, and SteamGridDB setup.",
-      "symbols": ["BuildStorage", "AddVolumeUsage", "BuildArchiveVolumeUsage", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
+      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Game library manages the current discovery directory using the shared picker, preference row, and rescan and clear actions. Artwork has optimization controls, measured savings, a bordered delete action, and SteamGridDB setup.",
+      "symbols": ["BuildStorage", "BuildLibraryDirectorySettings", "AddVolumeUsage", "BuildArchiveVolumeUsage", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
       "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
     },
     {
@@ -1329,7 +1349,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Groups playtime recording and clearing, game and collection tile sizing, game tile visibility, unfinished download blur and strength, date format, game metadata and music, the Recently played window, and recent RSS.",
+      "summary": "Groups playtime recording and clearing, game and collection tile sizing, portrait and landscape archive badges, mod indicators, unfinished download blur and strength, date format, game metadata, audio, the Recently played window, and recent RSS.",
       "symbols": [
         "BuildLibrarySettings",
         "GameTileColumns",
@@ -1437,8 +1457,8 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs",
-      "summary": "Groups matching accepted-friend avatars and recent per-game milestones in shared sections beneath the hero. The avatar grid and feed sit side by side when space permits and stack at narrow widths.",
-      "symbols": ["RenderSocialGameDetails", "PositionGameActivityColumns", "ApplyGameActivitySnapshot"],
+      "summary": "Groups matching accepted-friend avatars and recent per-game milestones beneath the hero. When an activity snapshot and game accent are available, the gradient continues from the hero behind both sections. The sections stack at narrow widths.",
+      "symbols": ["RenderSocialGameDetails", "PositionGameActivityColumns", "ApplyGameActivitySnapshot", "UpdateGameActivityAccent"],
       "related": ["pattern.desktop.game-details", "component.social-avatar", "style.section"]
     },
     {
@@ -1868,14 +1888,34 @@
       ]
     },
     {
+      "id": "pattern.desktop.audio-settings",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.AudioSettings.cs",
+      "summary": "Shares the theme music switch between the title bar and Library settings. The title bar has volume. Library settings offer loudness presets, playback timing fields, and controls for reverb and artwork response.",
+      "symbols": ["InitializeTitleAudio", "BuildAudioSettings", "BuildAudioSlider", "RefreshThemeVisualizer"],
+      "related": ["pattern.desktop.window-caption", "pattern.desktop.preference-controls", "style.audio-slider", "style.number-input", "style.choice-picker"]
+    },
+    {
+      "id": "style.audio-slider",
+      "kind": "style",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
+      "summary": "Tints the stock keyboard-accessible Slider using the current launcher accent and its line colour. Used for theme volume and effect strengths.",
+      "classes": ["lg-audio-slider", "caption-audio"],
+      "selectors": ["Slider.lg-audio-slider", "Slider.lg-audio-slider /template/ Grid#HorizontalTemplate", "Slider.lg-audio-slider /template/ Thumb", "Slider.lg-audio-slider.caption-audio", "Slider.lg-audio-slider.caption-audio /template/ Thumb"],
+      "related": ["token.accent", "token.line"]
+    },
+    {
       "id": "pattern.desktop.window-caption",
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.axaml",
-      "summary": "Markup for the embedded title, minimise, maximise/restore, and close buttons. The desktop adapter configures compositor frame support.",
+      "summary": "Markup for the embedded title, theme audio switch and volume, minimise, maximise/restore, and close buttons. The desktop adapter configures compositor frame support.",
       "symbols": [
         "DragBar",
         "WindowTitle",
+        "TitleAudio",
         "MinimizeWindow",
         "MaximizeWindow",
         "MaximizeGlyph",
@@ -1883,6 +1923,7 @@
       ],
       "related": [
         "style.button.caption",
+        "pattern.desktop.audio-settings",
         "theme.custom-window-decorations",
         "style.desktop.artwork-glass"
       ],

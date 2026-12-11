@@ -45,7 +45,8 @@ internal sealed partial class Launcher
         };
         AutomationProperties.SetName(logoPosition, positionLabel);
         var alignment = PreferenceRow(positionLabel, logoPosition, "0 at the top, 50 in the centre, 100 at the bottom.");
-        var music = FieldFor("Theme music", game.SteamId > 0 ? "Use an installed Steam soundtrack when matched" : "No theme music", initial.Music, AudioFiles);
+        var music = FieldFor("Theme music", game.SteamId > 0 ? "Use an installed Steam soundtrack when matched" : "No theme music",
+            initial.Music, AudioFiles, allowAudioUrl: OperatingSystem.IsWindows());
         var fields = new StackPanel { Spacing = 13, Children = { backdrop, portrait, logo, icon, alignment, music } };
         dialog.Body.Children.Add(fields);
         var message = Label("", muted: true);
@@ -63,7 +64,7 @@ internal sealed partial class Launcher
                 return;
             }
             int? savedPosition = position == Game.CenteredLogoPosition ? null : (int)position;
-            var choices = new MediaChoices(Choice(backdrop), Choice(portrait), Choice(logo), Choice(icon), Choice(music));
+            var choices = new MediaChoices(Choice(backdrop), Choice(portrait), Choice(logo), Choice(icon), Choice(music, allowAudioUrl: true));
             if (!choices.HasChanges && savedPosition == game.RecentLogoPosition)
             {
                 dialog.Close(true);
@@ -72,7 +73,8 @@ internal sealed partial class Launcher
 
             submit.IsEnabled = fields.IsEnabled = false;
             message.IsVisible = true;
-            message.Text = choices.HasChanges ? "Importing files…" : "Saving logo position…";
+            message.Text = choices.Music.AudioAddress != null ? "Downloading and encoding audio…"
+                : choices.HasChanges ? "Importing files…" : "Saving logo position…";
             try
             {
                 if (await SaveGameMedia(game, choices, savedPosition, token))
@@ -96,8 +98,10 @@ internal sealed partial class Launcher
         await ShowModal(dialog);
 
         MediaFileField FieldFor(string label, string defaultLabel, MediaAsset existing, FilePickerFileType format,
-            string? advice = null, SteamGridDbKind? kind = null)
+            string? advice = null, SteamGridDbKind? kind = null, bool allowAudioUrl = false)
         {
+            if (allowAudioUrl)
+                return new(label, defaultLabel, existing.Id != null, existing.FileName, advice, BrowseLocal, BrowseAudioUrl, "Use audio URL");
             return new(label, defaultLabel, existing.Id != null, existing.FileName, advice, BrowseLocal,
                 kind.HasValue ? BrowseOnline : null);
 
@@ -122,13 +126,46 @@ internal sealed partial class Launcher
                 onlineChoices[field] = artwork;
                 field.SelectFile(artwork.Image.AbsoluteUri, SteamGridDbFileName(artwork));
             }
+
+            async Task BrowseAudioUrl(MediaFileField field)
+            {
+                if (await PickThemeAudioUrl() is { } address && !token.IsCancellationRequested)
+                    field.SelectFile(address.AbsoluteUri, address.IdnHost + " audio");
+            }
         }
 
-        MediaChoice Choice(MediaFileField field)
+        MediaChoice Choice(MediaFileField field, bool allowAudioUrl = false)
         {
+            if (allowAudioUrl && ThemeAudioUrlImport.TryParseAddress(field.SelectedPath, out var address))
+                return new(null, false, AudioAddress: address);
             var online = onlineChoices.GetValueOrDefault(field);
             return new(field.SelectedPath, field.ResetRequested, online?.Image.AbsoluteUri == field.SelectedPath ? online : null);
         }
+    }
+
+    private async Task<Uri?> PickThemeAudioUrl()
+    {
+        var dialog = new ModalDialog("Use audio URL", 460);
+        var address = new TextBox { Classes = { "lg" }, PlaceholderText = "https://", MaxLength = 4096 };
+        AutomationProperties.SetName(address, "Audio URL");
+        var error = Label("", muted: true);
+        error.IsVisible = false;
+        dialog.Body.Children.Add(Label("Enter the URL of a single video or audio track. This requires yt-dlp and FFmpeg.", muted: true));
+        dialog.Body.Children.Add(address);
+        dialog.Body.Children.Add(error);
+        Uri? selected = null;
+        DialogActions(dialog, "Use URL", () =>
+        {
+            if (ThemeAudioUrlImport.TryParseAddress(address.Text, out selected)) dialog.Close(true);
+            else
+            {
+                error.Text = "Enter a valid HTTP or HTTPS audio URL.";
+                error.IsVisible = true;
+                address.Focus();
+            }
+        });
+        dialog.InitialFocus = address;
+        return await ShowModal(dialog) ? selected : null;
     }
 
     private async Task<bool> SaveGameMedia(Game game, MediaChoices choices, int? logoPosition, CancellationToken token)
@@ -186,16 +223,21 @@ internal sealed partial class Launcher
         {
             token.ThrowIfCancellationRequested();
             if (choice.Reset) return default;
-            if (choice.Source == null) return current;
+            if (choice.Source == null && choice.AudioAddress == null) return current;
             var id = Guid.NewGuid().ToString("N");
             var audio = !maximumWidth.HasValue;
-            if (audio) id += ThemeAudioImport.StorageExtension(choice.Source);
+            if (audio) id += choice.AudioAddress != null ? ".opus" : ThemeAudioImport.StorageExtension(choice.Source!);
             var destination = audio ? _store.ThemeMusicPath(id) : _store.CustomArtworkPath(id);
             if (destination == null) throw new InvalidDataException("Could not prepare profile storage for " + label.ToLowerInvariant() + ".");
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 stagedFiles.Add(destination);
+                if (choice.AudioAddress is { } address)
+                {
+                    await ThemeAudioUrlImport.ImportAsync(address, destination, token);
+                    return new MediaAsset(id, address.IdnHost + ".opus");
+                }
                 if (choice.Online is { } artwork && maximumWidth is { } width)
                 {
                     await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
@@ -203,7 +245,7 @@ internal sealed partial class Launcher
                     using var picture = ReadBitmap(destination, width, maximumHeight);
                     return new MediaAsset(id, SteamGridDbFileName(artwork));
                 }
-                ImportGameMediaFile(choice.Source, destination, maximumWidth, token, maximumHeight);
+                ImportGameMediaFile(choice.Source!, destination, maximumWidth, token, maximumHeight);
                 return new MediaAsset(id, Path.GetFileName(choice.Source));
             }
             catch (OperationCanceledException error) when (!token.IsCancellationRequested)
@@ -273,8 +315,8 @@ internal sealed partial class Launcher
         internal bool HasChanges => Backdrop.Changed || Portrait.Changed || Logo.Changed || Icon.Changed || Music.Changed;
     }
 
-    private readonly record struct MediaChoice(string? Source, bool Reset, SteamGridDbArtwork? Online = null)
+    private readonly record struct MediaChoice(string? Source, bool Reset, SteamGridDbArtwork? Online = null, Uri? AudioAddress = null)
     {
-        internal bool Changed => Source != null || Reset;
+        internal bool Changed => Source != null || AudioAddress != null || Reset;
     }
 }

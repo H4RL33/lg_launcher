@@ -22,14 +22,8 @@ internal static class ThemeAudioImport
     internal static void DecodeOgg(string source, string destination, CancellationToken token)
     {
         using var input = File.OpenRead(source);
-        Span<byte> ogg = stackalloc byte[27];
-        input.ReadExactly(ogg);
-        if (!ogg[..4].SequenceEqual("OggS"u8) || ogg[26] == 0)
-            throw new InvalidDataException("The Ogg audio header is missing.");
-        input.Position += ogg[26];
         Span<byte> codec = stackalloc byte[19];
-        input.ReadExactly(codec);
-        input.Position = 0;
+        ReadOggHeader(input, codec);
         if (codec[..8].SequenceEqual("OpusHead"u8))
             DecodeOpus(input, destination, codec[9], BinaryPrimitives.ReadUInt16LittleEndian(codec[10..]),
                 BinaryPrimitives.ReadInt16LittleEndian(codec[16..]), token);
@@ -37,6 +31,17 @@ internal static class ThemeAudioImport
             DecodeVorbis(input, destination, token);
         else
             throw new InvalidDataException("Choose an Ogg Vorbis or Ogg Opus track.");
+    }
+
+    internal static void ReadOggHeader(Stream input, Span<byte> codec)
+    {
+        Span<byte> ogg = stackalloc byte[27];
+        input.ReadExactly(ogg);
+        if (!ogg[..4].SequenceEqual("OggS"u8) || ogg[26] == 0)
+            throw new InvalidDataException("The Ogg audio header is missing.");
+        input.Position += ogg[26];
+        input.ReadExactly(codec);
+        input.Position = 0;
     }
 
     private static void DecodeVorbis(Stream input, string destination, CancellationToken token)

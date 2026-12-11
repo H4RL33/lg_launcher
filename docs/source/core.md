@@ -28,7 +28,9 @@ Optional game properties store the added date, manual tags, scale, and Steam rel
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
-Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
+`Game.CustomAccentColour` is an optional `#RRGGBB` override. Omitted values use the current artwork accent preference and the launcher default fallback.
+
+Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus `.mp3`, `.wav`, or `.opus`. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional source labels are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 

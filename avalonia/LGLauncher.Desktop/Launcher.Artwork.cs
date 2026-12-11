@@ -89,12 +89,25 @@ internal sealed partial class Launcher
         var replace = menu.AddAction("Replace Artwork…", ChooseArtwork, "LG.Icon.Artwork");
         var move = menu.AddAction("Move Artwork", BeginArtworkMove, "LG.Icon.Move");
         var reset = menu.AddAction("Reset Artwork", ResetArtwork, "LG.Icon.Refresh");
+        menu.AddSeparator();
+        var more = new FrostedSubmenuItem { Header = "More", Classes = { "lg-menu-item" } };
+        menu.Items.Add(more);
+        Action? refreshMore = null;
+        more.SubmenuOpened += (_, _) => refreshMore?.Invoke();
+        menu.Closed += (_, _) =>
+        {
+            refreshMore = null;
+            more.IsSubMenuOpen = false;
+            more.Items.Clear();
+        };
         menu.Opening += (_, args) =>
         {
-            if (_editingArtwork || _replacingArtwork || _game == null) { args.Cancel = true; return; }
+            if (_editingArtwork || _replacingArtwork || _game is not { } game) { args.Cancel = true; return; }
             replace.IsEnabled = true;
             move.IsEnabled = _artwork.Picture != null;
-            reset.IsEnabled = _game.ArtworkPosition != null || _game.CustomArtworkId != null;
+            reset.IsEnabled = game.ArtworkPosition != null || game.CustomArtworkId != null;
+            more.Items.Clear();
+            refreshMore = PopulateGameActions(game, more.Items);
         };
         Details.ContextMenu = menu;
         AddHandler(PointerMovedEvent, (_, args) => TrackArtworkPointer(args), RoutingStrategies.Tunnel);
@@ -317,20 +330,29 @@ internal sealed partial class Launcher
 
     private void ApplyArtworkAccent()
     {
-        Color? artworkAccent = null;
-        if (_page == Page.Game && _game is { } game && !_library.Preferences.DisableArtworkAccent)
+        Color? gameAccent = null;
+        if (_page == Page.Game && _game is { } game)
         {
-            // Keep the previous palette through the gap between game selection and artwork loading.
-            if (!MatchesDetailsArtwork(game) || (_detailsRequest != null && _artworkAccent == null)) return;
-            artworkAccent = _artworkAccent;
+            if (ColourPicker.TryParseHex(game.CustomAccentColour, out var manual)) gameAccent = manual;
+            else if (!_library.Preferences.DisableArtworkAccent)
+            {
+                // Keep the previous palette through the gap between game selection and artwork loading.
+                if (!MatchesDetailsArtwork(game) || (_detailsRequest != null && _artworkAccent == null))
+                {
+                    UpdateGameActivityAccent(null);
+                    return;
+                }
+                gameAccent = _artworkAccent;
+            }
         }
-        var accent = artworkAccent ?? DefaultAccentColour;
-        var next = (accent, artworkAccent.HasValue);
+        UpdateGameActivityAccent(gameAccent);
+        var accent = gameAccent ?? DefaultAccentColour;
+        var next = (accent, gameAccent.HasValue);
         if (_targetAccent == next) return;
         _targetAccent = next;
         var revision = ++_accentRevision;
 
-        if (artworkAccent is not { } target || !CanAnimateArtworkAccent() || !Resources.TryGetValue("LG.AccentFill", out var current) ||
+        if (gameAccent is not { } target || !CanAnimateArtworkAccent() || !Resources.TryGetValue("LG.AccentFill", out var current) ||
             current is not SolidColorBrush fill || fill.Color == target)
         {
             SetArtworkPalette(accent);

@@ -606,11 +606,7 @@ internal sealed partial class Launcher
         _activeArchiveGameId = game.Id;
         _activeArchivePaths = archive;
         ArchiveActivityChanged?.Invoke();
-        if (_game == game)
-        {
-            EditGameButton.IsEnabled = false;
-            UpdateGamePlayAction(game, _playing.Contains(game.Id));
-        }
+        if (_game == game) UpdateGamePlayAction(game, _playing.Contains(game.Id));
         using var cancellation = new CancellationTokenSource();
         var operation = queuedOperation ?? BeginFooterOperation(restoring ? "Restoring game" : "Archiving game", game.Title,
             restoring ? "Verifying and restoring files…" : "Preparing and verifying the archive…", cancellation.Cancel,

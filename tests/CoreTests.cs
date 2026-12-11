@@ -645,7 +645,9 @@ internal static class CoreTests
                 store.CustomArtworkPath(replacement) == Path.Combine(store.ArtworkDirectory, "custom", replacement + ".img"),
                 "Replacement artwork is confined to the launcher-managed cache");
             Check(store.ThemeMusicPath("../" + replacement + ".mp3") == null &&
+                store.ThemeMusicPath("../" + replacement + ".opus") == null &&
                 store.ThemeMusicPath(replacement + ".exe") == null &&
+                store.ThemeMusicPath(replacement + ".opus") == Path.Combine(root, "data", "music", replacement + ".opus") &&
                 store.ThemeMusicPath(replacement + ".wav") == Path.Combine(root, "data", "music", replacement + ".wav"),
                 "Imported music is confined to the profile music folder and supported extensions");
             saved.Games[0].Title = "Renamed";

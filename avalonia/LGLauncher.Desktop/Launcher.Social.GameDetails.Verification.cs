@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
 
@@ -18,6 +19,8 @@ internal sealed partial class Launcher
         var originalClient = _socialAccounts;
         var originalOutbox = _library.SocialGameOutbox;
         var originallyDisabled = _library.Preferences.DisableSocialActivitySharing;
+        var originalAccent = game.CustomAccentColour;
+        var originalArtworkAccentPreference = _library.Preferences.DisableArtworkAccent;
         var session = new SocialSession { AccessToken = new string('a', 64), ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
         using var fixture = new GameActivityFixture(game.SteamId);
         using var client = new SocialAccountsClient(new Uri("https://social.fixture/"), fixture);
@@ -35,6 +38,17 @@ internal sealed partial class Launcher
             Require(_gameActivitySnapshot!.Activities.Length == 3 &&
                 GameSocialFeed.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                     label.Text == "Alex played for the first time"), "The matching per-game feed did not render its milestones.");
+
+            _library.Preferences.DisableArtworkAccent = true;
+            ApplyArtworkAccent();
+            Require(!GameAccentShade.IsVisible && GameSocialRegion.Background == null,
+                "The social backdrop tinted while artwork accents were disabled.");
+            game.CustomAccentColour = "#CF703A";
+            ApplyArtworkAccent();
+            Require(GameAccentShade.IsVisible && GameAccentShade.Background is LinearGradientBrush heroShade &&
+                GameSocialRegion.Background is LinearGradientBrush socialShade &&
+                heroShade.GradientStops[^1].Color == socialShade.GradientStops[0].Color,
+                "The game override did not produce a continuous social backdrop gradient.");
 
             foreach (var (width, height) in sizes)
             {
@@ -124,6 +138,8 @@ internal sealed partial class Launcher
             _socialAccounts = originalClient;
             _library.SocialGameOutbox = originalOutbox;
             _library.Preferences.DisableSocialActivitySharing = originallyDisabled;
+            _library.Preferences.DisableArtworkAccent = originalArtworkAccentPreference;
+            game.CustomAccentColour = originalAccent;
             Save();
             Navigate(Page.SocialSettings);
         }
