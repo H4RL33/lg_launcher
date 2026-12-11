@@ -14,7 +14,7 @@ These files are linked into the .NET 10 Desktop project. The Windows core fixtur
 
 Profiles with unreadable JSON or null game, collection, or RSS subscription records fall back to the last readable backup. The first successful save after recovery replaces the unusable primary while preserving that backup. Subsequent saves resume backing up the previous primary.
 
-The optional `UsePreviewUpdates` preference records the Next preview opt-in. Fresh and existing profiles default to Stable when the field is absent. The optional `TileColumns` and `TileMinimumWidth` preferences store the game tile column limit and width threshold. Desktop defaults to six columns and 120 px when those fields are absent.
+The optional `UsePreviewUpdates` preference records the Next preview opt-in. The optional `UseHotfixUpdates` field records the Hotfix opt-in. The release channel accessor reads both fields and saves a mutually exclusive selection. Profiles default to Stable when neither field is set. The optional `TileColumns` and `TileMinimumWidth` preferences store the game tile column limit and width threshold. Desktop defaults to six columns and 120 px when those fields are absent.
 
 The optional `CollectionTileColumns` and `CollectionTileMinimumWidth` preferences store the same two values for the Collections overview independently. Desktop defaults to ten columns and 162 px when those fields are absent.
 
@@ -28,7 +28,9 @@ Optional game properties store the added date, manual tags, scale, and Steam rel
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
-Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus a supported extension. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional original basenames are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
+`Game.CustomAccentColour` is an optional `#RRGGBB` override. Omitted values use the current artwork accent preference and the launcher default fallback.
+
+Desktop saves backdrop, portrait, logo, and game icon overrides as separate GUIDs in the current profile. `CustomArtworkPath` resolves them under `artwork/custom`. Profiles with no `CustomIconId` keep the automatic game icon. The optional `ThemeMusicFile` is a GUID plus `.mp3`, `.wav`, or `.opus`. `ThemeMusicPath` validates the complete filename before resolving it under `music`. Optional source labels are saved with each override for display in Manage metadata. Earlier overrides can have an asset ID without an original name. Existing profiles start with theme music off.
 
 The optional `OptimizeFetchedArtwork` preference defaults to off on fresh and existing profiles.
 

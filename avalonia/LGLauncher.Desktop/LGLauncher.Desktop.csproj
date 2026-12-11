@@ -5,7 +5,7 @@
     <RootNamespace>LGLauncher</RootNamespace>
     <Nullable>annotations</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <SkiaSharpVersion>4.157.1</SkiaSharpVersion>
     <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
     <ApplicationIcon>../../assets/launcher.ico</ApplicationIcon>
@@ -33,6 +33,7 @@
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="Lzma.Net" Version="5.8.4.3" GeneratePathProperty="true" />
     <EmbeddedResource Include="../../assets/welcome.jpg" LogicalName="LGLauncher.Welcome.jpg" />

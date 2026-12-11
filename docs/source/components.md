@@ -50,7 +50,7 @@ The status-bar fly-out is a headered content control with an optional Close comm
 - **Depends on** — Shared button and muted text styles. The caller supplies the file picker, saved filename, and fallback label.
 - **Used by** — Desktop's Manage metadata dialog for backdrop, portrait, logo, game icon, and music.
 
-An artwork field can include a second source action and a display label for its pending selection. The actions wrap together in narrow dialogs. Callers that supply a local picker alone retain the inline filename and buttons.
+An artwork or music field can include a labelled second source action and a display label for its pending selection. The actions wrap together in narrow dialogs. Callers that supply a local picker alone retain the inline filename and buttons.
 
 ## `avalonia/LGLauncher.Components/SymbolIcon.cs`
 
@@ -92,6 +92,14 @@ An artwork field can include a second source action and a display label for its 
 - **Depends on** — Avalonia popup and bitmap APIs and the shared easing in `ViewMotion.cs`. Its theme in `Inputs.axaml` supplies named template parts. `lg-motion` controls reveal motion. The host's `lg-opaque` or `lg-opaque-context-menus` class turns off the sampled backdrop.
 - **Used by** — `LauncherMenus.Create`, Desktop artwork pointer handling, and menu smoke checks. Hosts should construct it through the shared factory.
 
+## `avalonia/LGLauncher.Components/FrostedSubmenuItem.cs`
+
+[Source](../../avalonia/LGLauncher.Components/FrostedSubmenuItem.cs)
+
+- **Purpose** — Uses the native menu item's nested popup and keyboard navigation. It applies the launcher menu surface, padding and corners, and samples the same blurred window backdrop when context-menu translucency is available.
+- **Depends on** — Avalonia's Fluent menu item popup template and the shared backdrop sampler in `FrostedContextMenu.cs`.
+- **Used by** — The More submenu in the Desktop artwork menu.
+
 ## `avalonia/LGLauncher.Components/ModalHost.cs`
 
 [Source](../../avalonia/LGLauncher.Components/ModalHost.cs)
@@ -106,7 +114,7 @@ An artwork field can include a second source action and a display label for its 
 
 - **Purpose** — Edits an opaque RGB colour using icon-only preset swatches or a hex field with a square live preview sized to the field. The caller supplies the built-in and current colours. When blue is the default, the preset row offers Lavender alongside its single blue swatch. Preset names remain available to assistive technology and in tooltips. The picker accepts six hex digits with an optional leading `#`, reports invalid input on submission, and formats saved values as `#RRGGBB`.
 - **Depends on** — Avalonia buttons, text entry, automation metadata, and the shared swatch and preset styles in `Theme/Inputs.axaml`.
-- **Used by** — Appearance's Default accent colour modal. Desktop owns the dialog actions, persistence, and contrast adjustments.
+- **Used by** — The default accent modal in Appearance and the per-game accent modal in Edit game. Desktop owns the dialog actions, persistence, and contrast adjustments.
 
 ## `avalonia/LGLauncher.Components/SmoothScroll.cs`
 
@@ -149,6 +157,8 @@ Shared single-line text fields center text and placeholders vertically. Shared t
 [Source](../../avalonia/LGLauncher.Components/Theme/Inputs.axaml)
 
 The `lg-card-progress` variant keeps the shared `lg-progress` sizing and motion and lets the card provide the fill brush.
+
+The `lg-audio-slider` style uses Fluent's Slider interaction and the launcher accent and line brushes for the track and thumb. Desktop uses it for audio effect strength. The `caption-audio` variant matches the speaker button's 26 DIP height so their centres align, and uses a 10 DIP thumb.
 
 - **Purpose** — Defines themed text fields, combo boxes, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. Progress and search result transitions run when the host enables motion.
 - **Depends on** — Fluent control templates and named parts, `FrostedContextMenu.cs`, `SymbolIcon.cs`, and the sibling tokens and icons. Desktop supplies runtime font and motion values.

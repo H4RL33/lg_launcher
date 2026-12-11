@@ -248,6 +248,28 @@
         </Setter>
     </Style>
 
+    <Style Selector="Slider.lg-audio-slider">
+        <Setter Property="MinWidth" Value="64"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource LG.Accent}"/>
+        <Setter Property="Background" Value="{DynamicResource LG.Line}"/>
+    </Style>
+    <Style Selector="Slider.lg-audio-slider /template/ Grid#HorizontalTemplate">
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Slider.lg-audio-slider /template/ Thumb">
+        <Setter Property="Background" Value="{DynamicResource LG.Accent}"/>
+    </Style>
+    <Style Selector="Slider.lg-audio-slider.caption-audio">
+        <Setter Property="Height" Value="26"/>
+    </Style>
+    <Style Selector="Slider.lg-audio-slider.caption-audio /template/ Thumb">
+        <Setter Property="Width" Value="10"/>
+        <Setter Property="Height" Value="10"/>
+    </Style>
+
     <Style Selector="ToggleSwitch">
         <Setter Property="KnobTransitions" Value="{x:Null}"/>
     </Style>

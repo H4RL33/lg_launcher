@@ -1,4 +1,4 @@
-param([string]$Compiler, [switch]$PreviewPromotion)
+param([string]$Compiler, [switch]$PreviewPromotion, [switch]$HotfixUpgrade)
 
 $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -67,8 +67,12 @@ try {
         if (!$env:DOTNET_CLI_HOME) { $env:DOTNET_CLI_HOME = Join-Path $work '.avalonia-cli' }
         if (!$env:NUGET_PACKAGES) { $env:NUGET_PACKAGES = Join-Path $work '.avalonia-nuget' }
     }
-    $previous = New-SetupFixture $(if ($PreviewPromotion) { '0.0.2.17' } else { '0.0.1' })
-    $next = New-SetupFixture '0.0.2'
+    if ($PreviewPromotion -and $HotfixUpgrade) { throw 'Choose one Setup upgrade fixture.' }
+    $previousVersion = if ($PreviewPromotion) { '0.0.2.17' } elseif ($HotfixUpgrade) { '0.0.2' } else { '0.0.1' }
+    $nextVersion = if ($HotfixUpgrade) { '0.0.2.32768' } else { '0.0.2' }
+    $nextLabel = if ($HotfixUpgrade) { '0.0.2-hotfix.1' } else { $nextVersion }
+    $previous = New-SetupFixture $previousVersion
+    $next = New-SetupFixture $nextVersion
     $env:TEMP = $env:TMP = $tempDirectory
     $quietSetupArguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
     $installLog = Join-Path $root 'install.log'
@@ -99,7 +103,7 @@ try {
         throw 'Setup did not point the Loosey Launcher Start menu shortcut at the new executable.'
     }
     $nextHash = (Get-FileHash -LiteralPath $next.Launcher).Hash
-    if ($result -ne "Loosey Launcher updated to 0.0.2.`nLoosey Launcher.exe" -or
+    if ($result -ne "Loosey Launcher updated to $nextLabel.`nLoosey Launcher.exe" -or
         (Get-FileHash -LiteralPath $target).Hash -ne $nextHash -or
         (Get-FileHash -LiteralPath $legacyTarget).Hash -ne $nextHash -or
         (Get-ChildItem -LiteralPath $tempDirectory -Directory -Filter 'lg-launcher-setup-update-*')) {
@@ -109,7 +113,7 @@ try {
     try {
         $registration = $registry.OpenSubKey($uninstallKey)
         try {
-            if (!$registration -or $registration.GetValue('DisplayVersion') -ne '0.0.2' -or
+            if (!$registration -or $registration.GetValue('DisplayVersion') -ne $nextVersion -or
                 $registration.GetValue('DisplayName') -ne 'Loosey Launcher' -or
                 $registration.GetValue('DisplayIcon') -ne $target -or
                 $registration.GetValue('InstallLocation').TrimEnd('\') -ne $programDirectory) {

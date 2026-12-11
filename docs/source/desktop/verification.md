@@ -16,7 +16,7 @@ The fixture checks the delete action's disabled and enabled states, cancels a co
 
 The artwork depth check verifies bounded widescreen sizing and renders a two-depth fixture through the parallax shader. Appearance checks verify the opt-in default, saved preference, and Reduce Motion override. The migration harness keeps these fixtures independent of a live model download and GPU inference.
 
-Implements the main desktop smoke check. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
+Implements the main desktop smoke check. The update fixtures save Hotfix in About, capture the picker at 730, 1230, and 1600 DIPs, and cover channel visibility, revision ordering, and promotion to a newer Stable build. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
 The Collections fixture checks full-width card rows, the 5:4 card aspect ratio, and single-line, multiline, and wrapped tooltips at narrow, typical, and wide window widths.
 
@@ -26,7 +26,7 @@ The startup fixture requires the classic desktop lifetime before checking the ma
 
 The notification fixture records each of the four event types and checks deduplication, the unread count, row overflow at 730, 1230, and 1600 DIPs, update notification navigation, and marking all events read. Interactive Windows runs can also opt in to the [Shell delivery and callback check](notifications.md#avalonialglauncherdesktoplaunchernotificationscs).
 
-Update fixtures check the Stable and Next endpoints, exact package identity, preference for verified Loosey Launcher package names, legacy fallback, preview revision ordering, same-base stable promotion, and rejection of older, draft, or unrelated releases.
+Update fixtures check the Stable, Next, and Hotfix endpoints, exact package identity, preference for verified Loosey Launcher package names, legacy fallback, and rejection of older, draft, unpublished, or unrelated releases. They also check that a failed Hotfix tag lookup preserves an available Stable update.
 
 The navigation check verifies eviction of the oldest route at the 64-entry limit and Back and Forward after eviction. The genre fixture persists two Steam App IDs together and verifies that manual genres and a rematched game survive the batch. Search covers a query with terms split between the title and genres.
 
@@ -35,6 +35,8 @@ The collection sidebar check opens a collection from its row, checks collection 
 The Library fixture opens Home, collapses and reopens the Library sidebar list, checks the plus signs and collection type chooser, and verifies that reverse sorting updates the list and Home grid together. A longer fixture checks the single sidebar viewport, reaching the last game, last collection, last archived game, and Settings while distant rows remain virtualized. It checks that the first two collection rows have their icons and menus and that the first two Archived rows request their icons before entering the viewport. It verifies pointer and automation clipping and advances one wheel step to reveal the prepared containers. It also verifies the game row buffer over successive scroll steps, checks that linked transfer status can wrap, and tests keyboard and automation scrolling. It captures both ends of the sidebar, the scrolled game list with transfer status, the approach to Collections and Archived, the first wheel step into Collections, and the two collapsed headings at widths of 730, 1230, and 1600 DIPs. The collection grid fixture checks the modded portrait indicator.
 
 The Home fixture checks empty, single-card, and overflowing Recently played states, month-window filtering, newest-first order, bounded artwork, artwork without a gradient, adjustable logo placement, title fallback, and opening a card context menu after checking that its actions were deferred. It checks that Recently played and Collections hide their scrollbars and retain animated shelf arrows and horizontal wheel input. It captures the overflowing shelves at requested widths of 730, 1230, and 1600 pixels. The portrait grid check scrolls down and back up, verifies both adjacent rows preload their artwork, and checks that distant rows stay virtualized. At the column threshold it checks that the portrait cache respects interface scale and the physical width limit. Toggling Ready to play checks card positions over successive frames through the end of the movement in both directions, and checks immediate updates with motion disabled. A separate 19-game library scrolls several archived titles and one downloading title out of view and back in. It checks that new cards reuse their prepared artwork and that the download keeps its progress.
+
+The Home menu regression focuses Sort library, scrolls into the portrait grid, right-clicks a card, and clicks the popup's light-dismiss overlay. It checks that focus returns without moving the viewport and that a keyboard-invoked card menu retains ordinary focus scrolling.
 
 The App Behaviour fixture checks the rendering restart prompt in both directions, deferred restart, restart blocked during gameplay, the saved preference after reopening, and the software compositor. It checks that the Set process priority switch starts off and saves immediately in both directions, and captures Performance at three widths. It also verifies that the reset row dims while both prompts are pending and exercises the same prompt sequence used at startup.
 
@@ -53,7 +55,7 @@ The sidebar fixture checks heading and sort label sizes, weight and alignment, a
 
 ## `avalonia/LGLauncher.Desktop/Launcher.LibraryScan.Verification.cs`
 
-The migration fixture opens Operations without navigating away, checks the watched-folder indicator in the footer, and verifies that a startup scan did not open the fly-out. It cancels a scan deferred during gameplay, checks that the previous discoveries remain, and rescans from the Library folder dialog. **Items for review** still opens Discoveries directly. The fixture captures the paused scan and watched-folder controls at 730, 1230 and 1600 DIPs. The Archives-only fixture also verifies footer slide reversal and the lifetime of terminal operations.
+The migration fixture opens Operations without navigating away and verifies that a startup scan did not open the fly-out. It cancels a scan deferred during gameplay, checks that the previous discoveries remain, and rescans from Storage. It also changes the saved directory through the picker, verifies initial and live discovery from the new directory, and restores the fixture directory. **Items for review** opens Discoveries directly. The fixture captures the paused scan at 730, 1230 and 1600 DIPs. The Archives-only fixture also verifies footer slide reversal and the lifetime of terminal operations.
 
 [Library scan fixture](../../../avalonia/LGLauncher.Desktop/Launcher.LibraryScan.Verification.cs) · [Operations](operations.md)
 
@@ -85,7 +87,7 @@ Checks that preferences apply and persist, that older scale values map to the dr
 
 The About fixture switches from Stable to Next preview and back. It checks that both choices save and captures the shared picker and its open menu at 730, 1230, and 1600 pixels wide.
 
-The Library settings fixture checks that Theme music starts off and saves both switch states. It checks both Game Tiles switches, exercises Numeric and Friendly Last Launched dates, and verifies that the Recently played window offers 1–12 months and saves to the profile. It compares the playtime switch tracks with the trash button and captures the Library settings and open Date format and Recently played menus at requested widths of 730, 1230, and 1600 pixels.
+The Library settings fixture checks the shared theme music switch, title-bar volume, loudness presets, typed playback timings, and adjustable audio effects. It checks the tile indicators and playtime caption, exercises Numeric and Friendly Last Launched dates, and verifies that the Recently played window offers 1–12 months and saves to the profile. It compares the playtime switch tracks with the trash button and captures the Library and Audio settings and open Date format and Recently played menus at requested widths of 730, 1230, and 1600 pixels.
 
 The game tile layout fixture captures both layout settings at those widths, checks setting and restoring both values, and exercises the width boundary for each column. It checks that collection members and Home use the selected settings.
 
@@ -118,7 +120,11 @@ Playtime coverage checks that untouched fields retain the exact saved seconds. I
 
 The fixture opens Manage metadata from Edit game and captures its five file controls at 730, 1230, and 1600 pixels wide. At each width it checks the game title’s alignment with the modal heading and the vertical centring of the recommendations beside their field labels. At 730 pixels it captures the lower fields after vertical scrolling. It checks that pending Edit game fields survive dismissal.
 
+The theme audio URL fixture captures the nested prompt at the same widths, rejects a file URI, and stages an HTTPS address before switching back to a local fixture track. It does not download media in desktop smoke. The bundled Opus tone exercises the managed playback reader through its first pass and its rewind, and the core fixture checks that stored Opus names resolve inside the profile.
+
 The game save fixture locks the profile’s temporary save file to exercise a failed Add game and Edit game. It checks the draft, the stored and in-memory library, discovery and Steam retry state, and the successful Edit game retry after release of the lock. It captures the error at all three widths.
+
+The game editor fixture saves and resets a per-game colour override and checks that the nested picker leaves the saved game alone until the editor commits. The artwork menu fixture opens More and compares its actions with the three-dot menu. The Social fixture checks that the tinted backdrop spans the artwork and friend panels and respects the artwork accent preference and the manual override.
 
 The notification history fixture opens the footer bell over the current page and checks the empty state, unread count, live updates, update-row navigation, and the mark-all-as-read action. It checks that rows fit and captures the launcher and the flyout at 730, 1230, and up to 1600 DIPs within the work area. The narrow capture also shows the last row after scrolling. The optional Windows shell check exercises both single-event and summary callbacks.
 

@@ -278,9 +278,6 @@ internal sealed partial class Launcher
                     {
                         PreferenceToggle("Use Game Logos", "Show custom or Steam logos on game details and Recently played.",
                             prefs.UseGameLogos, value => prefs.UseGameLogos = value),
-                        PreferenceToggle("Theme music", "Play a custom track or a matched, installed Steam theme when viewing a game.",
-                            prefs.PlayThemeMusic, value => prefs.PlayThemeMusic = value, UpdateThemeMusic,
-                            overrideReason: () => OperatingSystem.IsWindows() ? null : "Theme music playback is available on Windows."),
                         PreferenceToggle("Show Store Tags", "Show tags below genres on game details.",
                             prefs.ShowStoreTags, value => prefs.ShowStoreTags = value),
                         PreferenceRow("Date format", dateFormat)
@@ -293,6 +290,8 @@ internal sealed partial class Launcher
                     {
                         PreferenceToggle("Show mod indicator", "Show a wrench over modded game artwork.",
                             !prefs.HideTileModIndicator, value => prefs.HideTileModIndicator = !value),
+                        PreferenceToggle("Show archive indicator", "Show an archive box over archived game artwork.",
+                            !prefs.HideTileArchiveIndicator, value => prefs.HideTileArchiveIndicator = !value),
                         PreferenceToggle("Show playtime caption", "Show tracked time below game artwork.",
                             !prefs.HideTilePlaytime, value => prefs.HideTilePlaytime = !value,
                             overrideReason: () => TrackPlaytime ? null : "Turn on Track playtime to show captions."),
@@ -320,6 +319,7 @@ internal sealed partial class Launcher
                                 width => prefs.CollectionTileMinimumWidth = width, null), pickerName: "Collection tile minimum width")
                     }
                 }),
+                BuildAudioSettings(),
                 Section("Home", new StackPanel
                 {
                     Spacing = 9,

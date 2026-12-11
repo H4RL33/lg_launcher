@@ -16,7 +16,7 @@ public sealed class MediaFileField : StackPanel
     private string? _selectedLabel;
 
     public MediaFileField(string label, string defaultLabel, bool hasCustomFile, string? fileName, string? advice,
-        Func<Task<string?>> browse, Func<MediaFileField, Task>? browseSteamGridDb = null)
+        Func<Task<string?>> browse, Func<MediaFileField, Task>? browseOnline = null, string onlineAction = "Browse SteamGridDB")
     {
         FileLabel = label;
         _defaultLabel = defaultLabel;
@@ -36,21 +36,21 @@ public sealed class MediaFileField : StackPanel
             Classes = { "lg-muted" }, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        var choose = new Button { Classes = { "lg" }, Content = browseSteamGridDb == null ? "Browse…" : "Choose local file" };
+        var choose = new Button { Classes = { "lg" }, Content = browseOnline == null ? "Browse…" : "Choose local file" };
         _reset = new Button { Classes = { "lg", "quiet" }, Content = "Clear" };
         AutomationProperties.SetName(choose, "Browse for " + label.ToLowerInvariant());
         AutomationProperties.SetName(_reset, "Clear " + label.ToLowerInvariant());
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
         actions.Children.Add(choose);
-        if (browseSteamGridDb != null)
+        if (browseOnline != null)
         {
-            var online = new Button { Classes = { "lg" }, Content = "Browse SteamGridDB" };
-            AutomationProperties.SetName(online, "Browse SteamGridDB for " + label.ToLowerInvariant());
+            var online = new Button { Classes = { "lg" }, Content = onlineAction };
+            AutomationProperties.SetName(online, onlineAction + " for " + label.ToLowerInvariant());
             actions.Children.Add(online);
-            online.Click += async (_, _) => await browseSteamGridDb(this);
+            online.Click += async (_, _) => await browseOnline(this);
         }
         actions.Children.Add(_reset);
-        if (browseSteamGridDb == null)
+        if (browseOnline == null)
         {
             var row = new Grid
             {

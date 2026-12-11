@@ -128,8 +128,6 @@ internal sealed partial class Launcher : Window
             if (args.Property == IsVisibleProperty) UpdateWebBrowserVisibility();
         };
         Click(RssNav, () => Navigate(Page.Rss));
-        Click(ManageLibraryWatch, ManageLibraryFolder);
-        RefreshLibraryWatch();
         Click(OpenReviews, () => Navigate(Page.Discoveries));
         InitializeFooterFlyout();
         InitializeOperations();
@@ -151,7 +149,7 @@ internal sealed partial class Launcher : Window
             else if (_game?.SetupTransferId != null) EditGame(_game, false);
             else Launch(_game);
         });
-        Click(EditGameButton, () => { if (_game != null) EditGame(_game, false); });
+        InitializeTitleAudio();
         Click(GameOptions, () => { if (_game != null) GameMenu(GameOptions, _game); });
         Click(RefreshSteamButton, () => { if (_game != null) _ = RefreshGameFromSteam(_game); });
         if (!_verification && StartsMinimised) WindowState = WindowState.Minimized;
@@ -233,7 +231,6 @@ internal sealed partial class Launcher : Window
                 _ = TryOfferLocalQbittorrentStart();
             }
         };
-        Deactivated += (_, _) => StopThemeMusic();
         Closing += HandleClosing;
         Closed += (_, _) =>
         {
@@ -586,7 +583,7 @@ internal sealed partial class Launcher : Window
         {
             Title = game.Title,
             IsModded = game.Archive == null && game.IsModded && !_library.Preferences.HideTileModIndicator,
-            IsArchived = game.Archive != null,
+            IsArchived = game.Archive != null && !_library.Preferences.HideTileArchiveIndicator,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
             ShowPlaytime = ShowsTilePlaytime(game),
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
@@ -620,14 +617,17 @@ internal sealed partial class Launcher : Window
         PageTitle.Text = "Discoveries";
         if (_library.Folder == null)
         {
-            PageBody.Children.Add(Section("Watch a library folder", ActionButton("Choose library folder", ChooseFolder, "primary")));
+            PageBody.Children.Add(Section("Game library directory", ActionButton("Open Storage settings", () => Navigate(Page.Storage), "primary")));
             return;
         }
-        PageBody.Children.Add(Actions(ActionButton("Rescan", RescanLibraryFolder),
-            ActionButton("Change folder", ChooseFolder, "quiet")));
+        var actions = Actions(ActionButton("Rescan", RescanLibraryFolder),
+            ActionButton("Storage settings", () => Navigate(Page.Storage), "quiet"));
+        if (_library.IgnoredPaths.Count > 0)
+            actions.Children.Add(ActionButton("Restore ignored discoveries", RestoreIgnoredDiscoveries, "quiet"));
+        PageBody.Children.Add(actions);
         if (_discoveries.Count == 0)
         {
-            PageBody.Children.Add(Section("No discoveries to show", Label("New executables in the watched folder appear here for review.", muted: true)));
+            PageBody.Children.Add(Section("No discoveries to show", Label("New games found in the library directory appear here for review.", muted: true)));
             return;
         }
         const int pageSize = 12;
@@ -673,7 +673,6 @@ internal sealed partial class Launcher : Window
         RenderGenres(game);
         RenderStoreTags(game);
         var playing = _playing.Contains(game.Id);
-        EditGameButton.IsEnabled = game.Archive == null && !ArchiveOwnsGame(game);
         UpdateGamePlayAction(game, playing);
         RenderGameModAction(game);
         if (game.Archive != null) GameModsButton.IsVisible = false;
@@ -824,15 +823,6 @@ internal sealed partial class Launcher : Window
                 Status("Folder watching is unavailable. " + error.Message);
             }
         }
-        RefreshLibraryWatch();
-    }
-
-    private void RefreshLibraryWatch()
-    {
-        var folder = _library.Folder;
-        FolderWatchStatus.Tone = _watcher != null ? StatusTone.Active : folder == null ? StatusTone.Neutral : StatusTone.Warning;
-        FolderWatchStatus.Label = _watcher != null ? "Folder watch active" : folder == null ? "No folder watched" : "Folder unavailable";
-        ToolTip.SetTip(ManageLibraryWatch, folder ?? "Choose a library folder");
     }
 
     private void RescanLibraryFolder()
@@ -906,17 +896,46 @@ internal sealed partial class Launcher : Window
             FinishFooterOperation(operation, "Library scan canceled.");
     }
 
-    private void ChangeFolder(string? folder)
+    private bool ChangeLibraryDirectory(string? directory, bool startDiscovery = true)
     {
-        if (!String.Equals(_library.Folder, folder, StringComparison.OrdinalIgnoreCase))
+        if (_closed || _updateHandoff) return false;
+        var previous = _library.Folder;
+        if (String.Equals(previous, directory, StringComparison.OrdinalIgnoreCase)) return true;
+        var saveFailed = _saveFailed;
+        _library.Folder = directory;
+        if (!Save())
         {
-            _library.Folder = folder;
+            _library.Folder = previous;
+            _saveFailed = saveFailed;
+            return false;
+        }
+
+        if (startDiscovery)
+        {
             CancelLibraryScan();
             _discoveries.Clear();
             StartWatcher();
-            Render();
-            if (Save()) Status(folder == null ? "Folder watch turned off." : "Library folder updated.");
+            RefreshDiscoveriesAfterScan();
+            Scan();
+            StorageChanged?.Invoke();
         }
+        Status(directory == null ? "Game library directory cleared." : "Game library directory saved.");
+        return true;
+    }
+
+    private void RestoreIgnoredDiscoveries()
+    {
+        var previous = _library.IgnoredPaths;
+        var saveFailed = _saveFailed;
+        _library.IgnoredPaths = [];
+        if (!Save())
+        {
+            _library.IgnoredPaths = previous;
+            _saveFailed = saveFailed;
+            return;
+        }
+
+        Status("Ignored discoveries restored.");
         Scan();
     }
 

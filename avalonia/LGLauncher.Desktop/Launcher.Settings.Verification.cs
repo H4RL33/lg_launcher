@@ -169,6 +169,50 @@ internal sealed partial class Launcher
         themeMusic.IsChecked = true;
         storeTags.IsChecked = false;
         rssArticles.IsChecked = false;
+        var titleTheme = TitleAudio.Children.OfType<Button>().Single();
+        var titleVolume = TitleAudio.Children.OfType<Slider>().Single();
+        Require(titleVolume.Value == 30 && AutomationProperties.GetName(titleTheme) == "Turn theme music off",
+            "The title bar did not reflect the saved theme music switch and default volume.");
+        titleTheme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(themeMusic.IsChecked == false && !_store.Load().Preferences.PlayThemeMusic,
+            "The title switch did not update Library settings.");
+        titleTheme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        titleVolume.Value = 41;
+        Require(_store.Load().Preferences.ThemeMusicVolume == 41 && themeMusic.IsChecked == true,
+            "The title audio controls did not persist their state.");
+        var normalization = Setting<ToggleSwitch>("Volume normalisation");
+        var loudness = Setting<Button>("Loudness");
+        Require(!loudness.IsEffectivelyEnabled && AutomationProperties.GetHelpText(loudness) == "Current value Normal",
+            "The loudness picker did not default to Normal with normalisation off.");
+        normalization.IsChecked = true;
+        await ChoosePreference(loudness, "Loud");
+        Require(_store.Load().Preferences.ThemeMusicLoudness == "Loud", "Loudness did not persist.");
+        await ChoosePreference(loudness, "Quiet");
+        Require(_store.Load().Preferences.ThemeMusicLoudness == "Quiet", "Quiet loudness did not persist.");
+        await ChoosePreference(loudness, "Normal");
+        Require(_store.Load().Preferences.ThemeMusicLoudness == null, "Normal did not restore the default loudness.");
+        var delay = Setting<NumericUpDown>("Start delay (ms)");
+        var fadeIn = Setting<NumericUpDown>("Fade-in time (ms)");
+        var fadeOut = Setting<NumericUpDown>("Fade-out time (ms)");
+        Require(delay.Value == 1000 && fadeIn.Value == 350 && fadeOut.Value == 350,
+            "The theme timing fields did not retain their prior defaults.");
+        delay.Value = 0;
+        fadeIn.Value = 125;
+        fadeOut.Value = 275;
+        var timings = _store.Load().Preferences;
+        Require(timings.ThemeMusicStartDelay == 0 && timings.ThemeMusicFadeIn == 125 && timings.ThemeMusicFadeOut == 275,
+            "The timing settings did not save the typed milliseconds.");
+        var reverb = Setting<ToggleSwitch>("Reverberation");
+        var visualizer = Setting<ToggleSwitch>("Backdrop visualiser");
+        reverb.IsChecked = visualizer.IsChecked = true;
+        var reverbStrength = Setting<Slider>("Reverb strength");
+        var visualizerStrength = Setting<Slider>("Visualiser strength");
+        reverbStrength.Value = 40;
+        visualizerStrength.Value = 60;
+        var effects = _store.Load().Preferences;
+        Require(effects.EnableThemeMusicReverb && effects.EnableThemeMusicVisualizer &&
+            effects.ThemeMusicReverbStrength == 40 && effects.ThemeMusicVisualizerStrength == 60,
+            "The audio effects and strength controls did not persist.");
         var prefs = _store.Load().Preferences;
         Require(!prefs.UseGameLogos && prefs.PlayThemeMusic && !prefs.ShowStoreTags && !prefs.ShowRecentRss,
             "The library and Home preferences did not round-trip.");
@@ -192,7 +236,13 @@ internal sealed partial class Launcher
             Require(tracks.Length == 2 && tracks.All(track =>
                 Math.Abs(track.TranslatePoint(new Point(track.Bounds.Width, 0), PageBody)!.Value.X - deleteEdge) <= 1),
                 $"The playtime toggle tracks did not align with the delete button at {size.Item1}px.");
+            if (themeMusic.TranslatePoint(default, ContentScroll) is { } themePosition)
+                ContentScroll.Offset = new Vector(0, Math.Max(0, ContentScroll.Offset.Y + themePosition.Y - 80));
+            UpdateLayout();
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-theme-music-{size.Item1}.png"));
+            visualizerStrength.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-audio-effects-{size.Item1}.png"));
             tileCaption.BringIntoView();
             UpdateLayout();
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-game-tiles-{size.Item1}.png"));
@@ -228,6 +278,12 @@ internal sealed partial class Launcher
             ContentScroll.Offset = default;
         }
         (Width, Height) = librarySize;
+        titleVolume.Value = 30;
+        normalization.IsChecked = reverb.IsChecked = visualizer.IsChecked = false;
+        reverbStrength.Value = 25;
+        visualizerStrength.Value = 45;
+        delay.Value = 1000;
+        fadeIn.Value = fadeOut.Value = 350;
         useLogos.IsChecked = true;
         themeMusic.IsChecked = false;
         storeTags.IsChecked = true;
@@ -237,9 +293,18 @@ internal sealed partial class Launcher
         Require(_store.Load().Preferences.DisablePlaytimeTracking && !GameSortChoices().Contains(2), "Disabling playtime did not persist or hide its sort.");
         SelectGame(game);
         Require(!PlaytimeDetail.IsVisible, "Game details displayed playtime with tracking disabled.");
+        await VerifyThemeMusicVisualiser(preview);
         Navigate(Page.LibrarySettings);
         UpdateLayout();
         Setting<ToggleSwitch>("Track playtime").IsChecked = true;
+        var archiveIndicator = Setting<ToggleSwitch>("Show archive indicator");
+        var archiveFixture = new Game { Title = "Archived portrait", Archive = new GameArchiveRecord() };
+        Require(archiveIndicator.IsChecked == true && BuildGameCard(archiveFixture).IsArchived,
+            "The archive badge did not default on.");
+        archiveIndicator.IsChecked = false;
+        Require(!BuildGameCard(archiveFixture).IsArchived && archiveFixture.Archive != null,
+            "Hiding the archive badge changed the archive or left the badge on.");
+        archiveIndicator.IsChecked = true;
         var modIndicator = Setting<ToggleSwitch>("Show mod indicator");
         var tilePlaytime = Setting<ToggleSwitch>("Show playtime caption");
         var tileFixture = new Game { Title = "Modded portrait", IsModded = true, PlaySeconds = 120 };
@@ -322,6 +387,9 @@ internal sealed partial class Launcher
             "About did not use the Stable channel for the existing profile.");
         await ChoosePreference(channel, "Next preview");
         Require(_store.Load().Preferences.UsePreviewUpdates, "Choosing Next did not save the channel.");
+        await ChoosePreference(channel, "Hotfix");
+        Require(_store.Load().Preferences.UpdateChannel == ReleaseChannel.Hotfix && !_store.Load().Preferences.UsePreviewUpdates,
+            "Choosing Hotfix did not save the channel or clear the preview opt-in.");
         foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
         {
             (Width, Height) = size;
@@ -335,7 +403,7 @@ internal sealed partial class Launcher
             await WaitFor(() => !channelMenu.IsOpen, "The channel picker did not close.");
         }
         await ChoosePreference(channel, "Stable");
-        Require(!_store.Load().Preferences.UsePreviewUpdates, "Returning to Stable did not clear the preview opt-in.");
+        Require(_store.Load().Preferences.UpdateChannel == ReleaseChannel.Stable, "Returning to Stable did not clear the Hotfix opt-in.");
         var newerVersion = new Version(version.Major, version.Minor, version.Build + 1);
         var newerTag = $"v{newerVersion}";
         var earlierResult = _updateResult;
@@ -399,6 +467,71 @@ internal sealed partial class Launcher
             var heading = AboutRuns().Single(run => run.Text == "Library and game details");
             Require(body.FontWeight == FontWeight.Normal && body.FontFamily == FontFamily && heading.FontWeight == FontWeight.SemiBold,
                 $"Release note typography was {body.FontFamily.Name} {body.FontWeight} for body text and {heading.FontWeight} for the heading.");
+        }
+    }
+
+    private async Task VerifyTitleAudioLayout(string preview)
+    {
+        var originalSize = (Width, Height);
+        var volume = TitleAudio.Children.OfType<Slider>().Single();
+        var speaker = (SymbolIcon)TitleAudio.Children.OfType<Button>().Single().Content!;
+        try
+        {
+            foreach (var width in new[] { 730, 1230, 1600 })
+            {
+                Width = width;
+                await Task.Delay(65);
+                UpdateLayout();
+                var thumb = volume.GetVisualDescendants().OfType<Thumb>().Single();
+                var thumbCenter = thumb.TranslatePoint(new Rect(thumb.Bounds.Size).Center, TitleAudio);
+                var speakerCenter = speaker.TranslatePoint(new Rect(speaker.Bounds.Size).Center, TitleAudio);
+                CaptureControl(TitleAudio, Path.Combine(Path.GetDirectoryName(preview)!, $"title-audio-{width}.png"));
+                Require(thumb.Bounds.Width is >= 9 and <= 11 && thumb.Bounds.Height is >= 9 and <= 11 &&
+                    thumbCenter is { } thumbPoint && speakerCenter is { } speakerPoint && Math.Abs(thumbPoint.Y - speakerPoint.Y) <= 1,
+                    $"The title-bar thumb at {width} DIPs was {thumb.Bounds.Size}, centred at {thumbCenter}, against speaker {speakerCenter}.");
+            }
+        }
+        finally
+        {
+            (Width, Height) = originalSize;
+            UpdateLayout();
+        }
+    }
+
+    private async Task VerifyThemeMusicVisualiser(string preview)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var devices = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+        if (!devices.HasDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia)) return;
+
+        var prefs = _library.Preferences;
+        var previous = (prefs.EnableThemeMusicVisualizer, prefs.ThemeMusicVisualizerStrength, prefs.ReduceMotion);
+        var size = (Width, Height);
+        try
+        {
+            prefs.EnableThemeMusicVisualizer = true;
+            prefs.ThemeMusicVisualizerStrength = 100;
+            prefs.ReduceMotion = false;
+            _themeMusic.Configure(.12f, false, 0, fadeInMilliseconds: 0);
+            var sample = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone.mp3");
+            Require(PlayThemeMusic(sample), "The fixture could not play the visualiser sample.");
+            await WaitFor(() => ThemeMusicGlow.Opacity > .003, "The backdrop did not respond to theme audio.");
+            foreach (var width in new[] { 730, 1230, 1600 })
+            {
+                Width = width;
+                await Task.Delay(50);
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"game-audio-visualiser-{width}.png"));
+            }
+            prefs.ReduceMotion = true;
+            RefreshThemeVisualizer();
+            Require(ThemeMusicGlow.Opacity == 0, "Reduce Motion did not suppress the backdrop visualiser.");
+        }
+        finally
+        {
+            (Width, Height) = size;
+            (prefs.EnableThemeMusicVisualizer, prefs.ThemeMusicVisualizerStrength, prefs.ReduceMotion) = previous;
+            StopThemeMusic();
+            ConfigureThemeAudio();
         }
     }
 
@@ -1132,7 +1265,7 @@ internal sealed partial class Launcher
                 Content = new StringContent(JsonSerializer.Serialize(new
                 {
                     tag_name = tag,
-                    prerelease = tag.Contains("-next.", StringComparison.Ordinal),
+                    prerelease = tag.Contains("-next.", StringComparison.Ordinal) || tag.Contains("-hotfix.", StringComparison.Ordinal),
                     body = markdown
                 }))
             });

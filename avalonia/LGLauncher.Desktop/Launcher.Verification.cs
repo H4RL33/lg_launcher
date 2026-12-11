@@ -34,6 +34,7 @@ internal sealed partial class Launcher
             ArchivedGames.ItemCount == _library.Games.Count(game => game.Archive != null), "The sidebar did not load all games.");
         if (_library.Preferences.InterfaceFont is { } savedFont)
             Require(FontFamily.Name == savedFont, "The persisted interface font was not applied.");
+        if (legacyFixture && OperatingSystem.IsWindows()) await VerifyTitleAudioLayout(preview);
         if (!legacyFixture)
         {
             var softwareRendering = OperatingSystem.IsWindows() && _library.Preferences.DisableHardwareRendering;
@@ -45,10 +46,9 @@ internal sealed partial class Launcher
                     "Restarting with hardware rendering disabled still exposed GPU rendering.");
             }
             StartWatcher();
-            Require(ManageLibraryWatch.IsEffectivelyVisible &&
-                AutomationProperties.GetName(ManageLibraryWatch) == "Manage library folder" &&
-                Equals(ToolTip.GetTip(ManageLibraryWatch), _library.Folder ?? "Choose a library folder"),
-                "The existing watched folder setting did not render.");
+            Require(_store.Load().Folder == _library.Folder &&
+                (_watcher != null) == Directory.Exists(_library.Folder),
+                "The existing library directory setting did not survive startup.");
             if (_library.Games.FirstOrDefault() is { } existing)
             {
                 SelectGame(existing);
@@ -265,24 +265,47 @@ internal sealed partial class Launcher
             {"tag_name":"v99.6.0-next.65535","prerelease":true}
             """;
         var previewFeed = $"[{previewAsset},{otherReleases}]";
-        var previewResult = UpdateFeed.Read(previewFeed, new Version(99, 2, 0, 9), includePreviews: true);
+        var previewResult = UpdateFeed.Read(previewFeed, new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(!UpdateFeed.Read(previewAsset, new Version(99, 1, 0)).UpdateAvailable &&
             previewResult.AvailableRelease?.Version == new Version(99, 2, 0, 10) &&
             previewResult.Installer?.Length == 123 && previewResult.SetupInstaller?.Length == 456 &&
-            !UpdateFeed.Read(previewFeed, new Version(99, 2, 0), includePreviews: true).UpdateAvailable &&
-            UpdateFeed.Read($"[{previewAsset},{asset}]", new Version(99, 2, 0, 10), includePreviews: true).AvailableRelease?.Version == new Version(99, 2, 0) &&
+            !UpdateFeed.Read(previewFeed, new Version(99, 2, 0), channel: ReleaseChannel.Next).UpdateAvailable &&
+            UpdateFeed.Read($"[{previewAsset},{asset}]", new Version(99, 2, 0, 10), channel: ReleaseChannel.Next).AvailableRelease?.Version == new Version(99, 2, 0) &&
             UpdateFeed.Read(asset, new Version(99, 2, 0, 10)).UpdateAvailable &&
             !UpdateFeed.Read(asset, new Version(99, 2, 1, 1)).UpdateAvailable,
             "The release channel accepted the wrong tags or packages, or did not preserve forward-only updates.");
+        var firstHotfix = new Version(99, 2, 0, 32768);
+        Require(UpdateFeed.ReleaseTag(firstHotfix) == "v99.2.0-hotfix.1" &&
+            UpdateFeed.Compare(firstHotfix, new Version(99, 2, 0)) > 0 &&
+            UpdateFeed.Compare(new Version(99, 2, 1), firstHotfix) > 0,
+            "Hotfix builds must supersede the Stable build of the same version and yield to a newer Stable build.");
+        var hotfixAsset = previewAsset.Replace("-next.10", "-hotfix.1").Replace("99.2.0.10.exe", "99.2.0.32768.exe");
+        var secondHotfix = hotfixAsset.Replace("-hotfix.1", "-hotfix.2").Replace("99.2.0.32768.exe", "99.2.0.32769.exe");
+        var hotfixFeed = $"[{previewAsset},{asset},{hotfixAsset},{secondHotfix}]";
+        Require(UpdateFeed.Read(hotfixFeed, new Version(99, 2, 0), ReleaseChannel.Hotfix).SetupInstaller?.Version ==
+                new Version(99, 2, 0, 32769) &&
+            UpdateFeed.Read($"[{hotfixAsset}]", new Version(99, 2, 0), ReleaseChannel.Hotfix).SetupInstaller?.Version == firstHotfix &&
+            !UpdateFeed.Read($"[{hotfixAsset}]", new Version(99, 2, 0), ReleaseChannel.Next).UpdateAvailable &&
+            !UpdateFeed.Read(hotfixAsset, new Version(99, 2, 0)).UpdateAvailable &&
+            !UpdateFeed.Read(hotfixFeed, new Version(99, 2, 0, 32769), ReleaseChannel.Hotfix).UpdateAvailable,
+            "The Hotfix channel selected the wrong package or leaked into another channel.");
+        var laterStable = asset.Replace("v99.2.0", "v99.2.1");
+        Require(UpdateFeed.Read($"[{hotfixAsset},{laterStable}]", firstHotfix, ReleaseChannel.Hotfix).AvailableRelease?.Version ==
+                new Version(99, 2, 1) &&
+            !UpdateFeed.Read($"[{previewAsset.Replace("99.2.0", "99.3.0")}]", firstHotfix, ReleaseChannel.Hotfix).UpdateAvailable &&
+            !UpdateFeed.Read($"[{hotfixAsset.Replace("-hotfix.1", "-hotfix.32768")}]", firstHotfix, ReleaseChannel.Hotfix).UpdateAvailable &&
+            !UpdateFeed.Read($"[{hotfixAsset.Replace("\"prerelease\":true", "\"prerelease\":false")}]", new Version(99, 2, 0),
+                ReleaseChannel.Hotfix).UpdateAvailable,
+            "Hotfix did not yield to a newer Stable build or accepted an invalid or preview tag.");
         var brandedPreviewAsset = previewAsset.Replace("LG-Launcher", "Loosey-Launcher");
         var combinedPreviewAsset = previewAsset.Replace("]}", "," + brandedPreviewAsset.Split('[', 2)[1]);
-        var brandedResult = UpdateFeed.Read($"[{combinedPreviewAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        var brandedResult = UpdateFeed.Read($"[{combinedPreviewAsset}]", new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(brandedResult.Installer?.Url.Segments[^1] == "Loosey-Launcher.exe" &&
             brandedResult.SetupInstaller?.Url.Segments[^1] == "Loosey-Launcher-Setup-99.2.0.10.exe",
             "The updater did not prefer the new portable and Setup asset names when legacy aliases were listed first.");
         var invalidBrandedAsset = combinedPreviewAsset.Replace(
             "releases/download/v99.2.0-next.10/Loosey-Launcher", "releases/download/v99.2.0-next.9/Loosey-Launcher");
-        var fallbackResult = UpdateFeed.Read($"[{invalidBrandedAsset}]", new Version(99, 2, 0, 9), includePreviews: true);
+        var fallbackResult = UpdateFeed.Read($"[{invalidBrandedAsset}]", new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(fallbackResult.Installer?.Url.Segments[^1] == "LG-Launcher.exe" &&
             fallbackResult.SetupInstaller?.Url.Segments[^1] == "LG-Launcher-Setup-99.2.0.10.exe",
             "The updater did not fall back to valid legacy assets when the branded URLs were invalid.");
@@ -293,7 +316,7 @@ internal sealed partial class Launcher
                 "browser_download_url":"https://github.com/H4RL33/lg_launcher/releases/download/v99.2.0-next.10/Loosey-Launcher-Setup-99.2.0.10.exe"
             }]}]
             """;
-        var setupOnlyResult = UpdateFeed.Read(setupOnlyPreview, new Version(99, 2, 0, 9), includePreviews: true);
+        var setupOnlyResult = UpdateFeed.Read(setupOnlyPreview, new Version(99, 2, 0, 9), channel: ReleaseChannel.Next);
         Require(setupOnlyResult.UpdateAvailable && setupOnlyResult.SetupInstaller?.Length == 456 &&
             setupOnlyResult.Installer == null, "The installer-only preview was not offered to installed launchers.");
         using (var client = new HttpClient(new ReleaseFixture()))
@@ -302,11 +325,24 @@ internal sealed partial class Launcher
             Require(check.UpdateAvailable && check.ReleasePage?.AbsoluteUri == "https://github.com/H4RL33/lg_launcher/releases/tag/v99.2.0",
                 "The official update check did not link to the expected GitHub release.");
         }
-        using (var client = new HttpClient(new ReleaseFixture(includePreviews: true)))
+        using (var client = new HttpClient(new ReleaseFixture(ReleaseChannel.Next)))
         {
-            var check = await UpdateFeed.Check(CancellationToken.None, client, includePreviews: true);
+            var check = await UpdateFeed.Check(CancellationToken.None, client, channel: ReleaseChannel.Next);
             Require(check.UpdateAvailable && check.ReleasePage?.AbsoluteUri == "https://github.com/H4RL33/lg_launcher/releases/tag/v99.2.0-next.10",
                 "The Next update check did not link to the expected prerelease.");
+        }
+
+        using (var client = new HttpClient(new HotfixReleaseFixture()))
+        {
+            var check = await UpdateFeed.Check(CancellationToken.None, client, channel: ReleaseChannel.Hotfix);
+            Require(check.AvailableRelease?.Version == firstHotfix,
+                "The Hotfix check missed a published revision or accepted a newer unpublished tag.");
+        }
+        using (var client = new HttpClient(new HotfixReleaseFixture(failReferences: true)))
+        {
+            var check = await UpdateFeed.Check(CancellationToken.None, client, channel: ReleaseChannel.Hotfix);
+            Require(check.AvailableRelease?.Version == new Version(99, 2, 0),
+                "The Hotfix check discarded the available Stable update when the references endpoint failed.");
         }
 
         Require(_watcher != null, "The existing watched folder did not start.");
@@ -315,8 +351,7 @@ internal sealed partial class Launcher
         Require(Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop &&
             _startupComplete && desktop.MainWindow == this && !desktop.Windows.OfType<StartupWindow>().Any() &&
             AutomationProperties.GetName(OpenReviews) == "1 item for review" &&
-            Grid.GetColumn(ManageLibraryWatch) == 0 &&
-            Grid.GetColumn(ManageLibraryWatch) < Grid.GetColumn(OpenReviews) && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
+            Grid.GetColumn(OpenReviews) == 0 && Grid.GetColumn(OpenReviews) < Grid.GetColumn(GameCount),
             "Startup did not complete or the status line is out of order.");
         await VerifyLibraryScanOperations(Path.GetDirectoryName(preview)!);
 
@@ -410,16 +445,39 @@ internal sealed partial class Launcher
         _motion = false;
         ResetArtworkParallax(immediate: true);
         Classes.Remove("lg-motion");
-        Details.ContextMenu!.Placement = PlacementMode.Center;
-        Details.ContextMenu.Open(Details);
-        Require(((FrostedContextMenu)Details.ContextMenu).RevealProgress == 1,
-            "The artwork menu animated with motion disabled.");
-        VerifyMenuTheme(Details.ContextMenu, Path.Combine(Path.GetDirectoryName(preview)!, "artwork-menu.png"));
-        Require(Details.ContextMenu.Items.OfType<MenuItem>().Count(item => item.Icon is SymbolIcon) == 3,
-            "The artwork menu did not show an icon for each action.");
-        Details.ContextMenu.Close();
-        Require(!Details.ContextMenu.IsOpen, "The artwork menu animated its close with motion disabled.");
-        Details.ContextMenu.Placement = PlacementMode.Pointer;
+        var artworkMenu = (FrostedContextMenu)Details.ContextMenu!;
+        artworkMenu.Placement = PlacementMode.Center;
+        var originalWindowSize = (Width, Height);
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            using var artworkPointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            var backdropPoint = Details.TranslatePoint(new Point(Details.Bounds.Width * .45, 80), this)!.Value;
+            var rightClick = new PointerReleasedEventArgs(Details, artworkPointer, this, backdropPoint, 0,
+                new PointerPointProperties(), KeyModifiers.None, MouseButton.Right);
+            Details.RaiseEvent(new ContextRequestedEventArgs(rightClick) { RoutedEvent = ContextRequestedEvent });
+            Require(artworkMenu.IsOpen, "Right-clicking the backdrop did not open the artwork menu.");
+            Require(artworkMenu.RevealProgress == 1, "The artwork menu animated with motion disabled.");
+            var captures = Path.GetDirectoryName(preview)!;
+            VerifyMenuTheme(artworkMenu, Path.Combine(captures, $"artwork-menu-{size.Item1}.png"));
+            Require(artworkMenu.Items.OfType<MenuItem>().Count(item => item.Icon is SymbolIcon) == 3,
+                "The artwork menu did not show an icon for each action.");
+            var more = artworkMenu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Header, "More"));
+            Require(more != null && artworkMenu.Items[^2] is Separator && ReferenceEquals(artworkMenu.Items[^1], more) &&
+                more.Items.OfType<MenuItem>().Select(item => item.Header)
+                    .SequenceEqual(gameMenu.Items.OfType<MenuItem>().Select(item => item.Header)),
+                "The artwork menu did not offer the same game actions as the three-dot menu.");
+            more!.IsSubMenuOpen = true;
+            await WaitFor(() => more.GetVisualDescendants().OfType<Popup>().Any(popup =>
+                popup.IsOpen && popup.Child is { Bounds.Width: > 0 }), "The artwork submenu did not open.");
+            var submenuPopup = more.GetVisualDescendants().OfType<Popup>().Single(popup => popup.IsOpen);
+            CaptureControl(submenuPopup.Child!, Path.Combine(captures, $"artwork-submenu-{size.Item1}.png"));
+            artworkMenu.Close();
+            Require(!artworkMenu.IsOpen && !more.IsSubMenuOpen, "The artwork menu or its submenu remained open.");
+        }
+        (Width, Height) = originalWindowSize;
+        artworkMenu.Placement = PlacementMode.Pointer;
         await VerifyLauncherModals(game, preview);
         Capture(preview);
         SearchBox.Text = "genre: racing";
@@ -1168,11 +1226,78 @@ internal sealed partial class Launcher
             Require(Math.Abs(ContentScroll.Extent.Height - extent) < 1, "Realizing Home rows moved the scroll extent.");
         }
         Capture(Path.Combine(previews, "home-library-buffer.png"));
+        await VerifyHomeMenuDismissal(library, viewport, previews);
         library.ScrollIntoView(rows.Length - 1);
         await WaitFor(() => library.ContainerFromIndex(rows.Length - 1) is { } last &&
             last.TranslatePoint(default, viewport) is { } origin && origin.Y >= -1 &&
             origin.Y + last.Bounds.Height <= viewport.Bounds.Height + 1,
             "A request to bring the last virtualized Home row into view did not reach that row.");
+    }
+
+    private async Task VerifyHomeMenuDismissal(ItemsControl library, ScrollContentPresenter viewport, string previews)
+    {
+        var header = PageBody.Children.OfType<Grid>().Single(grid => grid.Name == "HomeLibraryHeader");
+        var sortButton = header.GetVisualDescendants().OfType<Button>().First(button => button.Focusable);
+        Require(sortButton.Focus(NavigationMethod.Tab), "The Home sort button did not take focus before scrolling.");
+        ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y * .65);
+        UpdateLayout();
+        var offset = ContentScroll.Offset.Y;
+        var tile = HomeLibraryTiles(library).First(item =>
+            item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), viewport) is { Y: > 25 } point &&
+            point.Y < viewport.Bounds.Height - 25);
+        var card = (GameCard)tile.Child!;
+        var click = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), this)!.Value;
+        var away = viewport.TranslatePoint(new Point(4, viewport.Bounds.Height * .6), this)!.Value;
+        var menu = (FrostedContextMenu)card.ContextMenu!;
+        var focusTrace = new List<string>();
+        using var mouse = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        AddHandler(GotFocusEvent, TraceFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(RequestBringIntoViewEvent, TraceReveal, RoutingStrategies.Bubble, handledEventsToo: true);
+        try
+        {
+            var rightClick = new PointerReleasedEventArgs(card, mouse, this, click, 0,
+                new PointerPointProperties(), KeyModifiers.None, MouseButton.Right);
+            card.RaiseEvent(new ContextRequestedEventArgs(rightClick) { RoutedEvent = ContextRequestedEvent });
+            await WaitFor(() => menu.IsOpen && menu.RevealProgress == 1,
+                "Right-clicking a scrolled Home tile did not open its menu.");
+            var overlay = this.GetVisualDescendants().OfType<Control>()
+                .Single(layer => layer.IsVisible && layer.GetType().Name == "LightDismissOverlayLayer");
+            overlay.RaiseEvent(new PointerPressedEventArgs(overlay, mouse, this, away, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+            await WaitFor(() => !menu.IsOpen, "Clicking outside the Home tile menu did not dismiss it.");
+            UpdateLayout();
+            Require(Math.Abs(ContentScroll.Offset.Y - offset) < 1,
+                $"Dismissing a Home tile menu moved the page from {offset:0} to {ContentScroll.Offset.Y:0}. {String.Join("; ", focusTrace)}");
+            Require(sortButton.IsFocused && ContentScroll.BringIntoViewOnFocusChange,
+                "The Home tile menu did not restore focus or normal keyboard scrolling.");
+            Capture(Path.Combine(previews, "home-library-menu-dismissed.png"));
+
+            var tileButton = card.GetVisualDescendants().OfType<Button>().First();
+            Require(tileButton.Focus(NavigationMethod.Tab), "A Home tile did not accept keyboard focus.");
+            card.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = ContextRequestedEvent });
+            await WaitFor(() => menu.IsOpen, "The focused Home tile did not open its keyboard context menu.");
+            Require(ContentScroll.BringIntoViewOnFocusChange, "A keyboard-invoked Home tile menu disabled keyboard scrolling.");
+            menu.Close();
+            await WaitFor(() => !menu.IsOpen, "The Home keyboard context menu did not close.");
+        }
+        finally
+        {
+            RemoveHandler(GotFocusEvent, TraceFocus);
+            RemoveHandler(RequestBringIntoViewEvent, TraceReveal);
+            if (menu.IsOpen) menu.Close();
+        }
+
+        void TraceFocus(object? sender, FocusChangedEventArgs args)
+        {
+            if (args.Source is Control control)
+                focusTrace.Add($"focus {control.GetType().Name} {AutomationProperties.GetName(control)} ({args.NavigationMethod}, {ContentScroll.Offset.Y:0})");
+        }
+
+        void TraceReveal(object? sender, RequestBringIntoViewEventArgs args)
+        {
+            if (args.Source is Control control)
+                focusTrace.Add($"reveal {control.GetType().Name} {AutomationProperties.GetName(control)} ({ContentScroll.Offset.Y:0})");
+        }
     }
 
     private async Task VerifyHomeLibraryRightEdge(ItemsControl library, string previews)
@@ -2337,10 +2462,17 @@ internal sealed partial class Launcher
         Require(reset.IsEffectivelyEnabled, "Re-enabling automatic updates left the reset row disabled.");
         reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+        var previousDirectory = _library.Folder;
+        _library.Folder = null;
         var prompts = ShowFirstUsagePrompts();
         UpdateLayout();
         var accept = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "I understand"));
         accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Skip for now")),
+            "First launch did not offer the game library directory.");
+        Capture(Path.Combine(Path.GetDirectoryName(preview)!, "first-usage-library-directory.png"));
+        DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Skip for now"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (UpdateInstaller.SupportsAutomaticUpdates)
         {
             await WaitFor(() => DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Keep manual updates")),
@@ -2350,6 +2482,10 @@ internal sealed partial class Launcher
         }
         Require(await prompts && _store.Load().UsageNoticeAccepted && !_store.Load().Preferences.AutomaticUpdates,
             "The first-usage prompts did not save the new choices.");
+        Require(_store.Load().Folder == null && await ShowFirstUsagePrompts() && !DialogHost.HasModal,
+            "Skipping the library directory was not saved as a completed first launch.");
+        _library.Folder = previousDirectory;
+        Require(Save(), "Could not restore the fixture library directory.");
     }
 
     private async Task VerifyTextFieldHover(TextBox field, string preview)
@@ -2423,17 +2559,43 @@ internal sealed partial class Launcher
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    private sealed class ReleaseFixture(bool includePreviews = false) : HttpMessageHandler
+    private sealed class HotfixReleaseFixture(bool failReferences = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var endpoint = includePreviews ? "?per_page=20" : "/latest";
+            var status = System.Net.HttpStatusCode.OK;
+            var content = request.RequestUri?.AbsolutePath switch
+            {
+                "/repos/H4RL33/lg_launcher/releases/latest" => """{"tag_name":"v99.2.0"}""",
+                "/repos/H4RL33/lg_launcher/git/matching-refs/tags/v99.2.0-hotfix" => """
+                    [{"ref":"refs/tags/v99.2.0-hotfix.1"},{"ref":"refs/tags/v99.2.0-hotfix.2"},
+                     {"ref":"refs/tags/v99.2.0-hotfix.32768"}]
+                    """,
+                "/repos/H4RL33/lg_launcher/releases/tags/v99.2.0-hotfix.1" =>
+                    """{"tag_name":"v99.2.0-hotfix.1","prerelease":true}""",
+                "/repos/H4RL33/lg_launcher/releases/tags/v99.2.0-hotfix.2" => null,
+                _ => throw new InvalidOperationException("The Hotfix check requested an unexpected endpoint.")
+            };
+            if (content == null) status = System.Net.HttpStatusCode.NotFound;
+            if (failReferences && request.RequestUri?.AbsolutePath.Contains("/git/", StringComparison.Ordinal) == true)
+                status = System.Net.HttpStatusCode.ServiceUnavailable;
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(content ?? "") });
+        }
+    }
+
+    private sealed class ReleaseFixture(ReleaseChannel channel = ReleaseChannel.Stable) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var recent = request.RequestUri?.Query == "?per_page=20";
+            var endpoint = recent ? "?per_page=20" : "/latest";
             Require(request.Method == HttpMethod.Get &&
+                recent == (channel == ReleaseChannel.Next) &&
                 request.RequestUri?.AbsoluteUri == "https://api.github.com/repos/H4RL33/lg_launcher/releases" + endpoint,
                 "The update check requested the wrong feed.");
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
-                Content = new StringContent(includePreviews
+                Content = new StringContent(recent
                     ? """[{"tag_name":"v99.2.0-next.10","draft":false,"prerelease":true}]"""
                     : """{"tag_name":"v99.2.0","html_url":"https://example.com/release","draft":false,"prerelease":false}""")
             });

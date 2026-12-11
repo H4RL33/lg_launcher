@@ -43,6 +43,7 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFile { get; set; }
         [DataMember(EmitDefaultValue = false)] public string ThemeMusicFileName { get; set; }
         [DataMember(EmitDefaultValue = false)] public ArtworkPosition ArtworkPosition;
+        [DataMember(EmitDefaultValue = false)] public string CustomAccentColour { get; set; }
         [DataMember(EmitDefaultValue = false)] public List<string> Genres { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool ManualGenres { get; set; }
         [DataMember(EmitDefaultValue = false)] public int GenreSteamId { get; set; }
@@ -270,6 +271,8 @@ namespace LGLauncher
         }
     }
 
+    internal enum ReleaseChannel { Stable, Next, Hotfix }
+
     [DataContract]
     internal sealed class LauncherPreferences
     {
@@ -292,12 +295,23 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool EnableArtworkDepth { get; set; }
         [DataMember] public bool UseGameLogos { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool PlayThemeMusic { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? ThemeMusicVolume { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool NormalizeThemeMusic { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string ThemeMusicLoudness { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? ThemeMusicStartDelay { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? ThemeMusicFadeIn { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? ThemeMusicFadeOut { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool EnableThemeMusicReverb { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? ThemeMusicReverbStrength { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool EnableThemeMusicVisualizer { get; set; }
+        [DataMember(EmitDefaultValue = false)] public int? ThemeMusicVisualizerStrength { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisablePlaytimeTracking { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableSocialTools { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableSocialActivitySharing { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTilePlaytime { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HomeReadyToPlayOnly { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool HideTileModIndicator { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool HideTileArchiveIndicator { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableDownloadArtworkBlur { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? DownloadArtworkBlurStrength { get; set; }
         [DataMember(EmitDefaultValue = false)] public int? TileColumns { get; set; }
@@ -321,6 +335,17 @@ namespace LGLauncher
         [DataMember(EmitDefaultValue = false)] public bool DisableCaptureShutterSound { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AutomaticUpdates { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool UsePreviewUpdates { get; set; }
+        [DataMember(EmitDefaultValue = false)] public bool UseHotfixUpdates { get; set; }
+
+        internal ReleaseChannel UpdateChannel
+        {
+            get => UseHotfixUpdates ? ReleaseChannel.Hotfix : UsePreviewUpdates ? ReleaseChannel.Next : ReleaseChannel.Stable;
+            set
+            {
+                UseHotfixUpdates = value == ReleaseChannel.Hotfix;
+                UsePreviewUpdates = value == ReleaseChannel.Next;
+            }
+        }
         [DataMember(EmitDefaultValue = false)] public bool DisableContributionReminders { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool AlwaysOpenMagnetLinks { get; set; }
         [DataMember(EmitDefaultValue = false)] public bool DisableWebAdBlocker { get; set; }
@@ -427,10 +452,10 @@ namespace LGLauncher
 
         public string ThemeMusicPath(string fileName)
         {
-            if (fileName == null || fileName.Length != 36) return null;
+            if (fileName == null || (fileName.Length != 36 && fileName.Length != 37)) return null;
             var extension = fileName.Substring(32);
             Guid id;
-            return (extension == ".mp3" || extension == ".wav") &&
+            return (extension == ".mp3" || extension == ".wav" || extension == ".opus") &&
                 Guid.TryParseExact(fileName.Substring(0, 32), "N", out id) &&
                 fileName == id.ToString("N") + extension
                 ? Path.Combine(Path.GetDirectoryName(file), "music", fileName)

@@ -1,6 +1,6 @@
 # Application shell and startup
 
-The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. The watched-folder indicator opens Library folder management. Items for review beside it opens Discoveries. [Footer fly-outs](operations.md)
+The footer's Notifications and Operations icons open a shared fly-out while the current page stays in place. Items for review opens Discoveries. Manage the game library directory in Storage. [Footer fly-outs](operations.md)
 
 [Desktop source index](README.md)
 
@@ -9,6 +9,8 @@ The footer's Notifications and Operations icons open a shared fly-out while the 
 The Windows build bundles ONNX Runtime and DirectML for the opt-in artwork depth feature and embeds their licenses and notices directly from the pinned NuGet packages. The model file is fetched on demand into the user profile. [Artwork depth pipeline](steam.md#avalonialglauncherdesktopartworkdepthcs)
 
 Defines the desktop executable, assembly version, linked core sources, and embedded resources. It embeds the OptiScaler catalog, references the 7z reader, the Markdig release-notes parser, and the experimental web and transfer packages, and marks single-file publishes as eligible for the in-app updater. The Setup upgrade smoke harness uses `SetupFixtureAppId` to build disposable bundles for its unique per-user registration.
+
+NAudio.Wasapi `3.3.0` provides Windows media decoding and playback, with its sample processing dependency included in single-file builds. [Theme music player](steam.md#avalonialglauncherdesktopthememusicplayercs)
 
 The project embeds its MIT license as `LGLauncher.LICENSE.txt`, so the portable executable and the executable installed by Windows Setup carry the notice. [Project license](../../../LICENSE)
 
@@ -39,9 +41,9 @@ Retains the upstream notice for Markdig. The Desktop project embeds it alongside
 
 ## `avalonia/LGLauncher.Desktop/ThemeAudio.LICENSE.txt`
 
-Bundles the upstream license notices for NVorbis, Concentus.Oggfile, and Concentus in the portable launcher. The Desktop project includes these dependencies for Ogg Vorbis and Opus imports.
+Bundles the upstream license notices for NVorbis, Concentus.Oggfile, Concentus, NAudio.Wasapi, and NAudio.Core in the portable launcher. The Desktop project includes these dependencies for Ogg Vorbis and Opus import and Windows theme music playback.
 
-[Audio decoder licenses](../../../avalonia/LGLauncher.Desktop/ThemeAudio.LICENSE.txt)
+[Theme audio licenses](../../../avalonia/LGLauncher.Desktop/ThemeAudio.LICENSE.txt)
 
 ## `avalonia/LGLauncher.Desktop/Program.cs`
 
@@ -97,7 +99,7 @@ The Profile heading uses the full-width title style with a compact pencil action
 
 ## `avalonia/LGLauncher.Desktop/Launcher.axaml.cs`
 
-Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed stable or Next preview tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
+Coordinates the main window. Its constructor wires the shared shell and initializes services from the loaded profile. The window title displays Loosey Launcher and the installed Stable, Next, or Hotfix tag. It owns startup and disposal hooks. When the usage notice is pending, startup runs the first-usage prompts before allowing automatic installation. The render dispatcher selects page content, updates the sidebar lists and their selections, builds game cards and collection member grids, and updates Discoveries and game details. It also starts folder watches, scans local executables, matches games to Steam, and records play sessions.
 
 Home hosts the complete library in a virtualised grid. Home and collection member grids fit the available width up to the saved tile column limit and use the minimum tile width and gaps. The sidebar exposes Home, Collections, Web, and RSS. It displays each archived game in Archived and every other game in Library. The selected game is highlighted in its current section. The status bar leads to Discoveries. The window stops transfers and releases browser controllers when it closes. Game details display playtime according to the saved setting and show Modded status from managed installations.
 
@@ -119,7 +121,7 @@ The status bar bell opens the profile's notification history. The main window di
 
 Starting or ending a tracked game updates the optional gameplay pause for archive operations. [Game archives](archives.md)
 
-Library scans use the same watch and discovery paths at startup, after folder changes, and after filesystem events. Scans wait while a tracked game is running and restart after the last game exits unless canceled. Operations shows one current or most recent library scan. A canceled or superseded scan preserves the last completed discovery list. [Operations](operations.md)
+Library scans use the saved game library directory at startup, after directory changes, and after filesystem events. The directory selection preserves the library, its existing saved path, and discovery exclusions. Storage changes the directory and exposes a rescan action. Discoveries keeps rescan and restore-ignored actions. Scans wait while a tracked game is running and restart after the last game exits unless canceled. Operations shows one current or most recent library scan. A canceled or superseded scan preserves the last completed discovery list. [Operations](operations.md)
 
 `SortCollection` captures each visible page member's position by game before rebuilding the sorted grid. A wrapper applies the resulting translation so `GameCard` keeps its own hover feedback. New grid members appear in place, and changing pages cancels the motion when the old tile hosts detach.
 
@@ -129,6 +131,8 @@ Library scans use the same watch and discovery paths at startup, after folder ch
 [Main window source](../../../avalonia/LGLauncher.Desktop/Launcher.axaml.cs) · [Library](library.md) · [Steam and artwork](steam.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Startup.cs`
+
+About uses the shared preference picker for Stable, Next preview, and Hotfix. Startup checks the saved channel and applies the existing automatic-install preference to all three.
 
 Coordinates the initial library scan, update check, and splash progress. The splash progress indicator uses the profile's default accent. Startup honours the usage acknowledgement before scanning and allows slow startup tasks to finish after the splash closes. About’s version and update group uses the shared animated picker for **Stable** and **Next preview**. Changing the channel refreshes the check and its release notes. About offers **Install update** for a verified package on a per-user installation and the release page for an earlier machine-wide installation.
 
