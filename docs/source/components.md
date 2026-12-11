@@ -158,7 +158,7 @@ Shared single-line text fields center text and placeholders vertically. Shared t
 
 The `lg-card-progress` variant keeps the shared `lg-progress` sizing and motion and lets the card provide the fill brush.
 
-The `lg-audio-slider` style uses Fluent's Slider interaction and the launcher accent and line brushes for the track and thumb. Desktop uses it for audio effect strength. The `caption-audio` variant centres the track within the title bar and uses a 10 DIP thumb.
+The `lg-audio-slider` style uses Fluent's Slider interaction and the launcher accent and line brushes for the track and thumb. Desktop uses it for audio effect strength. The `caption-audio` variant matches the speaker button's 26 DIP height so their centres align, and uses a 10 DIP thumb.
 
 - **Purpose** — Defines themed text fields, combo boxes, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. Progress and search result transitions run when the host enables motion.
 - **Depends on** — Fluent control templates and named parts, `FrostedContextMenu.cs`, `SymbolIcon.cs`, and the sibling tokens and icons. Desktop supplies runtime font and motion values.

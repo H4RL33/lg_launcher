@@ -38,7 +38,8 @@ internal sealed partial class Launcher
             Classes = { "lg", "quiet" },
             Height = 26,
             MinHeight = 0,
-            Padding = new(5, 2),
+            Padding = new(5, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
         Click(toggle, () => SetThemeMusicEnabled(!prefs.PlayThemeMusic));
