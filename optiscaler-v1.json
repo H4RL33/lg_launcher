@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 7,
-  "revision": "7cd977e02fbf0f44d034db54c07740146444c20e",
+  "version": 8,
+  "revision": "7a0d3d5811ffd6e751cd916affbf160da39856ef",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -280,7 +280,7 @@
     {"title":"GUILTY GEAR -STRIVE-","steamId":0,"status":"Notes","page":"Luma-Unreal-Engine-Luma-UE","inputs":"DLSS","note":"The wiki lists this game under the Luma Unreal Engine mod. AA does not work in character selection screen, In-game: AA \"Temporal Anti Aliasing\", Requires extra Engine.ini commands, check Luma UE table"},
     {"title":"Gungrave G.O.R.E","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"Gun Jam","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
-    {"title":"Guns of Eschaton Demo","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
+    {"title":"Guns of Eschaton","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"GYLT","steamId":0,"status":"Reported","page":"","inputs":"FSR2","note":""},
     {"title":"Half Sword","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"Halo: Campaign Evolved","steamId":0,"status":"Reported","page":"Halo-Campaign-Evolved","inputs":"DLSS, FSR3, XeSS","note":""},
