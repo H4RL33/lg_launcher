@@ -520,8 +520,11 @@ internal sealed partial class Launcher
         ArtworkTools.CancelCommand!.Execute(null);
         VerifyDetail(game);
 
-        SearchBox.Focus();
+        // The artwork editor just restored the search field. Exercise result navigation
+        // independently of native focus timing, as the typing delay is covered above.
+        UpdateLayout();
         SearchBox.Text = older.Title;
+        ShowSearchResults();
         await WaitFor(() => SearchDropdown.IsVisible && SearchResults.ItemCount == 1 &&
             SearchResults.Items[0] is LibraryEntry match && match.Game == older, "The game's title did not open a search result.");
         UpdateLayout();
