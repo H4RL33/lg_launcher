@@ -2612,8 +2612,8 @@ internal sealed partial class Launcher
         Require(reset.IsEffectivelyEnabled, "Re-enabling automatic updates left the reset row disabled.");
         reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-        var previousDirectory = _library.Folder;
-        _library.Folder = null;
+        var previousLibraries = _library.Libraries;
+        _library.SetLibraries(previousLibraries.Where(item => item.IsArchive).ToList());
         var prompts = ShowFirstUsagePrompts();
         UpdateLayout();
         var accept = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "I understand"));
@@ -2632,9 +2632,10 @@ internal sealed partial class Launcher
         }
         Require(await prompts && _store.Load().UsageNoticeAccepted && !_store.Load().Preferences.AutomaticUpdates,
             "The first-usage prompts did not save the new choices.");
-        Require(_store.Load().Folder == null && await ShowFirstUsagePrompts() && !DialogHost.HasModal,
+        var skipped = _store.Load();
+        Require(skipped.Folder == null && !skipped.GameFolders.Any() && await ShowFirstUsagePrompts() && !DialogHost.HasModal,
             "Skipping the library directory was not saved as a completed first launch.");
-        _library.Folder = previousDirectory;
+        _library.SetLibraries(previousLibraries);
         Require(Save(), "Could not restore the fixture library directory.");
     }
 
