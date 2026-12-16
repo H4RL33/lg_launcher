@@ -10,6 +10,7 @@ internal sealed partial class WebTransfers
     private readonly Dictionary<WebTransfer, QbittorrentJob> _qbittorrentJobs = [];
     private readonly ConcurrentDictionary<WebTransfer, string> _incompleteQbittorrentPaths = new();
     private readonly HashSet<WebTransfer> _qbittorrentLocalProbes = [];
+    private readonly Dictionary<WebTransfer, int> _missingQbittorrentPolls = [];
     private readonly SemaphoreSlim _qbittorrentCommands = new(1, 1);
     private readonly CancellationTokenSource _qbittorrentLifetime = new();
     private long _nextQbittorrentPoll;
@@ -152,8 +153,26 @@ internal sealed partial class WebTransfers
                         {
                             var hashes = batch.SelectMany(item => item.Value.Hashes).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                             var torrents = await client.GetAsync(hashes, token);
+                            if (torrents.Any(item => item == null || !QbittorrentTransferSession.IsHash(item.Hash)))
+                                throw new IOException("qBittorrent returned an invalid torrent list.");
                             foreach (var (transfer, job) in batch)
+                            {
+                                if (!torrents.Any(item => MatchesHash(job, item)))
+                                {
+                                    // Allow extra time for newly submitted magnets to appear on the server.
+                                    var misses = _missingQbittorrentPolls.GetValueOrDefault(transfer) + 1;
+                                    _missingQbittorrentPolls[transfer] = misses;
+                                    if (misses >= (job.ContentPath == null ? 8 : 2))
+                                    {
+                                        ForgetQbittorrent(transfer, job);
+                                        continue;
+                                    }
+                                    SuspendQbittorrent(transfer, "Waiting for qBittorrent to confirm this transfer.", offline: false);
+                                    continue;
+                                }
+                                _missingQbittorrentPolls.Remove(transfer);
                                 UpdateQbittorrent(transfer, job, server, FindOwned(job, torrents));
+                            }
                         }
                     }
                     catch (Exception error) when (IsQbittorrentFailure(error))
@@ -203,8 +222,7 @@ internal sealed partial class WebTransfers
             transfer.Snapshot = new(job.Name, transfer.Snapshot.Progress with
             {
                 State = WebDownloadState.Failed,
-                Detail = job.Submitted ? "The launcher-owned torrent is missing from qBittorrent."
-                    : "The submission could not be confirmed. Remove this row before retrying.",
+                Detail = "The torrent no longer has this launcher's ownership tag.",
             });
             return;
         }
@@ -297,10 +315,16 @@ internal sealed partial class WebTransfers
         }
     }
 
-    private static void QbittorrentUnavailable(WebTransfer transfer, string detail)
+    private void QbittorrentUnavailable(WebTransfer transfer, string detail)
+    {
+        _missingQbittorrentPolls.Remove(transfer);
+        SuspendQbittorrent(transfer, detail, offline: true);
+    }
+
+    private static void SuspendQbittorrent(WebTransfer transfer, string detail, bool offline)
     {
         transfer.RemoteCommandsAvailable = false;
-        transfer.RemotePollingFailed = true;
+        transfer.RemotePollingFailed = offline;
         transfer.LocalTargetAvailable = false;
         transfer.RemoteLocalIssue = null;
         transfer.Snapshot = transfer.Snapshot with
@@ -348,13 +372,19 @@ internal sealed partial class WebTransfers
                 throw new IOException("The qBittorrent server or payload path could not be verified. Remove can keep the files.");
         }
         if (torrent != null) await client.CommandAsync("delete", torrent.Hash, deleteFiles, token);
+        ForgetQbittorrent(transfer, job);
+    });
+
+    private void ForgetQbittorrent(WebTransfer transfer, QbittorrentJob job)
+    {
         qbittorrent?.Remove(job);
+        _missingQbittorrentPolls.Remove(transfer);
         _qbittorrentJobs.Remove(transfer);
         _incompleteQbittorrentPaths.TryRemove(transfer, out _);
         transfer.ReleaseCommands();
         _items.Remove(transfer);
         if (!_stopping) Added?.Invoke();
-    });
+    }
 
     private static bool CanDeleteQbittorrentFiles(QbittorrentJob job, QbittorrentTorrent? torrent, QbittorrentServer server) =>
         torrent != null && job.ContentPath is { } contentPath &&

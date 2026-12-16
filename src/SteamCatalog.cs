@@ -240,6 +240,12 @@ namespace LGLauncher
                 var tried = new HashSet<string>(StringComparer.Ordinal);
                 Func<byte[], bool> valid = bytes => bytes.Take(PngSignature.Length).SequenceEqual(PngSignature);
                 var found = await TrySaveArtwork(path, LibraryLogoUrls(id), tried, client, token, valid, refresh).ConfigureAwait(false);
+                if (!found)
+                {
+                    var key = id.ToString(CultureInfo.InvariantCulture);
+                    var info = await ReadOptionalMetadata("https://api.steamcmd.net/v1/info/" + key, token).ConfigureAwait(false);
+                    found = await TrySaveArtwork(path, VersionedLogoUrls(id, info), tried, client, token, valid, refresh).ConfigureAwait(false);
+                }
                 if (!found && refresh)
                 {
                     var metadata = await ReadLibraryAssetMetadata(id, token).ConfigureAwait(false);
@@ -263,6 +269,25 @@ namespace LGLauncher
                 const string pragmataLogo = "405574ce52d96aaad729fa0fe926db98078e8efb/";
                 yield return app + pragmataLogo + "logo_2x.png";
                 yield return app + pragmataLogo + "logo.png";
+            }
+        }
+
+        internal static IEnumerable<string> VersionedLogoUrls(int id, string json)
+        {
+            var key = id.ToString(CultureInfo.InvariantCulture);
+            var node = ParseMetadata(json);
+            foreach (var field in new[] { "data", key, "common", "library_assets_full", "library_logo" })
+                node = Get(node, field) as Dictionary<string, object>;
+            // The mirror supplies only a relative hash and filename. Build the Steam URL locally.
+            foreach (var size in new[] { "image2x", "image" })
+            {
+                if (Get(node, size) is not Dictionary<string, object> variants) continue;
+                foreach (var file in variants.OrderByDescending(pair => pair.Key == "english").Select(pair => pair.Value).OfType<string>())
+                {
+                    if (!Regex.IsMatch(file, @"\A[0-9a-fA-F]{40}/logo(?:_2x)?\.png\z")) continue;
+                    yield return AssetHost + "store_item_assets/steam/apps/" + key + "/" + file;
+                    break;
+                }
             }
         }
 

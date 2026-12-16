@@ -193,7 +193,7 @@ internal sealed partial class Launcher
                     location.LocalGame, title.Text ?? "", token, client, session, game));
                 if (appId is > 0 and <= int.MaxValue && !_verification && CanFetch)
                     _ = LoadSteamReviews((int)appId, steamReviews, token);
-                var release = game?.ReleaseDate ?? (location.LocalGame?.SteamReleaseDate is { } date ? DateOnly.FromDateTime(date) : null);
+                var release = game?.ReleaseDate ?? (location.LocalGame?.MetadataReleaseDate is { } date ? DateOnly.FromDateTime(date) : null);
                 if (release is { } released) details.Children.Add(Label(released.ToString("D", CultureInfo.CurrentCulture), muted: true));
                 if (!string.IsNullOrWhiteSpace(game?.Description)) details.Children.Add(Label(game.Description));
                 details.Children.Add(steamReviews);

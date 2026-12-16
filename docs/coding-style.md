@@ -32,7 +32,7 @@ Write code so a later maintainer can follow the data, state changes, and failure
 - Use shared controls and theme keys for equivalent UI roles. Keep design tokens and control templates in the component project. Keep library changes, feature commands, and persistence in Desktop.
 - Give icon-only actions an automation name. Preserve keyboard behavior, focus feedback, scaling, text wrapping, motion preferences, and both translucent and solid surfaces where applicable.
 - Prefer named elements when a code-behind contract or test uses them. Verify changes to template selectors or named parts against the project’s pinned Avalonia version.
-- Run the development build and inspect the result at multiple window sizes. Use the [visual verification checklist](../AGENTS.md#verify-ui-changes-visually) to compare styling, typography, spacing, and legibility with the rest of the app.
+- Inspect changed surfaces in the development build at relevant layout boundaries. Use the [visual verification checklist](../AGENTS.md#verify-ui-changes-visually) to compare styling, typography, spacing, and legibility. Skip unrelated capture suites.
 
 ## Scripts, configuration, and documentation
 

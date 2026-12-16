@@ -6,6 +6,15 @@ param(
     [switch]$WebOnly,
     [switch]$TransfersOnly,
     [switch]$ArchivesOnly,
+    [switch]$LibrariesOnly,
+    [switch]$HomeRowOnly,
+    [switch]$RawgOnly,
+    [switch]$ProfileLinksOnly,
+    [switch]$AppearanceOnly,
+    [switch]$WindowsAppsOnly,
+    [switch]$ArtworkOnly,
+    [switch]$AudioOnly,
+    [switch]$CollectionRulesOnly,
     [switch]$QbittorrentOnly,
     [switch]$NotificationsOnly,
     [switch]$SocialOnly,
@@ -76,6 +85,60 @@ function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
     if ($Mode -eq '--verify-existing' -and $before -ne (Get-FileHash -LiteralPath (Join-Path $Data 'library.json')).Hash) {
         throw 'Opening the legacy data changed the library file.'
     }
+}
+
+if ($WindowsAppsOnly) {
+    Test-Library $fixture '--verify-windows-apps' (Join-Path $run 'windows-apps.png')
+    Write-Output "Windows app verification passed. $run"
+    return
+}
+
+if ($AppearanceOnly) {
+    Test-Library $fixture '--verify-appearance' (Join-Path $run 'appearance.png')
+    Write-Output "Appearance verification passed. $run"
+    return
+}
+
+if ($ProfileLinksOnly) {
+    Test-Library $fixture '--verify-profile-links' (Join-Path $run 'profile-links.png')
+    Write-Output "Profile community links verification passed. $run"
+    return
+}
+
+if ($RawgOnly) {
+    Test-Library $fixture '--verify-rawg' (Join-Path $run 'rawg.png')
+    Write-Output "RAWG metadata verification passed. $run"
+    return
+}
+
+if ($HomeRowOnly) {
+    Test-Library $fixture '--verify-home-row' (Join-Path $run 'home-first-row.png')
+    Write-Output "Home first row verification passed. $run"
+    return
+}
+
+if ($AudioOnly) {
+    Test-Library $fixture '--verify-audio' (Join-Path $run 'volume.png')
+    Write-Output "Audio controls verification passed. $run"
+    return
+}
+
+if ($CollectionRulesOnly) {
+    Test-Library $fixture '--verify-collection-rules' (Join-Path $run 'scale-rules.png')
+    Write-Output "Collection rule verification passed. $run"
+    return
+}
+
+if ($ArtworkOnly) {
+    Test-Library $fixture '--verify-artwork' (Join-Path $run 'artwork-settings.png')
+    Write-Output "Artwork optimization verification passed. $run"
+    return
+}
+
+if ($LibrariesOnly) {
+    Test-Library $fixture '--verify-libraries' (Join-Path $run 'libraries.png')
+    Write-Output "Library management verification passed. $run"
+    return
 }
 
 if ($SocialOnly) {

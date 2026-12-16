@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Media;
 
@@ -9,6 +10,27 @@ public static class LauncherMenus
 {
     public static ContextMenu Create(PlacementMode placement = PlacementMode.Pointer) =>
         new FrostedContextMenu { Placement = placement, Classes = { "lg-menu" } };
+
+    public static ContextMenu CreateChoice(Window window)
+    {
+        var menu = Create(PlacementMode.Custom);
+        menu.CustomPopupPlacementCallback = placement =>
+        {
+            const int gap = 4;
+            var anchor = placement.AnchorRectangle;
+            var right = anchor.Left + placement.PopupSize.Width > window.ClientSize.Width;
+            var below = window.ClientSize.Height - anchor.Bottom;
+            var above = placement.PopupSize.Height + gap > below && anchor.Top > below;
+            placement.Anchor = above
+                ? (right ? PopupAnchor.TopRight : PopupAnchor.TopLeft)
+                : (right ? PopupAnchor.BottomRight : PopupAnchor.BottomLeft);
+            placement.Gravity = above
+                ? (right ? PopupGravity.TopLeft : PopupGravity.TopRight)
+                : (right ? PopupGravity.BottomLeft : PopupGravity.BottomRight);
+            placement.Offset = new Point(0, above ? -gap : gap);
+        };
+        return menu;
+    }
 
     public static MenuItem AddAction(this ContextMenu menu, string label, Action action, string? iconKey = null, bool destructive = false) =>
         menu.Items.AddAction(label, action, iconKey, destructive);

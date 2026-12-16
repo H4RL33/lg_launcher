@@ -2,13 +2,15 @@
 
 [Source map](README.md) · [Coding style and lint](../coding-style.md) · [Desktop](desktop/README.md)
 
-Run commands from the repository root. The default Windows product is `build/Loosey Launcher.exe`. Smoke fixtures and staging files belong under `.build-work/`. Create that directory before running the standalone gallery smoke on a fresh checkout. The source tree can be used without release credentials.
+Run commands from the repository root. For UI changes prefer a focused fixture covering the changed behaviour. Review only affected states at actual layout boundaries. Use the full integration suite when the change warrants broader coverage. The default Windows product is `build/Loosey Launcher.exe`. Smoke fixtures and staging files belong under `.build-work/`. Create that directory before running the standalone gallery smoke on a fresh checkout. The source tree can be used without release credentials.
 
 | When | Command |
 | --- | --- |
 | After changes | `pwsh -NoProfile -File ./lint.ps1` |
 | Shared model, parsers, process tracking, or discovery | `pwsh -NoProfile -File ./build.ps1 -Test` |
-| Windows desktop behaviour, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
+| Game and archive library management | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -LibrariesOnly -Launcher "./avalonia/LGLauncher.Desktop/bin/Release/net10.0/Loosey Launcher.exe"` after the Release build |
+| Appearance and list menus, profile links, RAWG integration, Home first row, artwork encoding, title-bar volume and visualiser, or dynamic rule options | Use the library management command above with `-WindowsAppsOnly` for packaged app targets, or `-AppearanceOnly`, `-ProfileLinksOnly`, `-RawgOnly`, `-HomeRowOnly`, `-ArtworkOnly`, `-AudioOnly` or `-CollectionRulesOnly` in place of `-LibrariesOnly`. |
+| Full desktop regression, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
 | Library editor, Home shelves, Collections overview, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
 | Social Tools accounts | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -SocialOnly` with the in-memory account service fixture. |
@@ -148,7 +150,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 [Source](../../tests/CoreTests.cs)
 
-- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, Steam icon downloads from store metadata when discussions are gated, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
+- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, RAWG title matching and provider precedence, exact Steam matching, metadata and artwork URL parsing, versioned Steam logo resolution, Steam icon downloads from store metadata when discussions are gated, per-directory storage accounting, offline libraries, library defaults and nickname persistence, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion for executable and activated targets, and the actual priority class of a launched process with the setting both on and off.
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
 
@@ -206,7 +208,7 @@ Creates a fresh profile and Pictures directory under `.build-work/capture-smoke/
 
 [Source](../../tests/Verify-AvaloniaMigration.ps1)
 
-- **Purpose** — Drives the Windows launcher with an isolated legacy-format library. Verifies a read-only open, runs the integrated UI/migration suite including Storage and resumable artwork optimization, captures screenshots, checks what the library saves, and reopens the fixture with software rendering selected. The full migration run allows 120 seconds for timed music and UI checks on Windows CI. A timeout reports the verification mode and the most recent captures. `-ModsOnly` runs the Mods UI fixture alone. The optional existing library input is copied into a test folder first. Reports and screenshots go under `.build-work/smoke/`.
+- **Purpose** — Drives the Windows launcher with an isolated legacy-format library. Verifies a read-only open, runs the integrated UI/migration suite including Storage and resumable artwork optimization, captures screenshots, checks what the library saves, and reopens the fixture with software rendering selected. The full migration run allows 120 seconds for timed music and UI checks on Windows CI. A timeout reports the verification mode and the most recent captures. `-LibrariesOnly` runs isolated library management, discovery and storage checks. `-ModsOnly` runs the Mods UI fixture alone. The optional existing library input is copied into a test folder first. Reports and screenshots go under `.build-work/smoke/`.
 
 `-SocialOnly` exercises the account and friend flows and captures the top and scrolled Game Details at narrow, typical, and wide sizes supported by the current display. [Game Details fixture](desktop/social.md#avalonialglauncherdesktoplaunchersocialgamedetailsverificationcs)
 - **Depends on** — A built Avalonia executable, the Desktop verification entrypoints, and sample artwork.
@@ -254,7 +256,7 @@ Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer act
 
 Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. Use an NTFS workspace for the Windows download marker and hard link fixtures. The codec fixture verifies that decode workers exit on completion, mid-frame pause, and cancellation. The desktop fixture captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
 
-Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. It also checks loopback startup eligibility and the confirmation actions, and captures the prompt and sidebar outage status at three window widths. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
+Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations, recovery from a transient empty poll and external removal against a disposable WebUI fixture. It also checks loopback startup eligibility and the confirmation actions, and captures the prompt and sidebar outage status at three window widths. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
 
 ## `tests/verify_torrent_pause.py`
 

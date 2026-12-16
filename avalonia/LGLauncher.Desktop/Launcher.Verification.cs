@@ -365,7 +365,7 @@ internal sealed partial class Launcher
             Equals(LibrarySurface.Background, DragBar.Background) && Equals(StatusSurface.Background, DragBar.Background),
             "The window chrome did not share the game's frosted artwork.");
         await VerifyArtworkParallax();
-        VerifyArtworkDepth();
+        VerifyArtworkDepth(Path.GetDirectoryName(preview)!);
         Require(GenreChips.Children.Count == 2, "The detail view did not show the genres.");
         _motion = true;
         SendArtworkPointer(LibrarySurface, new Point(30, 100));
@@ -473,8 +473,10 @@ internal sealed partial class Launcher
                 popup.IsOpen && popup.Child is { Bounds.Width: > 0 }), "The artwork submenu did not open.");
             var submenuPopup = more.GetVisualDescendants().OfType<Popup>().Single(popup => popup.IsOpen);
             CaptureControl(submenuPopup.Child!, Path.Combine(captures, $"artwork-submenu-{size.Item1}.png"));
+            VerifyMenuInsets(submenuPopup.Child!, more.Items.OfType<MenuItem>().ToArray(), artworkMenu.Padding.Left + 1);
             artworkMenu.Close();
             Require(!artworkMenu.IsOpen && !more.IsSubMenuOpen, "The artwork menu or its submenu remained open.");
+            await VerifyArtworkMenuMotion(artworkMenu, captures, size.Item1);
         }
         (Width, Height) = originalWindowSize;
         artworkMenu.Placement = PlacementMode.Pointer;
@@ -726,10 +728,16 @@ internal sealed partial class Launcher
                 Math.Abs(transform.M11 - transform.M22) < 1e-9,
                 "Mouse parallax changed the artwork's proportions.");
             Require(_artwork.Crop == crop && _chromeArtwork.Crop != glass, "Parallax did not shift the glass with the artwork or changed the saved crop.");
+            using var backdrop = new SKBitmap(64, 64);
+            backdrop.Erase(SKColors.SteelBlue);
+            _artwork.SetDepth(new ArtworkDepthFrame(backdrop, [255, 0], new SKSizeI(2, 1)));
+            Require(ArtworkHost.RenderTransform!.Value == transform && _artwork.Crop == crop,
+                "Loading depth reset the current artwork zoom or pointer position.");
             ResetArtworkParallax();
             await WaitFor(() => ArtworkHost.RenderTransform?.Value.IsIdentity == true,
                 "The artwork did not return to its neutral position.");
             Require(_chromeArtwork.Crop == glass, "The glass did not return to its neutral position.");
+            _artwork.SetDepth(null);
             _motion = false;
             MoveArtworkParallax(new Point(0, ArtworkHost.Bounds.Height));
             Require(ArtworkHost.RenderTransform?.Value.IsIdentity == true, "Parallax ran with motion disabled.");
@@ -741,7 +749,7 @@ internal sealed partial class Launcher
         }
     }
 
-    private void VerifyArtworkDepth()
+    private static void VerifyArtworkDepth(string captures)
     {
         Require(ArtworkDepth.InputDimensions(3840, 2160) == new SKSizeI(924, 518) &&
             ArtworkDepth.InputDimensions(7680, 2160) == new SKSizeI(1022, 294),
@@ -762,6 +770,60 @@ internal sealed partial class Launcher
         canvas.DrawRect(0, 0, 64, 64, paint);
         Require(result.GetPixel(32, 8).Red < result.GetPixel(32, 56).Red - 12,
             "The foreground and background did not move by different amounts.");
+
+        foreach (var width in new[] { 730, 1230, 1600 })
+        {
+            VerifyDepthSilhouette(width, captures, archived: false);
+            VerifyDepthSilhouette(width, captures, archived: true);
+        }
+    }
+
+    private static void VerifyDepthSilhouette(int width, string captures, bool archived)
+    {
+        const int height = 64;
+        var left = width / 4 * 2 - 32;
+        var right = left + 64;
+        using var artwork = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        artwork.Erase(new SKColor(25, 85, 120));
+        using (var scene = new SKCanvas(artwork))
+        using (var paint = new SKPaint { Color = new SKColor(55, 145, 170) })
+        {
+            for (var x = 0; x < width; x += 8)
+            {
+                scene.DrawRect(x, 0, 2, height, paint);
+            }
+            paint.Color = new SKColor(240, 155, 70);
+            scene.DrawRect(left, 0, right - left, height, paint);
+        }
+        var map = new byte[width / 2];
+        Array.Fill(map, byte.MaxValue, left / 2, (right - left) / 2);
+        using var depth = new ArtworkDepthFrame(artwork, map, new SKSizeI(map.Length, 1), archived);
+        using var result = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(result);
+        foreach (var shift in new[] { -8, 0, 8 })
+        {
+            using var shader = depth.CreateParallaxShader(new Rect(0, 0, width, height),
+                new Rect(0, 0, 1, 1), new Vector(shift, shift * 0.75));
+            using var paint = new SKPaint { Shader = shader };
+            canvas.Save();
+            canvas.Translate(shift, shift * 0.75f);
+            canvas.DrawRect(-shift, -shift * 0.75f, width, height, paint);
+            canvas.Restore();
+            using var png = result.Encode(SKEncodedImageFormat.Png, 100);
+            var name = archived ? "depth-archived" : "depth";
+            File.WriteAllBytes(Path.Combine(captures, $"{name}-{width}-{shift}.png"), png.ToArray());
+            var center = result.GetPixel(width / 2, height / 2);
+            Require(center == (archived ? new SKColor(120, 120, 120) : new SKColor(240, 155, 70)),
+                "Depth rendering changed the archive treatment.");
+            for (var x = left - 16; x < right + 16; x++)
+            {
+                var foreground = x >= left + shift && x < right + shift;
+                // Linear filtering at half resolution can trim one leading pixel.
+                if ((shift < 0 && x == left + shift) || (shift > 0 && x == right + shift - 1)) continue;
+                Require((result.GetPixel(x, height / 2).Red > 100) == foreground,
+                    $"Depth silhouette distorted at x={x} with width {width} and shift {shift}.");
+            }
+        }
     }
 
     private void SendArtworkPointer(Control source, Point position)
@@ -778,7 +840,7 @@ internal sealed partial class Launcher
         var items = menu.Items.OfType<MenuItem>().ToArray();
         Require(menu.IsOpen && menu.Classes.Contains("lg-menu") && Equals(menu.CornerRadius, this.FindResource("LG.ControlRadius")) &&
             Equals(menu.Background, this.FindResource("LG.Surface")) &&
-            items.All(item => item.Classes.Contains("lg-menu-item") && item.CornerRadius.TopLeft == 5 &&
+            items.All(item => item.Classes.Contains("lg-menu-item") && item.CornerRadius == menu.CornerRadius &&
                 item.FontFamily == FontFamily),
             "A launcher context menu did not use the shared theme.");
         var backdrop = menu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "FrostedBackdrop");
@@ -786,16 +848,53 @@ internal sealed partial class Launcher
             "The menu did not sample and blur the content underneath it.");
         items[0].IsSelected = true;
         var first = items[0].GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_LayoutRoot");
-        var last = items[^1].GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_LayoutRoot");
         Require(Equals(first.Background, this.FindResource("LG.Selection")),
             "The selected item did not display the launcher highlight.");
+        VerifyMenuInsets(menu, items, menu.Padding.Left + menu.BorderThickness.Left);
+        CaptureControl(menu, preview);
+    }
+
+    private static void VerifyMenuInsets(Control menu, MenuItem[] items, double inset)
+    {
+        var first = items[0].GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_LayoutRoot");
+        var last = items[^1].GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_LayoutRoot");
         var topLeft = first.TranslatePoint(default, menu)!.Value;
         var bottomRight = last.TranslatePoint(new Point(last.Bounds.Width, last.Bounds.Height), menu)!.Value;
-        var inset = menu.Padding.Left + menu.BorderThickness.Left;
         var gaps = new[] { topLeft.X, topLeft.Y, menu.Bounds.Width - bottomRight.X, menu.Bounds.Height - bottomRight.Y };
         Require(gaps.All(gap => Math.Abs(gap - inset) < 1),
             $"The menu insets were not uniform. Expected {inset}, measured {string.Join(", ", gaps)}.");
-        CaptureControl(menu, preview);
+    }
+
+    private async Task VerifyArtworkMenuMotion(FrostedContextMenu menu, string captures, int width)
+    {
+        Classes.Add("lg-motion");
+        menu.Placement = PlacementMode.Pointer;
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        var point = Details.TranslatePoint(new Point(Details.Bounds.Width * .45, Details.Bounds.Height - 10), this)!.Value;
+        var click = new PointerReleasedEventArgs(Details, pointer, this, point, 0,
+            new PointerPointProperties(), KeyModifiers.None, MouseButton.Right);
+        Details.RaiseEvent(new ContextRequestedEventArgs(click) { RoutedEvent = ContextRequestedEvent });
+        var surface = menu.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Name == "RevealSurface");
+        await WaitFor(() => surface.Clip is RectangleGeometry { Rect.Height: > 0, Rect.Y: > 0 },
+            "The artwork menu near the lower window edge did not reveal upwards.");
+        CaptureControl(menu, Path.Combine(captures, $"artwork-upwards-{width}.png"));
+        await WaitFor(() => menu.RevealProgress == 1, "The artwork menu did not finish opening.");
+        Require(surface.PointToScreen(new Point(0, surface.Bounds.Height)).Y <= this.PointToScreen(point).Y + 1,
+            "The artwork menu overflowed the pointer anchor.");
+        var more = menu.Items.OfType<FrostedSubmenuItem>().Single();
+        more.IsSubMenuOpen = true;
+        var popup = more.GetVisualDescendants().OfType<Popup>().Single();
+        await WaitFor(() => popup.Child?.Clip is RectangleGeometry { Rect.Height: > 0, Rect.Y: > 0 },
+            "More did not reveal upwards at the bottom of the window.");
+        CaptureControl(popup.Child!, Path.Combine(captures, $"artwork-more-reveal-{width}.png"));
+        await WaitFor(() => popup.Child?.Clip == null, "More did not finish opening.");
+        Require(popup.Child!.PointToScreen(new Point(0, popup.Child.Bounds.Height)).Y <=
+            this.PointToScreen(new Point(0, ClientSize.Height)).Y + 1, "More overflowed the bottom of the window.");
+        Capture(Path.Combine(captures, $"artwork-open-{width}.png"));
+        menu.Close();
+        await WaitFor(() => !menu.IsOpen && !more.IsSubMenuOpen, "The animated artwork menu did not close.");
+        menu.Placement = PlacementMode.Center;
+        Classes.Remove("lg-motion");
     }
 
     private async Task VerifyReadyToPlayFilter(string preview)
@@ -1197,6 +1296,42 @@ internal sealed partial class Launcher
 
             int ExpectedColumns(double availableWidth) => Enumerable.Range(1, GameTileColumns).Last(columns =>
                 columns == 1 || columns * GameTileMinimumWidth + (columns - 1) * GameTileColumnSpacing <= availableWidth);
+        }
+    }
+
+    internal async Task VerifyHomeFirstRow(string preview)
+    {
+        _library.Games.AddRange(Enumerable.Range(1, 32).Select(index => new Game
+        {
+            Title = $"Fixture {index:00}", LastPlayedUtc = DateTime.UtcNow, SteamId = 620
+        }));
+        Navigate(Page.Home);
+        foreach (var scale in new[] { 137, 100, 75 })
+        {
+            _library.Preferences.InterfaceScalePercent = scale;
+            ApplyInterfaceScale();
+            (Width, Height) = (1120 * scale / 100d, 510 * scale / 100d);
+            Render();
+            await Task.Delay(400);
+            var library = PageBody.Children.OfType<ItemsControl>().Single(view => view.Name == "HomeLibraryGrid");
+            var viewport = ContentScroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+            double Depth() => viewport.Bounds.Height - library.TranslatePoint(default, viewport)!.Value.Y;
+            foreach (var depth in new[] { -20, 34, 140, 34 })
+            {
+                ContentScroll.Offset = new Vector(0, ContentScroll.Offset.Y + depth - Depth());
+                UpdateLayout();
+                Require(Math.Abs(Depth() - depth) < 2, $"Failed to position the grid at {scale}% ({Depth()}).");
+                var row = library.ContainerFromIndex(0);
+                Require(row is { Bounds.Height: > 0 } && library.ContainerFromIndex(library.ItemCount - 1) == null,
+                    $"First row missing or entire grid realized at {scale}% with {Depth()} DIPs exposed.");
+            }
+            await WaitFor(() => HomeLibraryTiles(library).Any(tile => tile.Child is GameCard { Artwork: Bitmap }),
+                "The approaching Library did not load any portraits.");
+            Capture(scale == 137 ? preview : Path.Combine(Path.GetDirectoryName(preview)!, $"home-first-row-{scale}.png"));
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+            UpdateLayout();
+            Require(library.ContainerFromIndex(0) == null && library.ContainerFromIndex(library.ItemCount - 1) != null,
+                "Scrolling to the end did not release the first row or show the final row.");
         }
     }
 

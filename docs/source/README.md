@@ -5,7 +5,7 @@
 | Area | Articles |
 | --- | --- |
 | Avalonia launcher | [Desktop source](desktop/README.md) |
-| Shared model, persistence, and services | [Library, Steam, sessions, and framing](core.md) |
+| Shared model, persistence, and services | [Library, Steam, RAWG, sessions, and framing](core.md) |
 | Reusable Avalonia interface | [Shared controls and theme](components.md) and [UI catalog](../ui/README.md) |
 | Standalone UI preview | [Gallery](gallery.md) |
 | Build, packaging, tests, and source assets | [Build and test files](build-and-tests.md) |

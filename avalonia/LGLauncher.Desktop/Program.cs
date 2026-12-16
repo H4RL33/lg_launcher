@@ -49,7 +49,9 @@ internal static class Program
         }
         if (args is ["--verify-migration" or "--verify-existing" or "--verify-mods-ui" or "--verify-web" or
             "--verify-transfers" or "--verify-transfer-reopen" or "--verify-setup" or "--verify-social" or "--verify-capture" or
-            "--verify-archives" or "--verify-qbittorrent" or "--verify-notifications", var data, var preview])
+            "--verify-archives" or "--verify-libraries" or "--verify-artwork" or "--verify-audio" or "--verify-collection-rules" or
+            "--verify-home-row" or "--verify-rawg" or "--verify-profile-links" or "--verify-appearance" or "--verify-windows-apps" or
+            "--verify-qbittorrent" or "--verify-notifications", var data, var preview])
         {
             VerificationMode = args[0];
             DataDirectory = Path.GetFullPath(data);

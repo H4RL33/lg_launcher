@@ -12,11 +12,19 @@ In **About → Version & Updates**, choose **Stable**, **Next preview**, or **Ho
 
 Manage each game's artworks, logos, tags, genres, and more through intuitive interfaces. Or, alternatively, search for your game on Steam to source all of this automatically!
 
-Add a game by choosing its `.exe`, `.cmd`, `.ps1`, or `.bat` launch file. Discovery looks for the same file types in your game library directory. PowerShell scripts run under your Windows PowerShell execution policy.
+Add a game by choosing its `.exe`, `.cmd`, `.ps1`, or `.bat` launch file. Discovery looks for the same file types in all your game libraries. PowerShell scripts run under your Windows PowerShell execution policy.
+
+For a game launched from the Windows Start menu, open **Add game** or **Edit game**, set **Game source** to **Microsoft Store app**, then select the installed **Windows app**. Editing an existing entry keeps its playtime and metadata. Windows manages these apps, so executable-folder actions, mods and archiving are unavailable.
 
 Loosey Launcher stores manually entered metadata and copies of imported artwork and theme music in your Windows profile at `%LOCALAPPDATA%\LG Launcher`. After saving, you can move or delete the original media files.
 
 In **Manage metadata**, choose a local theme music file or use **Use audio URL**. URL imports require yt-dlp and FFmpeg with libopus on your PATH. The launcher saves the downloaded theme as 128 kbps Opus and can play it offline.
+
+For optional genres and tags, open **Settings → Storage → Game metadata → Configure** and get a personal [RAWG API key](https://rawg.io/apidocs). The launcher validates it and protects it with your Windows account. Steam stays selected until you choose RAWG. With a key, games without a Steam match send their titles to RAWG. Choosing RAWG as the default also sends matched titles. For games without a Steam match, RAWG also supplies release dates, developers and publishers. Steam-matched games keep those details from Steam. Artwork stays independent of this setting.
+
+Automatic RAWG matching requires a unique exact title among the PC results. Use **Manage metadata → Find on RAWG** to choose a different edition or search by another title. Save changes to apply your selection. Hand-edited genres and tags take priority. Removing the key locks the selector to Steam and hides cached RAWG data. Review [RAWG API terms](https://rawg.io/apidocs) for plan limits and attribution.
+
+When a Steam logo is missing from the local cache and both standard Steam addresses fail, the launcher sends the public App ID to [SteamCMD.net](https://api.steamcmd.net/) for the versioned logo path. Images come from the Steam CDN.
 
 Use **Browse SteamGridDB** in **Manage metadata** to choose a community portrait, backdrop, logo, or game icon. Configure your personal SteamGridDB API key from **Settings → Storage → Artwork** or the first time you browse. Selected artwork is stored locally when you save the metadata. The **Game icon** field also accepts a local ICO, PNG, JPEG, or BMP file. Clear it to restore the automatic icon.
 
@@ -24,7 +32,9 @@ Use **Browse SteamGridDB** in **Manage metadata** to choose a community portrait
 
 Automatically add game-time to each game when finished with your session, and edit game-time anytime to keep your records up-to-date.
 
-See when you last played a game with a short-hand or friendly-text date, and keep a shelf of your Home page for your recently played titles within a configurable time window!
+See when you last played a game with a short-hand or friendly-text date, and keep a shelf of your Home page for your recently played titles within a configurable time window. **Settings → Library → Home** offers 7 days, 2 weeks (default), 1 month, 3 months, 6 months or 1 year.
+
+**Settings → Appearance** offers font previews and 13 colourway families with 37 palettes. Each square shows the canvas on the left and the selection and text colours on the right. Choose Fluent / Mica for Windows 11 styling in dark or light mode. Mica uses the Windows backdrop behind navigation and requires Windows 11 and translucency. Other configurations use solid surfaces.
 
 ### Social Tools
 
@@ -51,7 +61,7 @@ Implemented using the Microsoft Edge WebView2 runtime, performance is good, and 
 
 Open downloads from the browser in the built-in transfer manager to track progress, an ETA, and even open torrent files and magnet links to use either Loosey Launcher's built-in experimental torrent client, or connect to an external qBittorrent instance!
 
-New qBittorrent transfers download into the folder you choose and retain the torrent's original layout. Removing these transfers from Loosey keeps their files in place.
+New qBittorrent transfers download into the folder you choose and retain the torrent's original layout. Removing these transfers from Loosey keeps their files in place. Removing one in qBittorrent clears its Loosey row after repeated successful checks. A disconnected server leaves the row intact.
 
 When the enabled qBittorrent connection points to localhost and the desktop app is closed, Loosey can offer to start qBittorrent when you open the launcher. Linked downloads show **qBittorrent unavailable** while their connection is down.
 
@@ -82,9 +92,9 @@ Request Archive on more games while an archive is running to add them to **Opera
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
 
-In **Settings → Storage → Artwork**, **Optimize fetched artwork** reduces the size of downloaded Steam images. Use the trash button to clear optimized downloads. Steam can fetch them again as you browse, and imported artwork stays in your library.
+In **Settings → Storage → Artwork**, **Optimize fetched artwork** reduces the size of downloaded Steam images. Select the settings icon beside the switch to choose PNG, JPEG, WebP or AVIF, quality and a size preset for each artwork type. PNG is lossless. JPEG skips transparent images. Optimization only replaces a file with a smaller copy. To regain detail after raising a size or quality limit, use the trash button to clear optimized downloads. Steam can fetch them again as you browse, and imported artwork stays in your library.
 
-Choose a game library directory during first launch or in **Settings > Storage > Game library**. Rescan from Storage or Discoveries. **Operations** shows progress and lets you cancel a scan. **Items for review** opens Discoveries.
+Choose a game folder during first launch. In **Settings > Storage > Libraries**, add game and archive folders. Select a path to change it or choose **Manage** to give it a nickname, make it the default or remove it. Changing or removing a library leaves your files and existing game records in place. Each bar shows the usage of one library on its drive. Folders on one drive share free space. Game folders scan automatically. Use **Discoveries** for a manual rescan. **Operations** shows progress and lets you cancel a scan. **Items for review** opens Discoveries.
 
 ### Extensive Customisation
 
@@ -94,7 +104,7 @@ You can also optionally enable:
 
 - Dynamic accent colours chosen from game artwork.
 - Translucency in the launcher interface and/or context menus.
-- Interactive artwork motion from your mouse cursor, and further use an optional depth model to generate depth-maps for 3D parallaxing (all running on your local GPU).
+- Interactive artwork motion from your mouse cursor, and further use an optional depth model to generate depth-maps for 3D parallaxing (all running on your local GPU). Saved depth maps survive restarts and are shared by identical backdrops. Loosey removes unused cached artwork and maps automatically. Replaced imports stay available while the recovery backup still needs them.
 
 ### Game Details audio
 
@@ -121,7 +131,7 @@ Currently, the launcher can manage installations of:
 
 Loosey Launcher remembers what files may have been altered, and keeps original copies, so you can always safely uninstall mods if you no longer wish to use them.
 
-Removing a game from the library also removes its managed-installation entry and keeps the game and mod files on disk. At startup, Loosey Launcher offers to remove entries whose executables are missing. Archived games and games awaiting setup stay in the library.
+Removing a game from the library also removes its managed-installation entry and keeps the game and mod files on disk. At startup, Loosey Launcher offers to remove entries whose executables are missing. Packaged Windows apps, archived games and games awaiting setup stay in the library.
 
 Mods are downloaded once via the launcher's mods settings menu, and deployed as many times as you need. Manage updates directly in the launcher too!
 
@@ -129,7 +139,7 @@ Mods are downloaded once via the launcher's mods settings menu, and deployed as 
 
 For those with extensive game libraries, Loosey Launcher supports organising your library into as many collections as you wish!
 
-Create manual collections to manually add or remove games, or create dynamic collections to include games based on a configurable set of rules such as genre, tags, developer, or scale!
+Create manual collections to manually add or remove games, or create dynamic collections to include games based on a configurable set of rules such as genre, tags, developer, scale, or release year!
 
 In **Settings → Library → Collection Tiles**, set the maximum columns and minimum tile width for the Collections overview. The overview uses fewer columns as the window narrows and keeps the cards at a 5:4 ratio. Game tiles have their own layout settings.
 

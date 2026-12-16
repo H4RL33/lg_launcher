@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using LGLauncher.Components;
 
@@ -17,6 +18,7 @@ internal sealed partial class Launcher
     private const int DefaultThemeFade = 350;
     private const int MaximumThemeTiming = 60000;
     private readonly DispatcherTimer _themeVisualizerTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly SolidColorBrush _volumeRail = new() { Opacity = .35 };
 
     private string ThemeLoudness => _library.Preferences.ThemeMusicLoudness switch
     {
@@ -47,6 +49,15 @@ internal sealed partial class Launcher
         var volume = BuildAudioSlider("Theme music volume", () => prefs.ThemeMusicVolume, value => prefs.ThemeMusicVolume = value,
             DefaultThemeMusicVolume, 76, previewVolume: true);
         volume.Classes.Add("caption-audio");
+        // Fluent swaps brushes on hover and press. Share the live palette brush across states.
+        var accent = this.FindResource("LG.Accent")!;
+        volume.Background = _volumeRail;
+        foreach (var state in new[] { "", "PointerOver", "Pressed" })
+        {
+            volume.Resources["SliderThumbBackground" + state] = accent;
+            volume.Resources["SliderTrackValueFill" + state] = accent;
+            volume.Resources["SliderTrackFill" + state] = _volumeRail;
+        }
         TitleAudio.Children.Add(volume);
         PreferencesChanged += RefreshToggle;
         RefreshToggle();
@@ -272,7 +283,7 @@ internal sealed partial class Launcher
         if (active)
         {
             var strength = Math.Clamp(prefs.ThemeMusicVisualizerStrength ?? DefaultThemeVisualizerStrength, 0, 100) / 100d;
-            var brightness = Math.Clamp(_themeMusic.Level * 4, 0, 1) * strength * .28;
+            var brightness = VisualizerBrightness(_themeMusic.Level, strength);
             ThemeMusicGlow.Opacity += (brightness - ThemeMusicGlow.Opacity) * .30;
         }
         else ThemeMusicGlow.Opacity = 0;
@@ -282,4 +293,7 @@ internal sealed partial class Launcher
         else
             _themeVisualizerTimer.Stop();
     }
+
+    private static double VisualizerBrightness(double level, double strength) =>
+        Math.Clamp(level * 4, 0, 1) * strength * .70;
 }

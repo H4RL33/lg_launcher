@@ -12,7 +12,13 @@ These files are linked into the .NET 10 Desktop project. The Windows core fixtur
 - **Depends on** — .NET Data Contracts and JSON serialization, filesystem and timer APIs. Artwork and metadata are recorded by ID and source, with the display layer responsible for loading them.
 - **Used by** — The Avalonia launcher shell and its settings, collections, RSS subscriptions, and artwork code. `GameCollection.IconName` optionally stores a Lucide name for a sidebar override. `ArtworkFraming.cs` uses `ArtworkPosition` bounds. Core and migration fixtures exercise serialization, rule matching, and discovery.
 
-Profiles with unreadable JSON or null game, collection, or RSS subscription records fall back to the last readable backup. The first successful save after recovery replaces the unusable primary while preserving that backup. Subsequent saves resume backing up the previous primary.
+A packaged Windows game saves the optional `WindowsAppId` (AppUserModelID) and an empty executable path. Existing executable games omit the app ID.
+
+The optional `ArtworkEncodings` preference stores format, quality and resolution preset by Steam artwork folder. The Desktop optimizer supplies defaults for absent or unsupported values.
+
+The optional `Libraries` list stores each directory path, nickname and archive flag. The first folder of each kind supplies the legacy `Folder` and `Preferences.ArchiveDirectory` fields. On first load of an older library, the store imports both paths and distinct external destinations from recorded archives. In-place archives stay with their games. A saved empty list prevents deleted destinations from returning.
+
+Profiles with unreadable JSON or null game, collection, or RSS subscription records fall back to the last readable backup. The first successful save after recovery replaces the unusable primary while preserving that backup. Subsequent saves resume backing up the previous primary. `ReadRecoveryCopy` lets desktop cleanup preserve imported media still referenced by the backup and defers deletion when the backup cannot be read.
 
 The optional `UsePreviewUpdates` preference records the Next preview opt-in. The optional `UseHotfixUpdates` field records the Hotfix opt-in. The release channel accessor reads both fields and saves a mutually exclusive selection. Profiles default to Stable when neither field is set. The optional `TileColumns` and `TileMinimumWidth` preferences store the game tile column limit and width threshold. Desktop defaults to six columns and 120 px when those fields are absent.
 
@@ -22,9 +28,9 @@ The optional `CollectionTileColumns` and `CollectionTileMinimumWidth` preference
 
 The optional `AlwaysOpenMagnetLinks` preference defaults to off and records the browser’s confirmation opt-in. Optional Web preferences provide defaults for older profiles, including enabled uBO Lite, pop-up blocking, a visible single tab, IPv4 DHT, a stop ratio of 1.0, hidden files, and filename extensions. The RSS internal-browser and internal-download-manager preferences both default to off. [Web settings](desktop/settings.md#avalonialglauncherdesktoplauncherwebsettingscs)
 
-Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, and Modded. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
+Optional game properties store the added date, manual tags, scale, and Steam release date, developers, and publishers. Steam details are scoped to the ID that supplied them. Collection creation dates and older game addition dates can be unknown. Dynamic rules also accept Developer, Publisher, Modded, Scale and Release year. Scale uses the saved classification including Unspecified. Release year, Developer and Publisher use current Steam details for matched games and active RAWG details for unmatched games. Is, Before and After use one four-digit qualifier. Between includes both endpoints and stores the second year in optional `EndYear`. Missing dates never match. The launcher populates Modded from installation records after loading a profile. Profiles can override the base colourway, widget radii and shadow strength, or disable playtime tracking. Optional flags hide the tile playtime caption or mod indicator, or enable friendly launch dates. Older profiles retain both captions and numeric dates by default.
 
-`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. Completed sessions and playtime saved when quitting store optional `RecentPlaySegments` with bounded UTC start and end times. The owner profile can include a measured session still in progress without saving it. The recent total measures the overlap of these segments with the current 14-day window, counting overlapping intervals once. Older profiles have no recent-play segment history until the launcher records a new tracked session. `RecentlyPlayedMonths` is optional and defaults to three when missing or outside 1–12. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
+`Game.PlaySeconds` stays a signed 64-bit total in saved profiles. The game editor validates whole hours and a 0–59 minute component before converting to seconds. Session recording adds to the stored total and stops at the representable maximum. Completed sessions and playtime saved when quitting store optional `RecentPlaySegments` with bounded UTC start and end times. The owner profile can include a measured session still in progress without saving it. The recent total measures the overlap of these segments with the current 14-day window, counting overlapping intervals once. Older profiles have no recent-play segment history until the launcher records a new tracked session. `RecentlyPlayedWindow` maps the optional day and month fields to 7 or 14 days, or 1, 3, 6 or 12 calendar months. Missing or invalid values default to 14 days. Older month values use the nearest supported month preset with ties rounded down. `Library.RecentlyPlayed` uses an inclusive UTC cutoff computed with elapsed days or calendar-month arithmetic, ending at the current time, and sorts all matches by launch timestamp, then title.
 
 `Game.RecentLogoPosition` stores a 0–100 vertical placement for the Recently played logo. An omitted value centres the logo. The effective value is clamped to the supported range for display.
 
@@ -46,9 +52,11 @@ The optional `DisableSocialTools` preference records when the player turns off S
 
 ## `src/ProfileStorage.cs`
 
-Measures the volume containing the profile directory, including Windows volume mount points and UNC shares. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Game archives count the distinct existing files recorded in the library, grouped by each file's volume.
+Nested game libraries own their installations. A nested archive library accounts for its tracked archives without hiding installations from the surrounding game library.
 
-The installed and profile folder scans skip links and other volumes, and count overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. A secondary volume with a recorded archive reports the archive bytes, other used capacity, and free space using its own capacity. Logical lengths are bounded by the used capacity on each volume. An unavailable archive drive leaves the other measurements available. Scans can be cancelled and examine up to 250,000 entries per refresh.
+Measures each configured directory against its containing volume, including Windows mount points and UNC shares. A missing directory returns an unavailable result. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Nested libraries have separate totals. Only distinct recorded archives and registered installations inside the selected directory contribute to its game totals.
+
+The installed and profile folder scans skip links and other volumes, and count overlapping installed folders only once. Recorded archives take precedence over installed and profile files. Within the profile, artwork and music are game assets and other files are launcher data. Archive libraries show archive bytes, other used space and free space. Game libraries on the profile volume also show profile data and assets. Directories on a shared volume report the same drive capacity and free space. Logical lengths are bounded by the used capacity on each volume. An unavailable archive drive leaves the other measurements available. Scans can be cancelled and examine up to 250,000 entries per directory measurement.
 
 [Source](../../src/ProfileStorage.cs) · [Storage settings](desktop/settings.md#avalonialglauncherdesktoplauncherstoragecs)
 
@@ -65,6 +73,8 @@ Manual title search tries the full query first. When Steam returns no apps, it t
 Steam images are staged beside the target cache entry and decoded before publication. The validator checks one staged image at a time. Successful publication raises `ArtworkPublished` to queue a new cache entry for optional post-processing. A shared publication lock prevents an optimization from overwriting a newer Steam refresh. Unreadable candidates and canceled downloads leave the existing cache in place, and Steam can supply an alternative candidate when available. Display paths can retry unreadable cached files when fetching is available.
 
 `GetIcon` uses the matching App ID's `community_icon` hash from Valve's store asset metadata to download the square app icon. This works when anonymous Community discussions show a content warning. The Community discussions header remains a fallback for apps without a usable metadata icon. Icons use the existing `artwork/icons/<app-id>.jpg` cache. [Steamworks app icons](https://partner.steamgames.com/doc/store/assets/community)
+
+`GetLogo` tries standard Steam aliases first. When those fail, [SteamCMD.net](https://api.steamcmd.net/) supplies public app metadata by numeric App ID. Only hash-prefixed PNG logo paths from the matching game are accepted. The launcher constructs the Valve CDN address itself and prefers the double-resolution logo. Explicit refresh can also try Steam Store assets.
 
 `GetShelfBackdrop` requests the standard `library_hero` asset and caches it separately from the higher-resolution artwork downloaded by `GetBackdrop`.
 
@@ -128,7 +138,7 @@ Reads the selected Steam App ID's private roster and activity feed, verifies the
 [Source](../../src/GameSessions.cs)
 
 - **Purpose** — Separates executable launch and elapsed-time tracking from window logic. Tracks active processes and completed durations by game ID, exposes an end-of-session callback, and lets callers acknowledge durations after saving them.
-- **Depends on** — .NET process, timing, and synchronisation APIs. The tracked process is the executable the user chose.
+- **Depends on** — .NET process, timing, and synchronisation APIs. File launches start the executable the user chose. The activation overload accepts a process factory so Windows apps use the PID returned by Windows with the same priority, completion and playtime handling.
 - **Used by** — Desktop `Launcher.axaml.cs` handles launch, pauses background work as appropriate, and persists playtime. `tests/CoreTests.cs` exercises a short-lived process, its completion event, and the High priority opt-in.
 
 The picker, discovery scan, and folder watcher share the launch extensions `.exe`, `.cmd`, `.ps1`, and `.bat`. Windows Command Prompt runs batch files, and Windows PowerShell runs `.ps1` files with the effective execution policy. Scripts receive the saved arguments and run in their containing folder. Sessions follow the process the launcher starts, so a script that starts a separate process and exits ends the tracked session when the script exits.
@@ -156,6 +166,17 @@ RSS matching normalizes Unicode and punctuation, matches whole phrases case-inse
 Social entries store a recipient key derived from the signed-in account's shareable friend code. The history limits visibility and marking as read to the active account. It deduplicates game starts, incoming friend requests, and request acceptances by kind, recipient, and event ID.
 
 [Source](../../src/LauncherNotifications.cs)
+
+## `src/RawgClient.cs`
+
+[Source](../../src/RawgClient.cs) · [RAWG API](https://rawg.io/apidocs)
+
+Uses an injected HTTP client for key checks and PC title searches. Requests have a 15-second timeout and a 4 MiB response limit. Automatic selection accepts a single case-insensitive full title match in the first 15 results. Results keep the RAWG ID and name, local title, genres and English or language-neutral tags. For games without a Steam ID, the details endpoint supplies developers, publishers and the full ISO release date. The ID must match. TBA and incomplete dates remain unknown. The client deduplicates labels and exposes the release date to distinguish editions in the picker.
+
+`Game.Rawg` stores the last successful match separately from Steam fields. The desktop sets the in-memory mode after reading the protected key. Disabled mode ignores the cache, fallback uses it for titles without a Steam ID and preferred mode uses it for either. Renames invalidate the association. Manual fields take priority for display. Missing RAWG fields fall back to available Steam data. Existing Steam tag rules operate on the selected store tags.
+
+- **Depends on** HTTP and System.Text.Json.
+- **Used by** the [desktop RAWG integration](desktop/steam.md#avalonialglauncherdesktoplauncherrawgcs) and the core fixtures.
 
 ## `src/SteamGridDbClient.cs`
 

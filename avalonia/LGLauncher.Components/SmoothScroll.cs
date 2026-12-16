@@ -61,7 +61,7 @@ public static class SmoothScroll
 
         foreach (var visual in source.GetSelfAndVisualAncestors())
         {
-            if (visual is NumericUpDown { IsKeyboardFocusWithin: true } or ComboBox { IsDropDownOpen: false, IsKeyboardFocusWithin: true })
+            if (visual is NumericUpDown { IsKeyboardFocusWithin: true })
                 return;
             if (visual is not ScrollViewer viewer || !CanScroll(viewer, horizontal)) continue;
             if (units == 0)

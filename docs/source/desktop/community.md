@@ -32,6 +32,8 @@ Encodes SDR derivatives as AVIF with the pinned Magick.NET codec. It bounds deco
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs`
 
+`-ProfileLinksOnly` checks the community icon inset and caption foreground against the profile heading at stacked and two-column widths.
+
 The Social-only smoke check starts from disposable PNG and synthetic HDR originals and an in-memory community transport. It verifies derivative formats, resizing, tone mapping, publishing while preserving the source, image viewing, visibility changes and deletion. The fixture captures the hub and manager at narrow, typical and wide sizes using the available monitor.
 
 Review images follow the empty hub, local capture selection, prepared preview, quota rejection, published post, updated storage usage, visibility change, and deletion. The fixture shows both keeping HDR in JPEG XR and preparing a tone-mapped SDR AVIF. Pass `-SocialOnly -CaptureOriginal <PNG>` to `tests/Verify-AvaloniaMigration.ps1` to publish a copy of the game fixture's real capture through the mock transport instead of using the bundled sample image.

@@ -14,8 +14,31 @@ internal sealed class ArtworkDepthFrame : IDisposable
         uniform float2 shift;
 
         half4 main(float2 position) {
-            float amount = mix(0.20, 1.0, depth.eval(position).a);
-            return artwork.eval(position - shift * amount);
+            // The host already moves the foreground. Undo up to 80% for distant pixels.
+            float2 travel = 0.80 * shift;
+            float2 base = position + travel;
+            // Search front to back for the source whose displacement lands here.
+            // Eight intervals cover the maximum (8, 6) shift at one DIP per step.
+            float previous = 1.0 - depth.eval(base - travel).a;
+            if (previous == 0.0) return artwork.eval(base - travel);
+            float hit = 0.0;
+            for (int i = 1; i <= 8; ++i) {
+                float t = 1.0 - float(i) * 0.125;
+                float distance = t - depth.eval(base - travel * t).a;
+                if (distance <= 0.0) {
+                    hit = t + 0.125 * (-distance / max(previous - distance, 0.00001));
+                    break;
+                }
+                previous = distance;
+            }
+
+            // A receding silhouette exposes missing pixels. Reflect nearby background
+            // into the gap instead of stretching the same strip of the subject.
+            float2 source = base - travel * hit;
+            float behind = depth.eval(source - travel * 0.125).a;
+            float ahead = depth.eval(source + travel * 0.125).a;
+            float gap = smoothstep(0.25, 0.65, ahead - behind);
+            return artwork.eval(source - travel * (gap * max(hit - behind, 0.0)));
         }
         """;
     private static readonly Lazy<SKRuntimeEffect> Effect =
@@ -24,8 +47,15 @@ internal sealed class ArtworkDepthFrame : IDisposable
     private readonly SKImage _artwork;
     private readonly SKImage _depth;
 
-    internal ArtworkDepthFrame(SKBitmap artwork, byte[] map, SKSizeI size)
+    internal ArtworkDepthFrame(SKBitmap artwork, byte[] map, SKSizeI size, bool archived = false)
     {
+        // The decoder owns this BGRA buffer exclusively until we snapshot it.
+        if (archived)
+        {
+            if (artwork.ColorType != SKColorType.Bgra8888) throw new ArgumentException("Expected BGRA artwork.", nameof(artwork));
+            Launcher.DesaturatePixels(artwork.GetPixels(), artwork.RowBytes, artwork.Width, artwork.Height, dim: true);
+            artwork.NotifyPixelsChanged();
+        }
         var info = new SKImageInfo(size.Width, size.Height, SKColorType.Alpha8, SKAlphaType.Premul);
         using var data = SKData.CreateCopy(map);
         _depth = SKImage.FromPixels(info, data);

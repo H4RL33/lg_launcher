@@ -68,6 +68,18 @@ internal sealed partial class Launcher
                 Capture(Path.Combine(captures, $"game-details-social-feed-{width}.png"));
             }
 
+            var originalTransform = InterfaceRoot.LayoutTransform;
+            try
+            {
+                InterfaceRoot.LayoutTransform = new ScaleTransform(1.25, 1.25);
+                ResetGameDetailsScroll();
+                UpdateLayout();
+                Require(GameSocialRegion.Bounds.Top <= GameDetailsHero.Bounds.Bottom - 1,
+                    "The tinted backdrop lost its overlap at fractional scale.");
+                Capture(Path.Combine(captures, "game-details-social-scaled.png"));
+            }
+            finally { InterfaceRoot.LayoutTransform = originalTransform; }
+
             RecordSocialGameActivity(game, "added");
             RecordSocialGameActivity(game, "played");
             RecordSocialGameActivity(game, "first_played");
