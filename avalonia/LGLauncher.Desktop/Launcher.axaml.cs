@@ -75,7 +75,8 @@ internal sealed partial class Launcher : Window
         _steam = new SteamCatalog(store.ArtworkDirectory, CanDecodeSteamArtwork);
         _artworkOptimizer = new ArtworkOptimizer(store.ArtworkDirectory, _steam.ArtworkPublishLock);
         _assetCleanup = new GameAssetCleanup(store, _artworkOptimizer);
-        if (File.Exists(Path.Combine(Path.GetDirectoryName(store.ArtworkDirectory)!, "library.json")))
+        if (Program.VerificationMode != "--verify-existing" &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(store.ArtworkDirectory)!, "library.json")))
             _ = _assetCleanup.Saved(library);
         _artworkOptimizer.Replaced += OnDepthSourceChanged;
         _steam.ArtworkPublished += OnFetchedArtwork;

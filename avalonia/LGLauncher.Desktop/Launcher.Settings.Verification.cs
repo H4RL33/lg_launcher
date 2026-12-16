@@ -1326,8 +1326,9 @@ internal sealed partial class Launcher
                     picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await WaitFor(() => menu.IsOpen && menu.RevealProgress == 1, "The shared preference menu did not open.");
                     var backdrop = menu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "FrostedBackdrop");
-                    var scroll = menu.GetVisualDescendants().OfType<ScrollViewer>().Single();
-                    Require(backdrop.Background is ImageBrush && menu.Padding == new Thickness(4) && scroll.Margin == menu.Padding &&
+                    var viewport = menu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "MenuViewport");
+                    Require(backdrop.Background is ImageBrush && menu.Padding == new Thickness(4) && viewport.Margin == menu.Padding &&
+                        viewport.ClipToBounds && viewport.Child is ScrollViewer { Margin: var margin } && margin == default &&
                         menu.Items.OfType<MenuItem>().Count(item => item.IsChecked) == 1,
                         "The preference menu lacked the context menu's frosted backdrop, uniform padding, or checked option.");
                     if (picker == scale)

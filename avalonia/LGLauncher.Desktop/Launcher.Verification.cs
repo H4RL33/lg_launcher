@@ -412,6 +412,11 @@ internal sealed partial class Launcher
             "The menu flickered backwards before settling in its fully open state.");
         Require(gameMenu.Bounds == openBounds, "The menu moved or resized as its content was revealed.");
         Require(ArtworkHost.RenderTransform?.Value.M11 > 1, "Opening the menu reset the artwork shift.");
+        var selectedItem = gameMenu.Items.OfType<MenuItem>().First();
+        gameMenu.SelectedItem = selectedItem;
+        var selectedFace = selectedItem.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_LayoutRoot");
+        await WaitFor(() => Equals(selectedFace.Background, this.FindResource("LG.Selection")),
+            "The game menu selection did not finish fading in.");
         VerifyMenuTheme(gameMenu, Path.Combine(Path.GetDirectoryName(preview)!, "game-menu.png"));
         SendArtworkPointer(gameMenu, new Point(gameMenu.Bounds.Width - 5, gameMenu.Bounds.Height - 5));
         await WaitFor(() => ArtworkHost.RenderTransform?.Value is { M31: < 4, M32: < -3 },
@@ -1299,8 +1304,17 @@ internal sealed partial class Launcher
         }
     }
 
+    private void InstallFixturePortrait(string preview, int appId)
+    {
+        var source = Path.Combine(Path.GetDirectoryName(preview)!, "portrait-samples", $"{appId}.jpg");
+        var target = Path.Combine(_store.ArtworkDirectory, "portraits", $"{appId}.jpg");
+        File.Copy(source, target, overwrite: true);
+        File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
+    }
+
     internal async Task VerifyHomeFirstRow(string preview)
     {
+        InstallFixturePortrait(preview, 620);
         _library.Games.AddRange(Enumerable.Range(1, 32).Select(index => new Game
         {
             Title = $"Fixture {index:00}", LastPlayedUtc = DateTime.UtcNow, SteamId = 620
@@ -1617,6 +1631,7 @@ internal sealed partial class Launcher
         var windowSize = (Width, Height);
         _library.Collections.AddRange(sampleCollections);
         _library.Games.AddRange(extra);
+        foreach (var game in extra) InstallFixturePortrait(preview, game.SteamId);
         try
         {
             Navigate(Page.Collections);

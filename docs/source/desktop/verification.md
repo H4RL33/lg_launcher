@@ -20,7 +20,9 @@ The fixture checks the delete action's disabled and enabled states, cancels a co
 
 The artwork depth check verifies bounded widescreen sizing, preservation of the host transform on frame attachment, and relative movement through the parallax shader. It captures a striped silhouette fixture at 730, 1230 and 1600 pixels across, at rest and shifted diagonally in both directions. It checks the silhouette edges and the normal and archived colours in the depth and depth-archived PNGs. Appearance checks verify the opt-in default, saved preference, and Reduce Motion override. The migration harness keeps these fixtures independent of a live model download and GPU inference.
 
-The menu fixture measures all four insets on both the artwork menu and More. At 730, 1230 and 1600 DIPs it checks immediate opening without motion, an upward reveal near the bottom of the window, and the position of the nested menu. It saves partial and fully revealed views.
+The fixture waits for the animated selection to settle and checks that only the rounded viewport supplies the picker inset. The menu fixture measures all four insets on both the artwork menu and More. At 730, 1230 and 1600 DIPs it checks immediate opening without motion, an upward reveal near the bottom of the window, and the position of the nested menu. It saves partial and fully revealed views.
+
+The migration harness stages portrait samples outside the cache and installs them when it creates the corresponding Home and collection games. Read-only verification skips startup cleanup.
 
 Implements the main desktop smoke check. The update fixtures save Hotfix in About, capture the picker at 730, 1230, and 1600 DIPs, and cover channel visibility, revision ordering, and promotion to a newer Stable build. It covers saved library data, the Loosey Launcher title and version, startup, shell status, Home, collections, search and history, artwork framing and glass, menus, and major navigation paths. It runs the more focused verification partials and provides helpers for assertions, asynchronous waits, and screenshots.
 
