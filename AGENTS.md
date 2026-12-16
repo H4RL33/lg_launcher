@@ -25,9 +25,9 @@ Loosey Launcher is a desktop library for locally installed games. The Windows pr
 ## Verify UI changes visually
 
 1. Build and launch the current development version with a fixture library or sample data. Capture screenshots or use computer-use tools to inspect the running UI. Keep any screenshots in `.build-work/` and review them before reporting completion.
-2. Inspect the affected views at a narrow supported width, at a typical size, and at a wider size. Check relevant interactive states and overflow, including how controls move or wrap as the window changes.
+2. Limit visual checks to changed views, states and directly affected consumers. Prefer a focused fixture. Skip previously verified, unaffected screens. Choose captures only at meaningful layout boundaries, such as a narrow window where actions wrap or a large interface scale where a panel scrolls. Cover both sides of a transition when needed. If the layout never changes, one representative check is enough.
 3. Compare reused elements with their existing counterparts in the app. Check common styling, font family, size and weight, and any misaligned or uneven padding and gaps. In menus, check the inset on each side and between the top or bottom edge and the first or last item.
-4. Check that blank space groups related controls and gives text and artwork room to breathe. Fix visual defects and repeat the checks. Report the sizes and states you inspected and reference the captures when available.
+4. Check that blank space groups related controls and gives text and artwork room to breathe. After a fix repeat only affected checks. Report the boundaries, scales and states inspected and reference the captures when available.
 
 ## Before finishing
 

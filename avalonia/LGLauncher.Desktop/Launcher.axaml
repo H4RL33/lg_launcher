@@ -9,6 +9,30 @@
         <x:Double x:Key="LG.SidebarRowHeight">32</x:Double>
     </Window.Resources>
     <Window.Styles>
+        <Style Selector="TextBlock.page-title">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="{DynamicResource LG.Font.31}"/>
+        </Style>
+        <Style Selector="Window.fluent TextBlock.page-title">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="{DynamicResource LG.Font.30}"/>
+        </Style>
+        <Style Selector="Window.fluent Button.lg.choice-picker, Window.fluent NumericUpDown.lg-number, Window.fluent TextBox.lg">
+            <Setter Property="Background" Value="{DynamicResource LG.SurfaceRaised}"/>
+        </Style>
+        <Style Selector="Window.fluent Border.artwork-chrome">
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+        <Style Selector="Window.fluent Button.lg.nav.selected">
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource LG.Accent}"/>
+        </Style>
+        <Style Selector="Window.fluent Button.lg">
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Window.fluent Button.lg.primary">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
         <Style Selector="Border.artwork-chrome">
             <Setter Property="BorderBrush" Value="{DynamicResource LG.Line}"/>
             <Setter Property="Background" Value="{DynamicResource LG.Sidebar}"/>
@@ -193,7 +217,7 @@
                                     <TextBlock x:Name="GameTitle" FontSize="{DynamicResource LG.Font.41}" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                                     <WrapPanel x:Name="GenreChips" ItemSpacing="6" LineSpacing="5" IsVisible="False"/>
                                     <WrapPanel x:Name="StoreTags" ItemSpacing="12" LineSpacing="5" IsVisible="False"
-                                               AutomationProperties.Name="Steam store tags"/>
+                                               AutomationProperties.Name="Store tags"/>
                                     <WrapPanel ItemSpacing="23" LineSpacing="5" Margin="0,3,0,6">
                                         <StackPanel x:Name="PlaytimeDetail" Spacing="4"><TextBlock Text="PLAYTIME" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="Playtime" FontWeight="SemiBold"/></StackPanel>
                                         <StackPanel Spacing="4"><TextBlock Text="LAST LAUNCHED" Classes="lg-muted" FontSize="{DynamicResource LG.Font.10}" FontWeight="Bold"/><TextBlock x:Name="LastPlayed" FontWeight="SemiBold"/></StackPanel>
@@ -242,8 +266,9 @@
                                 <Border x:Name="PanSurface" Background="Transparent" Cursor="SizeAll" IsVisible="False" Focusable="True"/>
                                 <lg:ArtworkToolbar x:Name="ArtworkTools" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="27,21"/>
                             </Grid>
-                            <Grid x:Name="GameSocialRegion" IsVisible="False">
-                                <Grid x:Name="GameSocialColumns" IsVisible="False" Margin="32,16,32,30"
+                            <!-- Overlap the two matching gradient ends so fractional scales cannot expose the canvas. -->
+                            <Grid x:Name="GameSocialRegion" IsVisible="False" Margin="0,-2,0,0">
+                                <Grid x:Name="GameSocialColumns" IsVisible="False" Margin="32,18,32,30"
                                       RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="24" RowSpacing="22">
                                     <StackPanel x:Name="GameSocialPlayers" Spacing="10"/>
                                     <StackPanel x:Name="GameSocialFeed" Grid.Column="1" Spacing="10"/>
@@ -257,9 +282,9 @@
                         <StackPanel Spacing="6">
                             <ContentControl x:Name="CommunityPostBackHost" HorizontalAlignment="Left" Margin="0,0,0,4" IsVisible="False"/>
                             <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock x:Name="PageTitle" Classes="page-title" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="PageTitle" Classes="page-title" TextWrapping="Wrap"/>
                                 <StackPanel x:Name="ProfilePageHeader" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="4" IsVisible="False">
-                                    <TextBlock Text="Profile" Classes="page-title full-width" FontSize="{DynamicResource LG.Font.31}" FontWeight="Bold"/>
+                                    <TextBlock Text="Profile" Classes="page-title full-width"/>
                                     <ContentControl x:Name="ProfileEditHost" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <Button x:Name="RequestModButton" Grid.Column="1" Classes="lg" Margin="12,0,0,0" VerticalAlignment="Center"
@@ -317,6 +342,8 @@
                     <TextBlock x:Name="ReviewCount" Classes="lg-muted"/>
                 </Button>
                 <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <Button x:Name="RawgCredit" Classes="lg quiet" MinHeight="24" Padding="6,2" Content="Data by RAWG"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" ToolTip.Tip="Open RAWG"/>
                     <ProgressBar x:Name="UpdateDownloadProgress" Grid.Column="1" Width="65" Height="5" IsVisible="False"
                                  AutomationProperties.Name="Update download progress" VerticalAlignment="Center"/>
                     <Button x:Name="UpdateAction" Grid.Column="2" Classes="lg" MinHeight="24" Padding="7,2" IsVisible="False"

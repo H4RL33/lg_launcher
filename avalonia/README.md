@@ -25,7 +25,7 @@ Sources include [Avalonia platform support](https://docs.avaloniaui.net/docs/sup
 
 Load `avares://LGLauncher.Components/Theme/Components.axaml` in the host's application styles after `FluentTheme`. Use the shared classes and templates on new screens. Add a token for a repeated visual role and leave feature behavior in the host screen or its model.
 
-For Desktop choice fields, use the shared `BuildChoicePicker` builder documented in [Preferences and dialogs](../docs/source/desktop/settings.md). It supplies the frosted context menu, alignment, and keyboard behaviour. The gallery also demonstrates the underlying `lg-select` ComboBox style. Use `Classes="lg-number"` on a `NumericUpDown` and assign the range and value with Avalonia's usual properties.
+For Desktop choice fields, use the shared `BuildChoicePicker` builder documented in [Preferences and dialogs](../docs/source/desktop/settings.md). It supplies the frosted context menu, alignment, and keyboard behaviour. The Gallery text size example uses the same `choice-picker` button style and `LauncherMenus.CreateChoice` menu. Use `Classes="lg-number"` on a `NumericUpDown` and assign the range and value with Avalonia's usual properties.
 
 For context menus, create a menu with `LauncherMenus.Create()`, add actions, and assign it to the owning control. Pass `PlacementMode.Bottom` for a button menu and call `Open(owner)` from its click handler. `AddAction` returns the menu item so the owner can change its enabled state.
 

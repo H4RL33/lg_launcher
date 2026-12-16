@@ -490,6 +490,14 @@
             <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.13" Easing="CubicEaseOut"/></Transitions>
         </Setter>
     </Style>
+    <Style Selector=".lg-motion Button.lg.nav /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.13" Easing="CubicEaseOut"/>
+                <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut"/>
+            </Transitions>
+        </Setter>
+    </Style>
     <Style Selector=".lg-motion lg|GameCard, .lg-motion lg|CollectionCard, .lg-motion lg|LandscapeGameCard">
         <Setter Property="RenderTransform" Value="translateY(0px)"/>
         <Setter Property="Transitions">
@@ -538,8 +546,14 @@
         <Setter Property="Padding" Value="0"/>
     </Style>
     <Style Selector="ListBox.lg ListBoxItem">
+        <Setter Property="Background" Value="{DynamicResource LG.SelectionClear}"/>
         <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
         <Setter Property="Padding" Value="8,6"/>
+    </Style>
+    <Style Selector=".lg-motion ListBox.lg ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Transitions">
+            <Transitions><BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut"/></Transitions>
+        </Setter>
     </Style>
     <Style Selector="ListBox.lg-rule-suggestions ListBoxItem">
         <Setter Property="Padding" Value="{DynamicResource LG.ChoiceItemPadding}"/>

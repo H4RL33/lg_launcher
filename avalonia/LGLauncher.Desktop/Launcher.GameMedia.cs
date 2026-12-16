@@ -48,6 +48,21 @@ internal sealed partial class Launcher
         var music = FieldFor("Theme music", game.SteamId > 0 ? "Use an installed Steam soundtrack when matched" : "No theme music",
             initial.Music, AudioFiles, allowAudioUrl: OperatingSystem.IsWindows());
         var fields = new StackPanel { Spacing = 13, Children = { backdrop, portrait, logo, icon, alignment, music } };
+        RawgMetadata? selectedRawg = null;
+        if (game.WantsRawg)
+        {
+            var current = Label(game.UsesRawg ? game.Rawg.Name : "No match selected", muted: true);
+            var find = ActionButton("Find on RAWG", async () =>
+            {
+                if (await FindRawgGame(game, token) is not { } match || token.IsCancellationRequested) return;
+                selectedRawg = match;
+                current.Text = match.Name;
+            });
+            fields.Children.Add(SettingsActionRow(new StackPanel
+            {
+                Spacing = 3, Children = { Label("RAWG genres and tags"), current }
+            }, find));
+        }
         dialog.Body.Children.Add(fields);
         var message = Label("", muted: true);
         message.IsVisible = false;
@@ -65,7 +80,7 @@ internal sealed partial class Launcher
             }
             int? savedPosition = position == Game.CenteredLogoPosition ? null : (int)position;
             var choices = new MediaChoices(Choice(backdrop), Choice(portrait), Choice(logo), Choice(icon), Choice(music, allowAudioUrl: true));
-            if (!choices.HasChanges && savedPosition == game.RecentLogoPosition)
+            if (!choices.HasChanges && savedPosition == game.RecentLogoPosition && selectedRawg == null)
             {
                 dialog.Close(true);
                 return;
@@ -74,10 +89,10 @@ internal sealed partial class Launcher
             submit.IsEnabled = fields.IsEnabled = false;
             message.IsVisible = true;
             message.Text = choices.Music.AudioAddress != null ? "Downloading and encoding audio…"
-                : choices.HasChanges ? "Importing files…" : "Saving logo position…";
+                : choices.HasChanges ? "Importing files…" : "Saving metadata…";
             try
             {
-                if (await SaveGameMedia(game, choices, savedPosition, token))
+                if (await SaveGameMedia(game, choices, savedPosition, token, selectedRawg))
                 {
                     dialog.Close(true);
                     Render();
@@ -168,7 +183,8 @@ internal sealed partial class Launcher
         return await ShowModal(dialog) ? selected : null;
     }
 
-    private async Task<bool> SaveGameMedia(Game game, MediaChoices choices, int? logoPosition, CancellationToken token)
+    private async Task<bool> SaveGameMedia(Game game, MediaChoices choices, int? logoPosition, CancellationToken token,
+        RawgMetadata? selectedRawg = null)
     {
         if (_replacingArtwork) return false;
         _replacingArtwork = true;
@@ -186,6 +202,8 @@ internal sealed partial class Launcher
                 await Import(choices.Icon, original.Icon, "Game icon", 256, 256),
                 await Import(choices.Music, original.Music, "Theme music", null)), token);
             if (token.IsCancellationRequested || _closed || !_library.Games.Contains(game)) return false;
+            var originalRawg = game.Rawg;
+            if (selectedRawg != null) game.Rawg = selectedRawg;
             updated.Apply(game);
             game.RecentLogoPosition = logoPosition;
             if (updated.Backdrop.Id != original.Backdrop.Id) game.ArtworkPosition = null;
@@ -194,6 +212,7 @@ internal sealed partial class Launcher
             if (!committed)
             {
                 original.Apply(game);
+                game.Rawg = originalRawg;
                 game.ArtworkPosition = originalPosition;
                 game.RecentLogoPosition = originalLogoPosition;
                 _saveFailed = previouslyUnsaved;

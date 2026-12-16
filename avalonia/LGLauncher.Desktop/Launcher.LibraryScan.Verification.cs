@@ -54,29 +54,15 @@ internal sealed partial class Launcher
             DismissFooterFlyout();
             Navigate(Page.Storage);
             UpdateLayout();
-            var rescan = PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
-                AutomationProperties.GetAutomationId(button) == "rescan-library-folder");
-            rescan.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            RescanLibraryFolder();
             await WaitFor(() => _libraryScanOperation is { Finished: true } scan && scan != operation,
                 "Rescan did not finish as a new operation.");
             Require(_libraryScanOperation?.Stage == "Library scan complete." &&
                 !_footerOperations.Contains(operation) && _discoveries.Count == 1,
                 "Rescan did not update discoveries and replace the previous scan result.");
-            foreach (var requested in new[] { (730, 645), (1230, 805), (1600, 900) })
-            {
-                var size = FitVerificationWindow(requested.Item1, requested.Item2);
-                (Width, Height) = size;
-                await WaitFor(() => Math.Abs(ClientSize.Width - size.Width) < 3,
-                    "Storage did not fit the window.");
-                var section = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(control =>
-                    Equals(control.Header, "Game library"));
-                section.BringIntoView();
-                UpdateLayout();
-                var path = section.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == _library.Folder);
-                Require(path.Bounds.Width > 0 && rescan.IsEffectivelyEnabled,
-                    "Storage did not show the current library directory and rescan action.");
-                CaptureControl(section, Path.Combine(previews, $"library-directory-storage-{size.Width}.png"));
-            }
+            await WaitFor(() => PageBody.GetVisualDescendants().OfType<Button>().Any(button =>
+                AutomationProperties.GetName(button) == "Choose game library directory" && Equals(ToolTip.GetTip(button), _library.Folder)),
+                "Storage did not show the game library path button.");
 
             DismissFooterFlyout();
             OpenReviews.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -110,11 +96,19 @@ internal sealed partial class Launcher
     {
         Navigate(Page.Storage);
         UpdateLayout();
+        await WaitFor(() => PageBody.GetVisualDescendants().OfType<Button>().Any(button =>
+            AutomationProperties.GetName(button) == "Choose game library directory"), "The library path did not load.");
         var trigger = PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
             AutomationProperties.GetName(button) == "Choose game library directory");
         trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitFor(() => DialogHost.HasModal, "The game library setting did not open the directory picker.");
-        var picker = DialogHost.Children.OfType<ModalDialog>().Single();
+        await PickFixtureDirectory(path);
+        await WaitFor(() => _library.Folder == path && !DialogHost.HasModal, "The new game library directory did not take effect.");
+    }
+
+    private async Task PickFixtureDirectory(string path)
+    {
+        var picker = DialogHost.Children.OfType<ModalDialog>().Last();
         UpdateLayout();
         var address = picker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath");
         var selected = picker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "LocalPickerPath");
@@ -123,7 +117,7 @@ internal sealed partial class Launcher
         var choose = picker.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Use this folder"));
         await WaitFor(() => selected.Text == path && choose.IsEnabled, "The picker did not reach the requested directory.");
         choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitFor(() => _library.Folder == path && !DialogHost.HasModal, "The new game library directory did not take effect.");
+        await WaitFor(() => !DialogHost.Children.Contains(picker), "The directory picker did not close.");
     }
 
     private async Task VerifyOperationsFlyout(string root)

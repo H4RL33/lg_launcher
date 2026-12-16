@@ -1,8 +1,10 @@
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
 
 namespace LGLauncher;
 
@@ -21,7 +23,12 @@ internal sealed class HomeLibraryPanel : VirtualizingPanel
         UseLayoutRounding = false;
         EffectiveViewportChanged += (_, args) =>
         {
-            _viewport = args.EffectiveViewport;
+            // Interface scaling can clip the effective viewport before the page scroller ends.
+            // Keep the scroll clip and the row edges in the same layout coordinates.
+            _viewport = this.FindAncestorOfType<ScrollContentPresenter>() is { } presenter &&
+                presenter.TranslatePoint(default, this) is { } origin
+                ? new Rect(origin, presenter.Bounds.Size)
+                : args.EffectiveViewport;
             // Scrolling inside the same rows only repositions the scroll content.
             if (BufferedRange() != _range) InvalidateMeasure();
         };
@@ -131,15 +138,14 @@ internal sealed class HomeLibraryPanel : VirtualizingPanel
     private (int First, int End) BufferedRange()
     {
         var count = _rowEdges.Length - 1;
-        if (count == 0 || _viewport.Height <= 0) return default;
+        if (count == 0) return default;
+        // A fully clipped panel may receive no further viewport notifications until it overlaps.
+        if (_viewport.Height <= 0 || _viewport.Bottom <= 0) return (0, 1);
 
         var top = Array.BinarySearch(_rowEdges, _viewport.Top);
         var bottom = Array.BinarySearch(_rowEdges, _viewport.Bottom);
         var firstVisible = top >= 0 ? top : ~top - 1;
         var endVisible = bottom >= 0 ? bottom : ~bottom;
-        // With the viewport just above the Library, prepare the first approaching row.
-        if (_viewport.Bottom <= 0)
-            return _viewport.Bottom >= -_rowEdges[1] ? (0, 1) : default;
         return (Math.Max(0, firstVisible - 1), Math.Min(count, endVisible + 1));
     }
 

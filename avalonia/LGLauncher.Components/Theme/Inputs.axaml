@@ -14,11 +14,12 @@
                                 <Border Name="FrostedBackdrop" IsHitTestVisible="False" Opacity=".47">
                                     <Border.Effect><BlurEffect Radius="12"/></Border.Effect>
                                 </Border>
-                                <ScrollViewer Margin="{TemplateBinding Padding}" HorizontalScrollBarVisibility="Disabled"
-                                              VerticalScrollBarVisibility="Auto">
-                                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
-                                                    KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
-                                </ScrollViewer>
+                                <Border Name="MenuViewport" Margin="{TemplateBinding Padding}" ClipToBounds="True">
+                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                        KeyboardNavigation.TabNavigation="Continue" Grid.IsSharedSizeScope="True"/>
+                                    </ScrollViewer>
+                                </Border>
                             </Panel>
                         </Border>
                     </Panel>
@@ -105,16 +106,6 @@
         <Setter Property="BorderThickness" Value="0"/>
     </Style>
 
-    <Style Selector="ComboBox.lg-select">
-        <Setter Property="MinHeight" Value="36"/>
-        <Setter Property="Padding" Value="11,0,4,0"/>
-        <Setter Property="FontSize" Value="{DynamicResource LG.Font.13}"/>
-        <Setter Property="Background" Value="{DynamicResource LG.Canvas}"/>
-        <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource LG.Line}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
-    </Style>
     <Style Selector="Button.lg.choice-picker">
         <Setter Property="MinHeight" Value="36"/>
         <Setter Property="Padding" Value="11,0,9,0"/>
@@ -139,52 +130,6 @@
     </Style>
     <Style Selector="Button.lg.colour-preset.selected">
         <Setter Property="BorderBrush" Value="{DynamicResource LG.Accent}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select:pointerover /template/ Border#Background">
-        <Setter Property="Background" Value="{DynamicResource LG.Surface}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource LG.Line}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select:pressed /template/ Border#Background">
-        <Setter Property="Background" Value="{DynamicResource LG.SurfaceRaised}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource LG.Line}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select:focus-visible /template/ Border#HighlightBackground">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource LG.Accent}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select /template/ PathIcon#DropDownGlyph">
-        <Setter Property="Foreground" Value="{DynamicResource LG.Muted}"/>
-        <Setter Property="Data">
-            <StreamGeometry>M3 8l9 8 9-8-1-1.4-8 7.1-8-7.1Z</StreamGeometry>
-        </Setter>
-    </Style>
-    <Style Selector="ComboBox.lg-select /template/ Popup#PART_Popup">
-        <Setter Property="Placement" Value="Bottom"/>
-        <Setter Property="VerticalOffset" Value="4"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select /template/ Border#PopupBorder">
-        <Setter Property="Background" Value="{DynamicResource LG.Surface}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource LG.Line}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="4"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select ComboBoxItem">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
-        <Setter Property="Padding" Value="9,6"/>
-        <Setter Property="CornerRadius" Value="5"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource LG.SurfaceRaised}"/>
-        <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource LG.Selection}"/>
-        <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
-    </Style>
-    <Style Selector="ComboBox.lg-select ComboBoxItem:disabled">
-        <Setter Property="Opacity" Value=".55"/>
     </Style>
 
     <Style Selector="Border.lg-search-frame">
@@ -280,7 +225,7 @@
         <Setter Property="KnobTransitions" Value="{DynamicResource LG.SwitchMotion}"/>
     </Style>
 
-    <Style Selector="lg|FrostedContextMenu, MenuFlyoutPresenter">
+    <Style Selector="lg|FrostedContextMenu">
         <Setter Property="Background" Value="{DynamicResource LG.Surface}"/>
         <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource LG.Line}"/>
@@ -288,19 +233,33 @@
         <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
         <Setter Property="Padding" Value="{DynamicResource LG.ChoicePopupPadding}"/>
     </Style>
-    <Style Selector="MenuItem.lg-menu-item, MenuFlyoutPresenter MenuItem">
+    <Style Selector="MenuItem.lg-menu-item">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
-        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource LG.ControlRadius}"/>
         <Setter Property="Padding" Value="{DynamicResource LG.ChoiceItemPadding}"/>
         <Setter Property="MinHeight" Value="29"/>
         <Setter Property="FontFamily" Value="{DynamicResource LG.InterfaceFont}"/>
         <Setter Property="FontSize" Value="{DynamicResource LG.PopupFont.13}"/>
     </Style>
-    <Style Selector="MenuItem.lg-menu-item:selected /template/ Border#PART_LayoutRoot, MenuFlyoutPresenter MenuItem:selected /template/ Border#PART_LayoutRoot">
+    <Style Selector="MenuItem.lg-menu-item /template/ Border#PART_LayoutRoot">
+        <Setter Property="CornerRadius">
+            <MultiBinding Converter="{x:Static lg:FrostedContextMenu.HighlightRadius}">
+                <ReflectionBinding Path="Bounds" RelativeSource="{RelativeSource Self}"/>
+                <ReflectionBinding Path="CornerRadius" RelativeSource="{RelativeSource TemplatedParent}"/>
+            </MultiBinding>
+        </Setter>
+        <Setter Property="Background" Value="{DynamicResource LG.SelectionClear}"/>
+    </Style>
+    <Style Selector="lg|FrostedContextMenu.lg-motion MenuItem.lg-menu-item /template/ Border#PART_LayoutRoot">
+        <Setter Property="Transitions">
+            <Transitions><BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut"/></Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="MenuItem.lg-menu-item:selected /template/ Border#PART_LayoutRoot, MenuItem.lg-menu-item:pointerover /template/ Border#PART_LayoutRoot">
         <Setter Property="Background" Value="{DynamicResource LG.Selection}"/>
     </Style>
-    <Style Selector="MenuItem.lg-menu-item:selected /template/ ContentPresenter#PART_HeaderPresenter, MenuFlyoutPresenter MenuItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+    <Style Selector="MenuItem.lg-menu-item:selected /template/ ContentPresenter#PART_HeaderPresenter">
         <Setter Property="Foreground" Value="{DynamicResource LG.Text}"/>
     </Style>
     <Style Selector="MenuItem.lg-menu-item.destructive /template/ ContentPresenter#PART_HeaderPresenter">
@@ -309,7 +268,7 @@
     <Style Selector="MenuItem.lg-menu-item.web-file-delete.destructive /template/ ContentPresenter#PART_HeaderPresenter">
         <Setter Property="Foreground" Value="{DynamicResource LG.Error}"/>
     </Style>
-    <Style Selector="MenuItem.lg-menu-item:disabled, MenuFlyoutPresenter MenuItem:disabled">
+    <Style Selector="MenuItem.lg-menu-item:disabled">
         <Setter Property="Opacity" Value=".55"/>
     </Style>
     <Style Selector="Separator.lg-menu-separator">

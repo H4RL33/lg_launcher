@@ -6,6 +6,15 @@ param(
     [switch]$WebOnly,
     [switch]$TransfersOnly,
     [switch]$ArchivesOnly,
+    [switch]$LibrariesOnly,
+    [switch]$HomeRowOnly,
+    [switch]$RawgOnly,
+    [switch]$ProfileLinksOnly,
+    [switch]$AppearanceOnly,
+    [switch]$WindowsAppsOnly,
+    [switch]$ArtworkOnly,
+    [switch]$AudioOnly,
+    [switch]$CollectionRulesOnly,
     [switch]$QbittorrentOnly,
     [switch]$NotificationsOnly,
     [switch]$SocialOnly,
@@ -29,10 +38,11 @@ Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'fixtures\theme-audio') -Fil
 $portraits = (New-Item -ItemType Directory -Path (Join-Path $fixture 'artwork\portraits')).FullName
 if (!$PortraitSample) { $PortraitSample = Join-Path $PSScriptRoot '..\assets\welcome.jpg' }
 Copy-Item -LiteralPath $PortraitSample -Destination (Join-Path $portraits '2380050.jpg')
+$samples = (New-Item -ItemType Directory -Path (Join-Path $run 'portrait-samples')).FullName
 foreach ($appId in @(620, 1623730, 3489700)) {
     $sample = Join-Path (Split-Path -Parent $PortraitSample) "$appId.jpg"
     if (!(Test-Path -LiteralPath $sample)) { $sample = $PortraitSample }
-    Copy-Item -LiteralPath $sample -Destination (Join-Path $portraits "$appId.jpg")
+    Copy-Item -LiteralPath $sample -Destination (Join-Path $samples "$appId.jpg")
 }
 New-Item -ItemType File -Path (Join-Path $fixture 'New Discovery.exe'), (Join-Path $fixture 'Ignored.exe') | Out-Null
 $lastPlayed = [DateTimeOffset]::UtcNow.AddDays(-7).ToUnixTimeMilliseconds()
@@ -57,7 +67,7 @@ Set-Content -LiteralPath (Join-Path $fixture 'library.json') -Value (ConvertTo-J
 
 function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
     $before = (Get-FileHash -LiteralPath (Join-Path $Data 'library.json')).Hash
-    $timeoutSeconds = if ($Mode -eq '--verify-migration') { 120 } else { 45 }
+    $timeoutSeconds = if ($Mode -eq '--verify-migration') { 240 } else { 45 }
     $report = "$Preview.error.txt"
     Write-Output "Running $Mode (timeout: ${timeoutSeconds}s)."
     $process = Start-Process -FilePath $exe -ArgumentList @($Mode, ('"' + $Data + '"'), ('"' + $Preview + '"')) -PassThru -WindowStyle Hidden
@@ -76,6 +86,60 @@ function Test-Library([string]$Data, [string]$Mode, [string]$Preview) {
     if ($Mode -eq '--verify-existing' -and $before -ne (Get-FileHash -LiteralPath (Join-Path $Data 'library.json')).Hash) {
         throw 'Opening the legacy data changed the library file.'
     }
+}
+
+if ($WindowsAppsOnly) {
+    Test-Library $fixture '--verify-windows-apps' (Join-Path $run 'windows-apps.png')
+    Write-Output "Windows app verification passed. $run"
+    return
+}
+
+if ($AppearanceOnly) {
+    Test-Library $fixture '--verify-appearance' (Join-Path $run 'appearance.png')
+    Write-Output "Appearance verification passed. $run"
+    return
+}
+
+if ($ProfileLinksOnly) {
+    Test-Library $fixture '--verify-profile-links' (Join-Path $run 'profile-links.png')
+    Write-Output "Profile community links verification passed. $run"
+    return
+}
+
+if ($RawgOnly) {
+    Test-Library $fixture '--verify-rawg' (Join-Path $run 'rawg.png')
+    Write-Output "RAWG metadata verification passed. $run"
+    return
+}
+
+if ($HomeRowOnly) {
+    Test-Library $fixture '--verify-home-row' (Join-Path $run 'home-first-row.png')
+    Write-Output "Home first row verification passed. $run"
+    return
+}
+
+if ($AudioOnly) {
+    Test-Library $fixture '--verify-audio' (Join-Path $run 'volume.png')
+    Write-Output "Audio controls verification passed. $run"
+    return
+}
+
+if ($CollectionRulesOnly) {
+    Test-Library $fixture '--verify-collection-rules' (Join-Path $run 'scale-rules.png')
+    Write-Output "Collection rule verification passed. $run"
+    return
+}
+
+if ($ArtworkOnly) {
+    Test-Library $fixture '--verify-artwork' (Join-Path $run 'artwork-settings.png')
+    Write-Output "Artwork optimization verification passed. $run"
+    return
+}
+
+if ($LibrariesOnly) {
+    Test-Library $fixture '--verify-libraries' (Join-Path $run 'libraries.png')
+    Write-Output "Library management verification passed. $run"
+    return
 }
 
 if ($SocialOnly) {

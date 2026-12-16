@@ -88,10 +88,11 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/FrostedContextMenu.cs",
-      "summary": "Displays a shared context menu with motion-dependent clipping and an optional blurred snapshot. The reveal starts at the edge closest to the pointer or trigger.",
+      "summary": "Displays a shared context menu with motion-dependent clipping and an optional blurred snapshot. Menus that would overflow the bottom of the window open and reveal upwards from their trigger.",
       "symbols": [
         "FrostedContextMenu",
         "RevealProgress",
+        "HighlightRadius",
         "CaptureBackdrop",
         "UpdateClip",
         "Dismiss"
@@ -108,7 +109,7 @@
       "kind": "component",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/FrostedSubmenuItem.cs",
-      "summary": "Opens a native nested menu with the same surface, inset, and optional backdrop snapshot as the launcher context menu.",
+      "summary": "Uses the shared animated reveal, uniform inset and optional frosted backdrop for nested actions. Bottom-edge overflow reverses the reveal.",
       "symbols": ["FrostedSubmenuItem", "FrostedSubmenuBackdrop"],
       "related": ["component.frosted-context-menu", "style.menu-surface", "style.menu-item"]
     },
@@ -265,7 +266,7 @@
         "AddSeparator",
         "UseTextEditingMenu",
         "PlacementMode.Pointer",
-        "PlacementMode.Bottom"
+        "CreateChoice"
       ],
       "related": [
         "component.frosted-context-menu",
@@ -751,11 +752,11 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Composes font, size, scale, global and context menu translucency, colourway, accent, motion, and Widget Customisation. Disables the menu switch when global translucency is off. Applies corners and shadows immediately.",
+      "summary": "Composes live font previews, size, scale, translucency, colourway families and variants with square three-colour swatches, Fluent / Mica with neutral layers and theme-specific blue accents, motion and Widget Customisation. Disables the menu switch when global translucency is off. Applies corners and shadows immediately.",
       "symbols": [
         "BuildAppearance",
         "BuildWidgetSettings",
-        "ApplyColourway",
+        "ApplyColourway", "PalettePicker", "ApplyWindowMaterial",
         "ApplyWidgetTheme",
         "BuildDefaultAccentPicker",
         "ApplyInterfaceScale",
@@ -809,7 +810,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Artwork.cs",
-      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. The host can use cached depth maps for opt-in Windows GPU parallax.",
+      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Opt-in Windows GPU parallax eases in cached depth maps while preserving the current artwork transform and archived grayscale.",
       "symbols": [
         "ArtworkLayer",
         "UpdateCrop",
@@ -929,9 +930,18 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs",
-      "summary": "Groups backdrop, portrait, logo, and game icon above the Recently played logo position and theme music. Image fields offer local file and on-demand SteamGridDB choices. The theme field can also stage an audio URL through a nested dialog. The game title sits beside the modal heading.",
+      "summary": "Groups backdrop, portrait, logo, and game icon above the Recently played logo position and theme music. Image fields offer local file and on-demand SteamGridDB choices. The theme field can also stage an audio URL through a nested dialog. The game title sits beside the modal heading. Eligible games offer manual RAWG matching.",
       "symbols": ["ShowGameMetadata", "SaveGameMedia", "PickThemeAudioUrl"],
       "related": ["component.media-file-field", "component.modal-dialog", "pattern.desktop.dialogs", "style.number-input", "style.text-box", "pattern.desktop.steamgriddb"]
+    },
+    {
+      "id": "pattern.desktop.rawg",
+      "kind": "pattern",
+      "scope": "desktop",
+      "source": "avalonia/LGLauncher.Desktop/Launcher.Rawg.cs",
+      "summary": "Pairs protected RAWG key setup with the default genre and tag provider picker and supplies developer, publisher and date details for unmatched titles. Steam stays locked until a valid key is available. Manage metadata opens a searchable PC game picker.",
+      "symbols": ["BuildRawgSettings", "ConfigureRawg", "FindRawgGame"],
+      "related": ["component.modal-dialog", "style.choice-picker", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
     },
     {
       "id": "pattern.desktop.steamgriddb",
@@ -947,7 +957,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Provides the desktop modal entrypoint, confirmation and notice helpers, footer actions, labelled input rows, and styled text fields. The game editor can register a transfer and later configure its installed executable. Library maintenance reuses the scrollable modal and destructive footer action to review missing executable references.",
+      "summary": "Provides the desktop modal entrypoint, confirmation and notice helpers, footer actions, labelled input rows, and styled text fields. The game editor reuses the searchable choice menu for packaged Microsoft Store apps, supports switching between an executable and an app, and can register a transfer and later configure its installed executable. Library maintenance reuses the scrollable modal and destructive footer action to review missing executable references.",
       "symbols": [
         "ShowModal",
         "Confirm",
@@ -971,7 +981,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.CollectionRules.cs",
-      "summary": "Builds dynamic-collection rule rows for a genre or Steam tag, operator, searchable library suggestions, and all/any matching.",
+      "summary": "Builds all/any collection rules with searchable genre, store tag, developer, publisher, Modded and Scale suggestions or a release year with one field or an inclusive range.",
       "symbols": [
         "EditCollection",
         "RuleFields",
@@ -1235,7 +1245,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Home.cs",
-      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It preloads neighboring rows, caches rendered tiles up to the decoded portrait width, and preserves scroll position while sorting, filtering, or dismissing a pointer-opened game menu. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
+      "summary": "Builds Home's virtualised portrait grid with a configurable width and column limit. It prepares the first row before the grid enters view, preloads neighboring rows using the scroller bounds at the active interface scale, caches rendered tiles up to the decoded portrait width, and preserves scroll position while sorting, filtering, or dismissing a pointer-opened game menu. The Ready to play switch shares the sort transition for visible cards and hides archives and games awaiting setup.",
       "symbols": [
         "HomeLibraryGrid",
         "HomeLibraryHeader",
@@ -1331,16 +1341,16 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Displays the profile volume's six usage categories and a three-segment breakdown for each other volume with a recorded archive. Game library manages the current discovery directory using the shared picker, preference row, and rescan and clear actions. Artwork has optimization controls, measured savings, a bordered delete action, and SteamGridDB setup.",
-      "symbols": ["BuildStorage", "BuildLibraryDirectorySettings", "AddVolumeUsage", "BuildArchiveVolumeUsage", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
-      "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
+      "summary": "Lists game and archive libraries with nicknames, path buttons, per-directory usage, automatic discovery and Add and Manage dialogs. Artwork has a settings icon beside the optimization switch, a per-type format, quality and resolution modal, measured savings, a bordered delete action, and SteamGridDB setup. Game metadata provides RAWG configuration and the default source selector.",
+      "symbols": ["BuildStorage", "BuildLibraryDirectorySettings", "AddVolumeUsage", "EditLibrary", "ChangeLibraryPath", "TrySaveLibrary", "ConfigureArtworkOptimization", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
+      "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "component.modal-dialog", "style.choice-picker", "style.number-input", "icon.settings", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
     },
     {
       "id": "pattern.desktop.game-archives",
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move, and an accent Restore action.",
+      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move and accent Restore icon buttons with game-specific tooltips.",
       "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
       "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "style.game-icon", "style.button.primary", "icon.archive", "icon.move"]
     },
@@ -1349,7 +1359,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Groups playtime recording and clearing, game and collection tile sizing, portrait and landscape archive badges, mod indicators, unfinished download blur and strength, date format, game metadata, audio, the Recently played window, and recent RSS.",
+      "summary": "Groups playtime recording and clearing, game and collection tile sizing, portrait and landscape archive badges, mod indicators, unfinished download blur and strength, date format, game metadata, audio, six Recently played presets defaulting to two weeks, and recent RSS.",
       "symbols": [
         "BuildLibrarySettings",
         "GameTileColumns",
@@ -1421,7 +1431,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Community.Profile.cs",
-      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, up to six ranked community links with rounded game icons on the left, and friends with avatars or placeholders aligned to the Friends heading. Withheld sections keep their panels with a muted sharing notice. In the stacked layout, Friends flows into columns when space allows and Active in these communities comes last. Non-Steam cards can layer approved catalogue heroes and logos. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
+      "summary": "Shows a player's avatar, up to three recent games with full-colour landscape artwork, logos and 14-day playtime, up to six ranked community links with heading-aligned game icons and primary text, and friends with avatars or placeholders aligned to the Friends heading. Withheld sections keep their panels with a muted sharing notice. In the stacked layout, Friends flows into columns when space allows and Active in these communities comes last. Non-Steam cards can layer approved catalogue heroes and logos. The owner's pencil sits beside the page title, and the Friends section has a symbolic management action. Social settings provides the audience pickers.",
       "symbols": ["BuildCommunityProfile", "BuildCommunityProfileSettings", "EditCurrentCommunityProfile", "CommunityProfilePage", "CommunityProfileFriends", "BuildActiveCommunities", "ActiveCommunityLink"],
       "related": ["component.social-avatar", "component.landscape-game-card", "style.choice-picker", "pattern.desktop.social-tools", "style.section", "style.button.quiet", "style.game-icon"]
     },
@@ -1457,7 +1467,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Social.GameDetails.cs",
-      "summary": "Groups matching accepted-friend avatars and recent per-game milestones beneath the hero. When an activity snapshot and game accent are available, the gradient continues from the hero behind both sections. The sections stack at narrow widths.",
+      "summary": "Groups matching accepted-friend avatars and recent per-game milestones beneath the hero. When an activity snapshot and game accent are available, the gradients overlap by two DIPs for a seamless transition behind both sections. The sections stack at narrow widths.",
       "symbols": ["RenderSocialGameDetails", "PositionGameActivityColumns", "ApplyGameActivitySnapshot", "UpdateGameActivityAccent"],
       "related": ["pattern.desktop.game-details", "component.social-avatar", "style.section"]
     },
@@ -1736,7 +1746,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Transfers.cs",
-      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Add game, Open target folder, and Open in Files for completed downloads. The removal dialog keeps files for qBittorrent transfers in shared download folders. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
+      "summary": "Shows browser and BitTorrent transfers with left-aligned, resizable columns for text-only progress, size, speeds, ETA, ratio, and connected and tracker-reported seed and peer counts. The flush top bar accepts Magnet and HTTPS .torrent links. The table scrolls horizontally when needed. Every cell and gap in a row opens the animated menu with Start, Stop, Remove, Add game, Open target folder, and Open in Files for completed downloads. Confirmed remote removals retire saved launcher jobs without deleting files. The removal dialog keeps files for qBittorrent transfers in shared download folders. Start can resume a browser download after a recoverable interruption. A timed amber warning appears below the address bar for invalid submissions. Rows highlight on hover and use an accent tint while the menu is open.",
       "symbols": [
         "BuildWebTransfers",
         "WebMagnetInput",
@@ -1791,7 +1801,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Files.Picker.cs",
-      "summary": "Uses the shared Files listing, directory slide, Quick Access, and context menus in a titleless, fixed-height file or folder picker. New Directory is available in the flush top path bar. The footer shows the selected path beside Cancel and confirmation. File mode filters the selectable files to the caller’s accepted types.",
+      "summary": "Uses the shared Files listing, directory slide, Quick Access, and context menus in a titleless, fixed-height file or folder picker. Quick Access also lists library paths by nickname. New Directory is available in the flush top path bar. The footer shows the selected path beside Cancel and confirmation. File mode filters the selectable files to the caller’s accepted types.",
       "symbols": ["PickLocalPath", "PickWebDownloadFolder", "WebDownloadFolderFooter", "LocalPickerPath"],
       "related": ["pattern.desktop.web-files", "pattern.desktop.web-file-actions", "component.modal-dialog"]
     },
@@ -1892,7 +1902,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.AudioSettings.cs",
-      "summary": "Shares the theme music switch between the title bar and Library settings. The title bar has volume. Library settings offer loudness presets, playback timing fields, and controls for reverb and artwork response.",
+      "summary": "Shares the theme music switch between the title bar and Library settings. The title bar volume follows the artwork accent. Library settings offer loudness presets, playback timing fields, and controls for reverb and artwork response.",
       "symbols": ["InitializeTitleAudio", "BuildAudioSettings", "BuildAudioSlider", "RefreshThemeVisualizer"],
       "related": ["pattern.desktop.window-caption", "pattern.desktop.preference-controls", "style.audio-slider", "style.number-input", "style.choice-picker"]
     },
@@ -1901,7 +1911,7 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Tints the stock keyboard-accessible Slider using the current launcher accent and its line colour. Used for theme volume and effect strengths.",
+      "summary": "Tints the stock keyboard-accessible Slider using the current accent. Caption volume uses the live accent for the thumb, fill and translucent rail across pointer states. Used for theme volume and effect strengths.",
       "classes": ["lg-audio-slider", "caption-audio"],
       "selectors": ["Slider.lg-audio-slider", "Slider.lg-audio-slider /template/ Grid#HorizontalTemplate", "Slider.lg-audio-slider /template/ Thumb", "Slider.lg-audio-slider.caption-audio", "Slider.lg-audio-slider.caption-audio /template/ Thumb"],
       "related": ["token.accent", "token.line"]
@@ -1956,7 +1966,7 @@
         "component.game-card",
         "component.status-indicator",
         "component.artwork-toolbar",
-        "style.combo-box",
+        "style.choice-picker",
         "style.number-input"
       ]
     },
@@ -2171,29 +2181,6 @@
       ]
     },
     {
-      "id": "style.combo-box",
-      "kind": "style",
-      "scope": "shared-avalonia",
-      "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Styles a launcher selector, its drop-down glyph, popup spacing, and option states while retaining the Fluent ComboBox.",
-      "selectors": [
-        "ComboBox.lg-select",
-        "ComboBox.lg-select:pointerover /template/ Border#Background",
-        "ComboBox.lg-select:pressed /template/ Border#Background",
-        "ComboBox.lg-select:focus-visible /template/ Border#HighlightBackground",
-        "ComboBox.lg-select /template/ PathIcon#DropDownGlyph",
-        "ComboBox.lg-select /template/ Popup#PART_Popup",
-        "ComboBox.lg-select /template/ Border#PopupBorder",
-        "ComboBox.lg-select ComboBoxItem",
-        "ComboBox.lg-select ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter",
-        "ComboBox.lg-select ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter",
-        "ComboBox.lg-select ComboBoxItem:disabled"
-      ],
-      "classes": [
-        "lg-select"
-      ]
-    },
-    {
       "id": "style.desktop.artwork-glass",
       "kind": "style",
       "scope": "desktop",
@@ -2284,7 +2271,7 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Components.axaml",
-      "summary": "Makes lists transparent and gives their items shared corner rounding and padding.",
+      "summary": "Gives list items shared corner rounding, padding and optional hover and selection fades.",
       "selectors": [
         "ListBox.lg",
         "ListBox.lg ListBoxItem"
@@ -2298,13 +2285,14 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Styles menu actions for shared font sizing and foreground, keyboard or pointer selection, disabled feedback, and destructive actions.",
+      "summary": "Clips highlights to the concentric inner edge. Pointer and keyboard selection use the configured radius capped at half the shorter row dimension. Backgrounds fade when motion is enabled.",
       "selectors": [
-        "MenuItem.lg-menu-item, MenuFlyoutPresenter MenuItem",
-        "MenuItem.lg-menu-item:selected /template/ Border#PART_LayoutRoot, MenuFlyoutPresenter MenuItem:selected /template/ Border#PART_LayoutRoot",
-        "MenuItem.lg-menu-item:selected /template/ ContentPresenter#PART_HeaderPresenter, MenuFlyoutPresenter MenuItem:selected /template/ ContentPresenter#PART_HeaderPresenter",
+        "MenuItem.lg-menu-item",
+        "MenuItem.lg-menu-item /template/ Border#PART_LayoutRoot",
+        "MenuItem.lg-menu-item:selected /template/ Border#PART_LayoutRoot",
+        "MenuItem.lg-menu-item:selected /template/ ContentPresenter#PART_HeaderPresenter",
         "MenuItem.lg-menu-item.destructive /template/ ContentPresenter#PART_HeaderPresenter",
-        "MenuItem.lg-menu-item:disabled, MenuFlyoutPresenter MenuItem:disabled"
+        "MenuItem.lg-menu-item:disabled"
       ],
       "classes": [
         "lg-menu-item",
@@ -2333,9 +2321,9 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Applies shared text, border, rounded corners, and inset padding to context menus and menu flyouts.",
+      "summary": "Applies shared text, border, rounded corners, and inset padding to animated context menus.",
       "selectors": [
-        "lg|FrostedContextMenu, MenuFlyoutPresenter"
+        "lg|FrostedContextMenu"
       ],
       "classes": [
         "lg-menu"
@@ -2419,7 +2407,7 @@
       "kind": "style",
       "scope": "shared-avalonia",
       "source": "avalonia/LGLauncher.Components/Theme/Inputs.axaml",
-      "summary": "Styles picker triggers for Appearance preferences, collection sort and rules, and mod setup and management. List pickers use the shared animated context menu, and the default accent trigger opens a modal.",
+      "summary": "Styles picker triggers for Gallery text size, Appearance preferences, collection sort and rules, and mod setup and management. List pickers use the shared animated context menu, and the default accent trigger opens a modal.",
       "selectors": [
         "Button.lg.choice-picker",
         "Button.lg.choice-picker lg|SymbolIcon"
@@ -3079,6 +3067,14 @@
       "source": "avalonia/LGLauncher.Components/Theme/Tokens.axaml",
       "summary": "Background for selected navigation, entries, and menu options.",
       "resourceKey": "LG.Selection"
+    },
+    {
+      "id": "token.selectionclear",
+      "kind": "token",
+      "scope": "shared-avalonia",
+      "source": "avalonia/LGLauncher.Components/Theme/Tokens.axaml",
+      "summary": "Transparent endpoint matching the current selection hue for background fades.",
+      "resourceKey": "LG.SelectionClear"
     },
     {
       "id": "token.sidebar",

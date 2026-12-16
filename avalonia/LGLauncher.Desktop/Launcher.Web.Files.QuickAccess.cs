@@ -87,6 +87,16 @@ internal sealed partial class Launcher
 
         if (view.IncludeDrives)
         {
+            foreach (var library in _library.Libraries)
+            {
+                if (rows.Children.OfType<Button>().Any(button => WebQuickAccessPathComparer.Equals(button.Tag as string, library.Path)))
+                    continue;
+                var name = library.Nickname ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(library.Path));
+                var shortcut = WebQuickAccessButton(library.Path, string.IsNullOrEmpty(name) ? library.Path : name,
+                    Navigate, isDefault: false, editable: false);
+                shortcut.Name = "LibraryDirectoryShortcut";
+                rows.Children.Add(shortcut);
+            }
             foreach (var drive in DriveInfo.GetDrives())
             {
                 rows.Children.Add(WebQuickAccessButton(drive.Name, drive.Name, Navigate, isDefault: false, editable: false));

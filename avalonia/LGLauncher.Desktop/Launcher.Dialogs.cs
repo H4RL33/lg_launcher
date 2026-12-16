@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -60,6 +61,19 @@ internal sealed partial class Launcher
             Status(selected.Name == null ? "Restored the default interface font." : "Interface font updated.");
             return true;
         }, textSearch: true);
+        foreach (var item in picker.ContextMenu!.Items.OfType<MenuItem>())
+        {
+            if (item.Tag is not FontOption option) continue;
+            var name = option.Name;
+            // Symbol-only faces map ordinary letters to pictograms.
+            var face = name == null || name.Contains("Wingdings", StringComparison.OrdinalIgnoreCase) ||
+                name is "Symbol" or "Webdings" or "Marlett" or "Segoe MDL2 Assets" or "Segoe Fluent Icons"
+                ? _defaultFont : new FontFamily(name);
+            item.HeaderTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock
+            {
+                Text = label, FontFamily = face, FontWeight = FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center
+            });
+        }
         picker.MinWidth = 100;
         picker.MaxWidth = 252;
         picker.HorizontalAlignment = HorizontalAlignment.Right;
@@ -239,7 +253,7 @@ internal sealed partial class Launcher
         async Task SelectDirectory()
         {
             if (await PickLibraryDirectory() is not { } path || _closed) return;
-            if (ChangeLibraryDirectory(path, startDiscovery: false)) dialog.Close(true);
+            if (SaveLibraries([new(path), .. _library.Libraries], startDiscovery: false)) dialog.Close(true);
             else
             {
                 warning.Text = "The library directory could not be saved.";
@@ -261,7 +275,8 @@ internal sealed partial class Launcher
         (id, token) => _steam.GetGenres(id, token));
 
     private async Task ShowGameEditor(Game game, bool adding, Func<int, CancellationToken, Task<List<string>?>> getSteamGenres,
-        Func<string, CancellationToken, Task<List<SteamMatch>>>? searchSteam = null)
+        Func<string, CancellationToken, Task<List<SteamMatch>>>? searchSteam = null,
+        Func<CancellationToken, WindowsDesktop.InstalledApp[]>? installedApps = null)
     {
         var metadata = adding ? null : ActionButton("Manage metadata", () => _ = ShowGameMetadata(game), "quiet");
         if (metadata != null) metadata.HorizontalAlignment = HorizontalAlignment.Left;
@@ -286,27 +301,69 @@ internal sealed partial class Launcher
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
         var pathField = Beside(executable, browse);
+        var useApp = game.WindowsAppId != null;
+        var appId = game.WindowsAppId;
+        var appField = new StackPanel { Spacing = 5, IsVisible = useApp };
+        var fileField = new StackPanel { IsVisible = !useApp };
+        Field(fileField, "Executable", pathField);
+        var sources = new List<(string Label, bool Packaged, WebTransfer? Transfer)> { ("Installed executable", false, null) };
+        if (OperatingSystem.IsWindows() || useApp) sources.Add(("Microsoft Store app", true, null));
         if (adding && game.SetupTransferId == null && _webTransfers is { } transfers)
+            sources.AddRange(transfers.Items.Where(item => item.LocalTargetAvailable &&
+                !_library.Games.Any(entry => entry.SetupTransferId == item.Id))
+                .Select(item => (item.Snapshot.Name, false, (WebTransfer?)item)));
+        if (sources.Count > 1 && game.SetupTransferId == null)
         {
-            var choices = transfers.Items.Where(item => item.LocalTargetAvailable &&
-                !_library.Games.Any(entry => entry.SetupTransferId == item.Id)).ToArray();
-            if (choices.Length > 0)
+            var picker = BuildChoicePicker("Game source", sources, sources[useApp ? 1 : 0], source => source.Label, source =>
             {
-                var picker = BuildChoicePicker<WebTransfer?>("Game source", choices.Cast<WebTransfer?>().Prepend(null),
-                    null, item => item?.Snapshot.Name ?? "Installed executable", item =>
+                selectedTransfer = source.Transfer;
+                transferTitleFromSteam = false;
+                useApp = source.Packaged;
+                fileField.IsVisible = !useApp;
+                appField.IsVisible = useApp;
+                if (useApp && appField.Children.Count == 0) _ = LoadApps();
+                pathField.IsEnabled = selectedTransfer == null;
+                if (selectedTransfer != null)
+                {
+                    automaticTransferTitle = TransferSuggestedTitle(selectedTransfer);
+                    title.Text = automaticTransferTitle;
+                    executable.Clear();
+                }
+                return true;
+            });
+            Field(body, "Game source", picker);
+        }
+
+        async Task LoadApps()
+        {
+            appField.Children.Add(Label("Loading Windows apps…", muted: true));
+            try
+            {
+                var apps = await Task.Run(() => (installedApps ?? WindowsDesktop.InstalledApps)(token), token);
+                if (token.IsCancellationRequested) return;
+                var current = apps.FirstOrDefault(item => item.Id == appId);
+                var previousName = current?.Name;
+                var picker = BuildChoicePicker<WindowsDesktop.InstalledApp?>("Windows app", apps, current,
+                    item => item?.Name ?? (appId == null ? "Choose an app" : "App unavailable · Choose another"), item =>
                     {
-                        selectedTransfer = item;
-                        transferTitleFromSteam = false;
-                        pathField.IsEnabled = item == null;
-                        if (item != null)
-                        {
-                            automaticTransferTitle = TransferSuggestedTitle(item);
-                            title.Text = automaticTransferTitle;
-                            executable.Clear();
-                        }
+                        if (item == null) return false;
+                        if (string.IsNullOrWhiteSpace(title.Text) || adding && title.Text == previousName)
+                            title.Text = item.Name;
+                        previousName = item.Name;
+                        appId = item.Id;
                         return true;
-                    });
-                Field(body, "Game source", picker);
+                    }, textSearch: true);
+                appField.Children.Clear();
+                if (apps.Length > 0) Field(appField, "Windows app", picker);
+                else appField.Children.Add(Label("No packaged Windows apps were found.", muted: true));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or
+                UnauthorizedAccessException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                if (token.IsCancellationRequested) return;
+                appField.Children.Clear();
+                appField.Children.Add(Label("Windows could not list installed apps. Reopen the editor to try again.", muted: true));
             }
         }
         pathField.IsEnabled = adding ? selectedTransfer == null : game.SetupTransferId == null || CanSetUpTransferGame(game);
@@ -316,7 +373,9 @@ internal sealed partial class Launcher
             dialog.Closed += (_, _) => LinkedTransferChanged -= RefreshExecutable;
         }
         void RefreshExecutable() => pathField.IsEnabled = CanSetUpTransferGame(game);
-        Field(body, "Executable", pathField);
+        body.Children.Add(fileField);
+        body.Children.Add(appField);
+        if (useApp) _ = LoadApps();
         if (game.SetupTransferId != null)
             body.Children.Add(Label("Choose the installed game executable after downloading and installing the game.", muted: true));
         var arguments = ModalTextField(game.Arguments, "Launch arguments");
@@ -448,7 +507,13 @@ internal sealed partial class Launcher
             var path = "";
             if (pending && _library.Games.Any(entry => entry != game && entry.SetupTransferId == transferId))
             { error.Text = "This transfer already has a game in the library."; return; }
-            if (!pending)
+            if (useApp)
+            {
+                if (!WindowsDesktop.IsPackagedAppId(appId)) { error.Text = "Choose a Windows app."; return; }
+                if (_library.Games.Any(entry => entry != game && string.Equals(entry.WindowsAppId, appId, StringComparison.OrdinalIgnoreCase)))
+                { error.Text = "This Windows app is already in the library."; return; }
+            }
+            else if (!pending)
             {
                 if (!Path.IsPathFullyQualified(typedPath)) { error.Text = "Choose an executable using its full path."; return; }
                 try { path = Path.GetFullPath(typedPath); }
@@ -474,7 +539,7 @@ internal sealed partial class Launcher
                 error.Text = "Enter genres of up to 45 characters each.";
                 return;
             }
-            var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
+            var previousDetails = (game.Title, game.Path, game.WindowsAppId, game.Arguments, game.SteamId, game.PlaySeconds);
             var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
@@ -486,7 +551,8 @@ internal sealed partial class Launcher
             if (usingFetchedGenres && fetchedGenreId == id)
             {
                 game.Genres = [.. fetchedGenres!];
-                game.ManualGenres = false;
+                // An explicit Steam choice must survive the preferred RAWG lookup.
+                game.ManualGenres = _rawgMode == RawgMode.Preferred;
                 game.GenreSteamId = id;
                 game.SteamGenresComplete = true;
             }
@@ -507,6 +573,7 @@ internal sealed partial class Launcher
             }
             game.Title = name;
             game.Path = path;
+            game.WindowsAppId = useApp ? appId : null;
             game.SetupTransferId = pending ? transferId : null;
             game.SetupTransferFolder = pending ? game.SetupTransferFolder ?? selectedTransfer?.TargetDirectory : null;
             game.SetupTransferOutcome = pending ? game.SetupTransferOutcome : null;
@@ -532,7 +599,7 @@ internal sealed partial class Launcher
             {
                 game.SteamTags = fetched.Values;
                 game.TagSteamId = id;
-                game.ManualTags = null;
+                game.ManualTags = _rawgMode == RawgMode.Preferred ? [.. fetched.Values] : null;
             }
             else if (tagsField.Text != originalTags && tagsField.Text != fetchedTags?.Text)
             {
@@ -541,6 +608,7 @@ internal sealed partial class Launcher
             game.Scale = scale;
             game.CustomAccentColour = accent;
             game.SteamId = id;
+            game.RawgMode = _rawgMode;
             var previousSocialActivity = _library.SocialGameOutbox;
             if (adding)
             {
@@ -553,7 +621,7 @@ internal sealed partial class Launcher
 
             if (!Save())
             {
-                (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
+                (game.Title, game.Path, game.WindowsAppId, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
                 (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle) = previousSetup;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
@@ -784,7 +852,7 @@ internal sealed partial class Launcher
         MenuItem? edit = null;
         if (game.Archive == null)
         {
-            items.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
+            if (game.WindowsAppId == null) items.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
             edit = items.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
         }
         items.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");

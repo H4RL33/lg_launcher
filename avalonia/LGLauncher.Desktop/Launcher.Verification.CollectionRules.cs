@@ -13,6 +13,68 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyRuleOptions(string preview)
+    {
+        (Width, Height) = (730, 580);
+        EditCollection(null, dynamicCollection: true);
+        var dialog = ActiveModDialog!;
+        dialog.MaxWidth = 380;
+        UpdateLayout();
+        T Field<T>(string label) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+            .Single(control => AutomationProperties.GetName(control) == label);
+        Field<TextBox>("Collection name").Text = "Scale fixture";
+        await ChoosePreference(Field<Button>("Rule attribute"), "Scale");
+        var value = Field<TextBox>("Rule value");
+        value.Focus();
+        await WaitFor(() => dialog.GetVisualDescendants().OfType<Popup>()
+            .Any(popup => popup.Name == "RuleSuggestions" && popup.IsOpen), "Scale suggestions did not open.");
+        var popup = dialog.GetVisualDescendants().OfType<Popup>().Single(control => control.Name == "RuleSuggestions");
+        var options = popup.Child!.GetVisualDescendants().OfType<ListBox>().Single();
+        Require(options.Items.Cast<string>().SequenceEqual(Enum.GetNames<GameScale>()), "The scale options did not match Game scale.");
+        await Task.Delay(220);
+        Capture(preview);
+        value.Text = "Indie";
+        popup.IsOpen = false;
+        dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Create collection"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !DialogHost.HasModal, "Could not save the scale rule.");
+        var collection = _store.Load().Collections.Single(item => item.Name == "Scale fixture");
+        Require(collection.Includes(new Game { Scale = GameScale.Indie }) && !collection.Includes(new Game()) &&
+            DescribeCollectionRules(collection).Contains("Scale is"), "Scale membership or summary failed after reloading.");
+        EditCollection(_library.Collections.Single(item => item.Name == collection.Name));
+        dialog = ActiveModDialog!;
+        UpdateLayout();
+        await ChoosePreference(Field<Button>("Rule attribute"), "Release year");
+        var start = Field<TextBox>("Start year");
+        var end = Field<TextBox>("End year");
+        start.Text = "1990";
+        foreach (var comparison in new[] { "before", "after", "is" })
+        {
+            await ChoosePreference(Field<Button>("Rule operator"), comparison);
+            Require(start.IsEffectivelyVisible && !end.IsEffectivelyVisible, "Expected a single year field.");
+        }
+        await ChoosePreference(Field<Button>("Rule operator"), "between");
+        var save = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Save changes"));
+        end.Text = "1989";
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(DialogHost.HasModal, "A reversed year range was saved.");
+        end.Text = "1999";
+        await Task.Delay(250);
+        UpdateLayout();
+        var folder = Path.GetDirectoryName(preview)!;
+        Capture(Path.Combine(folder, "years.png"));
+        dialog.MaxWidth = 380;
+        UpdateLayout();
+        await Task.Delay(200);
+        Capture(Path.Combine(folder, "years-compact.png"));
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !DialogHost.HasModal, "Could not save the year range.");
+        var range = _store.Load().Collections.Single(item => item.Name == collection.Name);
+        Require(DescribeCollectionRules(range).Contains("Release year between 1990 to 1999") &&
+            range.Includes(new Game { SteamId = 1, DetailsSteamId = 1, ReleaseDate = new DateTime(1999, 1, 1) }),
+            "The saved year range lost an endpoint.");
+    }
+
     private async Task VerifyCollectionEditor(GameCollection legacy, string preview)
     {
         EditCollection(legacy);
