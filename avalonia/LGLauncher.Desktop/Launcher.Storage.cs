@@ -6,12 +6,14 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using LGLauncher.Components;
 
 namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
     private readonly ArtworkOptimizer _artworkOptimizer;
+    private readonly GameAssetCleanup _assetCleanup;
     private readonly SemaphoreSlim _optimizationWorker = new(1);
     private CancellationTokenSource? _optimizationLifetime;
     private volatile Channel<string>? _fetchedArtwork;
@@ -20,12 +22,21 @@ internal sealed partial class Launcher
 
     private void OnFetchedArtwork(string path)
     {
+        OnDepthSourceChanged(path);
         if (_fetchedArtwork?.Writer.TryWrite(path) != true)
             Dispatcher.UIThread.Post(() => StorageChanged?.Invoke());
     }
 
+    private void OnDepthSourceChanged(string path)
+    {
+        var folder = Path.GetDirectoryName(path);
+        if (folder == _store.ArtworkDirectory || folder == Path.Combine(_store.ArtworkDirectory, "backdrops"))
+            Dispatcher.UIThread.Post(() => { if (!_closed) _ = _assetCleanup.Schedule(); });
+    }
+
     private void UpdateArtworkOptimization()
     {
+        _assetCleanup.SetPaused(_closed || _playing.Count != 0);
         _fetchedArtwork = null;
         _optimizationLifetime?.Cancel();
         _optimizationLifetime = null;
@@ -40,6 +51,7 @@ internal sealed partial class Launcher
     private async Task RunArtworkOptimization(ChannelReader<string> queue, CancellationTokenSource lifetime)
     {
         var token = lifetime.Token;
+        var settings = _library.Preferences.ArtworkEncodings?.ToArray();
         try
         {
             await _optimizationWorker.WaitAsync(token);
@@ -58,7 +70,7 @@ internal sealed partial class Launcher
                             token.ThrowIfCancellationRequested();
                             try
                             {
-                                _artworkOptimizer.Process(path, token);
+                                _artworkOptimizer.Process(path, token, settings);
                                 break;
                             }
                             catch (Exception error) when (attempt < maximumRetries && OperatingSystem.IsWindows() &&
@@ -121,6 +133,7 @@ internal sealed partial class Launcher
 
             if (_closed) return;
             await InvalidateDeletedArtwork(removed.Paths);
+            _ = _assetCleanup.Schedule();
             if (_closed) return;
             Status(removed.IsPartial ? "Some optimized artwork could not be removed." :
                 removed.Paths.Count > 0 ? "Deleted optimized artwork." : "There is no optimized artwork to delete.");
@@ -185,43 +198,226 @@ internal sealed partial class Launcher
         else if (!_closed && icons.Count > 0) RenderSidebar();
     }
 
-    private Control BuildLibraryDirectorySettings()
+    private Control BuildLibraryDirectorySettings(LibraryDirectory entry, ProfileStorage? usage)
     {
-        var directory = Label("", muted: true);
-        var choose = ActionButton("Choose directory", null);
-        AutomationProperties.SetName(choose, "Choose game library directory");
-        var rescan = ActionButton("Rescan", RescanLibraryFolder, "quiet");
-        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
-        var clear = ActionButton("Clear", null, "quiet");
-        Click(choose, () => _ = ChooseDirectory());
-        Click(clear, () =>
+        var archive = entry.IsArchive;
+        var type = archive ? "Archive library" : "Game library";
+        var panel = new StackPanel { Spacing = 9 };
+        var heading = Label(type + "  ·");
+        heading.FontWeight = FontWeight.SemiBold;
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        var path = ActionButton("", () => _ = ChangeLibraryPath(entry));
+        path.HorizontalAlignment = HorizontalAlignment.Stretch;
+        SetArchiveFolderLabel(path, entry.Path, archive ? "Choose archive library directory" : "Choose game library directory");
+        var manage = ActionButton("Manage", () => _ = EditLibrary(archive, entry));
+        AutomationProperties.SetName(manage, $"Manage {entry.Nickname ?? entry.Path}");
+        var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*,Auto"), ColumnSpacing = 8 };
+        Grid.SetColumn(path, 1);
+        Grid.SetColumn(manage, 2);
+        row.Children.Add(heading);
+        row.Children.Add(path);
+        row.Children.Add(manage);
+        var isDefault = _library.Libraries.First(item => item.IsArchive == archive) == entry;
+        var showDefault = isDefault && _library.Libraries.Count(item => item.IsArchive == archive) > 1;
+        if (entry.Nickname != null || showDefault)
         {
-            if (ChangeLibraryDirectory(null)) Refresh();
-        });
-        AutomationProperties.SetName(clear, "Clear game library directory");
-        Refresh();
-        return Section("Game library", new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                PreferenceRow("Game library directory", choose, "New games found here appear in Discoveries for review."),
-                SettingsActionRow(directory, Actions(rescan, clear))
-            }
-        });
+            var title = entry.Nickname ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(entry.Path));
+            if (string.IsNullOrEmpty(title)) title = entry.Path;
+            panel.Children.Add(Label(showDefault ? $"{title} · Default" : title, muted: true));
+        }
+        panel.Children.Add(row);
+        if (usage == null)
+            panel.Children.Add(Label("Directory unavailable. Check the drive or choose another folder.", muted: true));
+        else if (archive)
+            AddVolumeUsage(panel, "StorageArchiveVolumeBar", usage.Free,
+            [
+                ("Game archives", usage.Archives, "LG.Warning"),
+                ("Other", usage.Other, "LG.Neutral"),
+                ("Free space", usage.Free, "LG.Line")
+            ], usage.IsPartial, entry.Path);
+        else
+            AddVolumeUsage(panel, usage, entry.Path);
+        return panel;
+    }
 
-        async Task ChooseDirectory()
+    private async Task ChangeLibraryPath(LibraryDirectory entry)
+    {
+        var title = entry.IsArchive ? "Choose archive library directory" : "Choose game library directory";
+        if (await PickLocalPath(title, entry.Path) is not { } path) return;
+        if (TrySaveLibrary(entry, entry with { Path = path }, false) is { } error)
+            await Notice("Cannot change directory", error);
+    }
+
+    private string? TrySaveLibrary(LibraryDirectory? previous, LibraryDirectory next, bool makeDefault)
+    {
+        var entries = _library.Libraries.ToList();
+        var index = previous == null ? entries.Count : entries.IndexOf(previous);
+        if (index < 0) return "This library has changed. Open it again.";
+        if (previous == null || previous.Path != next.Path)
         {
-            if (await PickLibraryDirectory() is { } selected && ChangeLibraryDirectory(selected)) Refresh();
+            try
+            {
+                if (!Directory.Exists(next.Path)) return "Choose an available folder.";
+                if (entries.Any(item => item != previous && item.IsArchive == next.IsArchive &&
+                    GameArchiveFiles.Contains(item.Path, next.Path) && GameArchiveFiles.Contains(next.Path, item.Path)))
+                    return "This folder is already registered as that type of library.";
+                if (next.IsArchive)
+                {
+                    GameArchiveFiles.CheckAncestors(next.Path);
+                    if (GameArchiveFiles.Contains(ArchiveProfile, next.Path))
+                        return "Choose an archive directory outside the launcher profile.";
+                }
+            }
+            catch (Exception error) when (ArtworkOptimizer.IsFileError(error)) { return error.Message; }
+        }
+        if (previous != null) entries.RemoveAt(index);
+        entries.Insert(makeDefault ? 0 : index, next);
+        return SaveLibraries(entries) ? null : "The library could not be saved.";
+    }
+
+    private async Task EditLibrary(bool archive, LibraryDirectory? entry = null)
+    {
+        var type = archive ? "archive library" : "game library";
+        var dialog = new ModalDialog((entry == null ? "Add " : "Manage ") + type, 480);
+        var nickname = ModalTextField(entry?.Nickname, "Library nickname");
+        nickname.MaxLength = 64;
+        var selected = entry?.Path;
+        var choose = ActionButton("", null);
+        choose.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var field = archive ? "Archive library directory" : "Game library directory";
+        SetArchiveFolderLabel(choose, selected, field);
+        Field(dialog.Body, field, choose);
+        Field(dialog.Body, "Nickname (optional)", nickname);
+        var primary = new CheckBox { Content = "Use as default" };
+        if (_library.Libraries.FirstOrDefault(item => item.IsArchive == archive) is { } first && first != entry)
+            dialog.Body.Children.Add(primary);
+        dialog.Body.Children.Add(Label(archive
+            ? "Choose this folder when archiving or moving games. Existing archives stay in their current locations."
+            : "New games appear in Discoveries automatically. Changing the folder leaves existing games in place.", muted: true));
+        var warning = Label("");
+        warning.IsVisible = false;
+        warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
+        dialog.Body.Children.Add(warning);
+        if (entry != null)
+            dialog.Footer.Children.Add(ActionButton("Remove", () => _ = Remove(), "destructive"));
+        var save = DialogActions(dialog, entry == null ? "Add library" : "Save changes", Accept);
+        Click(choose, () => _ = Choose());
+        save.IsEnabled = selected != null;
+        dialog.InitialFocus = entry == null ? choose : nickname;
+        await ShowModal(dialog);
+
+        async Task Choose()
+        {
+            if (await PickLocalPath("Choose " + type + " directory", selected) is not { } path) return;
+            selected = path;
+            SetArchiveFolderLabel(choose, path, field);
+            warning.IsVisible = false;
+            save.IsEnabled = true;
         }
 
-        void Refresh()
+        void Accept()
         {
-            var selected = _library.Folder;
-            directory.Text = selected ?? "No directory selected";
-            ToolTip.SetTip(directory, selected);
-            choose.Content = selected == null ? "Choose directory" : "Change directory";
-            rescan.IsEnabled = clear.IsEnabled = selected != null;
+            if (selected == null) return;
+            var name = nickname.Text?.Trim();
+            var next = new LibraryDirectory(selected, string.IsNullOrWhiteSpace(name) ? null : name, archive);
+            var error = TrySaveLibrary(entry, next, primary.IsChecked == true);
+            if (error == null) dialog.Close(true);
+            else
+            {
+                warning.Text = error;
+                warning.IsVisible = true;
+            }
+        }
+
+        async Task Remove()
+        {
+            if (entry == null || !await Confirm("Remove library?",
+                $"Stop tracking {entry.Path}? All files, saved games and archive records will be kept.", "Remove", destructive: true)) return;
+            if (SaveLibraries(_library.Libraries.Where(item => item != entry).ToList())) dialog.Close(true);
+            else
+            {
+                warning.Text = "The library could not be removed.";
+                warning.IsVisible = true;
+            }
+        }
+    }
+
+    private async Task ConfigureArtworkOptimization()
+    {
+        var prefs = _library.Preferences;
+        var dialog = new ModalDialog("Optimize fetched artwork", 670);
+        var rows = new List<Func<ArtworkEncoding?>>();
+        dialog.Body.Children.Add(Label("Choose a maximum size for each image type. Smaller images keep their dimensions. Only files that save space replace the cached copy.", muted: true));
+        dialog.Body.Children.Add(Row(Label("Artwork"), Label("Format"), Label("Quality"), Label("Resolution")));
+        foreach (var type in ArtworkOptimizer.Types)
+        {
+            var current = type.Settings(prefs.ArtworkEncodings);
+            var quality = new NumericUpDown
+            {
+                Value = current.Quality, Minimum = 1, Maximum = 100, Increment = 1, FormatString = "0",
+                Classes = { "lg-number" }, HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            AutomationProperties.SetName(quality, type.Title + " quality");
+            var lossless = Label("Lossless", muted: true);
+            lossless.VerticalAlignment = VerticalAlignment.Center;
+            var qualityCell = new Grid { Children = { quality, lossless } };
+            var dimensions = Label("", muted: true);
+            var format = BuildChoicePicker(type.Title + " format", ArtworkOptimizer.Formats, current.Format, value => value,
+                value => { current = current with { Format = value }; Refresh(); return true; });
+            var size = BuildChoicePicker(type.Title + " resolution", ArtworkOptimizer.Presets, current.Resolution,
+                value => $"{value} · {SizeLabel(value)}",
+                value => { current = current with { Resolution = value }; Refresh(); return true; }, currentLabel: value => value);
+            var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { Label(type.Title), dimensions } };
+            dialog.Body.Children.Add(Row(title, format, qualityCell, size));
+            Refresh();
+            rows.Add(() =>
+            {
+                if (current.Format == "PNG") return current;
+                if (quality.Value is not { } value || value < 1 || value > 100 || value != decimal.Truncate(value)) return null;
+                return current with { Quality = (int)value };
+            });
+
+            string SizeLabel(string preset)
+            {
+                var bounds = type.Bounds(preset);
+                return $"{bounds.Width} × {bounds.Height} px";
+            }
+
+            void Refresh()
+            {
+                quality.IsVisible = current.Format != "PNG";
+                lossless.IsVisible = !quality.IsVisible;
+                dimensions.Text = SizeLabel(current.Resolution);
+            }
+        }
+        dialog.Body.Children.Add(Label("PNG is lossless. JPEG skips transparent images. To recover detail from a previously reduced image, delete optimized artwork and let the launcher fetch it again.", muted: true));
+        var warning = Label("");
+        warning.IsVisible = false;
+        warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
+        dialog.Body.Children.Add(warning);
+        DialogActions(dialog, "Save changes", () =>
+        {
+            var encodings = rows.Select(read => read()).OfType<ArtworkEncoding>().ToList();
+            if (encodings.Count != rows.Count) warning.Text = "Use a whole number from 1 to 100 for quality.";
+            else if (SavePreference(prefs.ArtworkEncodings, encodings, value => prefs.ArtworkEncodings = value, UpdateArtworkOptimization))
+            {
+                dialog.Close(true);
+                return;
+            }
+            else warning.Text = "The artwork settings could not be saved.";
+            warning.IsVisible = true;
+        });
+        await ShowModal(dialog);
+
+        static Grid Row(params Control[] cells)
+        {
+            var grid = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,120,112,140"), ColumnSpacing = 10 };
+            for (var index = 0; index < cells.Length; index++)
+            {
+                Grid.SetColumn(cells[index], index);
+                grid.Children.Add(cells[index]);
+            }
+            return grid;
         }
     }
 
@@ -239,8 +435,16 @@ internal sealed partial class Launcher
             Spacing = 14,
             Children =
             {
-                Section("Profile volume", usage),
-                BuildLibraryDirectorySettings(),
+                Section("Libraries", new StackPanel
+                {
+                    Spacing = 14,
+                    Children =
+                    {
+                        usage,
+                        Actions(ActionButton("Add game library", () => _ = EditLibrary(false)),
+                            ActionButton("Add archive library", () => _ = EditLibrary(true)))
+                    }
+                }),
                 BuildArchiveSettings(),
                 BuildArchivedGamesSection(),
                 Section("Artwork", new StackPanel
@@ -249,11 +453,13 @@ internal sealed partial class Launcher
                     Children =
                     {
                         PreferenceToggle("Optimize fetched artwork", "Reduce the size of existing and newly downloaded Steam artwork. Custom imports keep their original files.",
-                            prefs.OptimizeFetchedArtwork, value => prefs.OptimizeFetchedArtwork = value, UpdateArtworkOptimization),
+                            prefs.OptimizeFetchedArtwork, value => prefs.OptimizeFetchedArtwork = value, UpdateArtworkOptimization,
+                            settings: ModSymbolButton("Configure artwork optimization", "LG.Icon.Settings", () => _ = ConfigureArtworkOptimization())),
                         SettingsActionRow(savings, delete),
                         BuildSteamGridDbSetting()
                     }
-                })
+                }),
+                BuildRawgSettings()
             }
         };
 
@@ -278,17 +484,24 @@ internal sealed partial class Launcher
                     requested = false;
                     var gamePaths = _library.Games.Select(game => new ProfileStorage.GamePaths(game.Path, game.Archive?.File,
                         game.Archive == null && game.SetupTransferId == null)).ToArray();
-                    var libraryDirectory = _library.Folder;
-                    var result = await Task.Run(() => (Volume: ProfileStorage.Measure(profile, libraryDirectory, gamePaths, token),
+                    var libraries = _library.Libraries.OrderBy(item => item.IsArchive).ToArray();
+                    var result = await Task.Run(() => (Volumes: libraries.Select(entry =>
+                        ProfileStorage.Measure(profile, entry, gamePaths, token, libraries: libraries)).ToArray(),
                         Savings: _artworkOptimizer.Savings()), token);
-                    if (!attached || token.IsCancellationRequested)
-                        return;
+                    if (!attached || token.IsCancellationRequested || requested) continue;
                     usage.Children.Clear();
-                    var primary = new StackPanel { Spacing = 10 };
-                    AddVolumeUsage(primary, result.Volume);
-                    usage.Children.Add(primary);
-                    foreach (var archiveVolume in result.Volume.ArchiveVolumes)
-                        usage.Children.Add(BuildArchiveVolumeUsage(archiveVolume));
+                    if (libraries.Length == 0)
+                        usage.Children.Add(Label("Add a game library to discover games or an archive library to store them.", muted: true));
+                    for (var i = 0; i < libraries.Length; i++)
+                    {
+                        if (i > 0)
+                        {
+                            var divider = new Border { Height = 1 };
+                            divider.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.Line"));
+                            usage.Children.Add(divider);
+                        }
+                        usage.Children.Add(BuildLibraryDirectorySettings(libraries[i], result.Volumes[i]));
+                    }
                     var reduction = result.Savings;
                     savings.Text = $"{FormatWebTransferSize(reduction.Reclaimed)} reclaimed · {reduction.Percent:0.#}% reduction";
                     ToolTip.SetTip(savings, $"{reduction.Reclaimed:N0} bytes saved across processed artwork currently in the cache.");
@@ -327,7 +540,7 @@ internal sealed partial class Launcher
         return page;
     }
 
-    private void AddVolumeUsage(StackPanel usage, ProfileStorage volume)
+    private void AddVolumeUsage(StackPanel usage, ProfileStorage volume, string path)
     {
         AddVolumeUsage(usage, "StorageVolumeBar", volume.Free,
         [
@@ -337,21 +550,7 @@ internal sealed partial class Launcher
             ("Other launcher data", volume.Launcher, "LG.Muted"),
             ("Other", volume.Other, "LG.Neutral"),
             ("Free space", volume.Free, "LG.Line")
-        ], volume.IsPartial);
-    }
-
-    private Control BuildArchiveVolumeUsage(ProfileStorage.ArchiveVolume volume)
-    {
-        var heading = Label($"Archive volume · {volume.Root}");
-        heading.FontWeight = FontWeight.SemiBold;
-        var usage = new StackPanel { Spacing = 10, Children = { heading } };
-        AddVolumeUsage(usage, "StorageArchiveVolumeBar", volume.Free,
-        [
-            ("Game archives", volume.Archives, "LG.Warning"),
-            ("Other", volume.Other, "LG.Neutral"),
-            ("Free space", volume.Free, "LG.Line")
-        ], volumeName: volume.Root);
-        return usage;
+        ], volume.IsPartial, path);
     }
 
     private void AddVolumeUsage(StackPanel usage, string barName, long free, (string Name, long Bytes, string Brush)[] categories,

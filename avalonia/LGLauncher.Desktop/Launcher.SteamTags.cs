@@ -13,6 +13,8 @@ internal sealed partial class Launcher
 
     private void QueueSteamMetadata()
     {
+        foreach (var game in _library.Games) game.RawgMode = _rawgMode;
+        _ = QueueRawg();
         _ = QueueGenres();
         _ = QueueStoreTags();
         _ = QueueGameDetails();
@@ -71,6 +73,7 @@ internal sealed partial class Launcher
         {
             foreach (var entry in entries.Where(entry => entry.Game.Title != entry.Title))
                 InvalidateEntry(entry.Game);
+            _ = QueueRawg();
             return true;
         }
         foreach (var entry in entries)
@@ -126,6 +129,7 @@ internal sealed partial class Launcher
         }
 
         bool NeedsTags(Game game) => game.SteamId > 0 && !game.HasSteamTags &&
+            !NeedsRawg(game) && !(game.UsesRawg && game.Rawg.Tags?.Count > 0) &&
             !_attemptedTags.Contains(game.SteamId) && !_steamRefreshes.Contains(game.SteamId);
     }
 

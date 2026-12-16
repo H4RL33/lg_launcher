@@ -97,14 +97,14 @@ internal sealed partial class Launcher
             Func<Game, IEnumerable<string>>? values = prefix switch
             {
                 "genre" => game => game.GenreNames,
-                "tag" => game => game.TagNames.Concat(game.SteamTagsFor()),
+                "tag" => game => game.TagNames.Concat(game.StoreTagNames),
                 "developer" => game => game.DeveloperNames,
                 "publisher" => game => game.PublisherNames,
                 _ => null
             };
             if (values != null) return game => qualifier.Length == 0 || values(game).Any(value => value.Contains(qualifier, comparison));
             if (prefix == "year") return game => qualifier.Length == 0 ||
-                int.TryParse(qualifier, out var year) && game.SteamReleaseDate?.Year == year;
+                int.TryParse(qualifier, out var year) && game.MetadataReleaseDate?.Year == year;
             if (prefix == "scale") return game => qualifier.Length == 0 ||
                 game.Scale != GameScale.Unspecified && game.Scale.ToString().Equals(qualifier, comparison);
         }

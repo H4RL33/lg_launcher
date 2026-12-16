@@ -13,5 +13,6 @@
     <Compile Include="ReviewSystemSpecsTests.cs" />
     <Compile Include="../avalonia/LGLauncher.Desktop/ReviewSystemSpecs.cs" LinkBase="Desktop" />
     <Compile Include="../src/SteamGridDbClient.cs" LinkBase="Core" />
+    <Compile Include="../src/RawgClient.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

@@ -51,6 +51,15 @@ internal sealed partial class App : Application
                                 else if (Program.VerificationMode == "--verify-capture") await launcher.VerifyCapture(preview);
                                 else if (Program.VerificationMode == "--verify-transfers") await launcher.VerifyTransfersOnly(preview);
                                 else if (Program.VerificationMode == "--verify-archives") await launcher.VerifyGameArchives(preview);
+                                else if (Program.VerificationMode == "--verify-home-row") await launcher.VerifyHomeFirstRow(preview);
+                                else if (Program.VerificationMode == "--verify-rawg") await launcher.VerifyRawg(preview);
+                                else if (Program.VerificationMode == "--verify-profile-links") await launcher.VerifyProfileLinks(preview);
+                                else if (Program.VerificationMode == "--verify-appearance") await launcher.VerifyAppearanceOptions(preview);
+                                else if (Program.VerificationMode == "--verify-windows-apps") await launcher.VerifyWindowsApps(preview);
+                                else if (Program.VerificationMode == "--verify-libraries") await launcher.VerifyLibraries(preview);
+                                else if (Program.VerificationMode == "--verify-artwork") await launcher.VerifyArtworkOptimization(preview);
+                                else if (Program.VerificationMode == "--verify-audio") await launcher.VerifyAudioControls(preview);
+                                else if (Program.VerificationMode == "--verify-collection-rules") await launcher.VerifyRuleOptions(preview);
                                 else if (Program.VerificationMode == "--verify-qbittorrent") await launcher.VerifyQbittorrent(preview);
                                 else if (Program.VerificationMode == "--verify-notifications") await launcher.VerifyNotificationHistory(preview);
                                 else if (Program.VerificationMode == "--verify-transfer-reopen") launcher.VerifyTransferReopen(preview);

@@ -481,13 +481,14 @@ internal sealed partial class Launcher
     private bool CanPlayWithMods(Game game)
     {
         if (_modFileOperation) return false;
+        if (game.WindowsAppId != null) return true;
         try { return !_modTransactions.HasPending(game.Path); }
         catch (Exception error) when (ModUiFailure(error)) { return false; }
     }
 
     private void RenderGameModAction(Game game)
     {
-        GameModsButton.IsVisible = OperatingSystem.IsWindows() && !_editingArtwork;
+        GameModsButton.IsVisible = OperatingSystem.IsWindows() && !_editingArtwork && game.WindowsAppId == null;
         GameModsButton.IsEnabled = game.SetupTransferId == null && !_modFileOperation;
         RefreshGameModList(game);
     }

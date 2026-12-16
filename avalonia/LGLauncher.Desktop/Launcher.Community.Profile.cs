@@ -331,6 +331,9 @@ internal sealed partial class Launcher
             Grid.SetColumn(caption, 1);
             var row = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"), ColumnSpacing = 8, Children = { icon, caption } };
             var link = ProfileLink(community.Title, () => OpenHub(new CommunityHubLocation(community.GameId)));
+            link.Padding = new Thickness(0, 4);
+            link.BorderThickness = new Thickness(0);
+            caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Text"));
             AutomationProperties.SetName(link, community.Title);
             link.Content = row;
 

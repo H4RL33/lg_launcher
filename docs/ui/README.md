@@ -4,12 +4,12 @@
 
 ## Find an existing control
 
-1. Search the catalog for the user action, control type, style class, or resource key. For example, try `Confirm`, `ContextMenu`, `lg-select`, or `LG.Icon.Refresh`.
+1. Search the catalog for the user action, control type, style class, or resource key. For example, try `Confirm`, `ContextMenu`, `choice-picker`, or `LG.Icon.Refresh`.
 2. Check the entry's scope and follow its `related` IDs. A shared control often has a matching XAML theme and a desktop pattern that shows how the launcher uses it.
 3. Open the recorded source and check the component's current contract. The catalog explains how an element is used. Source defines its properties and behaviour.
 4. Prefer an existing control, style, or token. Follow the UI gap instructions in [AGENTS.md](../../AGENTS.md) when the inventory has no suitable element.
 
-After the change, launch the development build and inspect the working UI at multiple window sizes. Follow the [visual verification checklist](../../AGENTS.md#verify-ui-changes-visually).
+Launch the development build with a focused fixture. Review changed UI and directly affected states at the sizes or scales where layout changes. Use one representative view for a fixed layout. Follow the [visual verification checklist](../../AGENTS.md#verify-ui-changes-visually).
 
 ## Scope
 
@@ -32,7 +32,7 @@ $catalog.entries |
     Select-Object id, summary, source
 
 $catalog.entries |
-    Where-Object { $_.classes -contains 'lg-select' -or $_.symbols -contains 'PreferenceChoice' } |
+    Where-Object { $_.classes -contains 'choice-picker' -or $_.symbols -contains 'PreferenceChoice' } |
     Select-Object id, kind, source
 ```
 

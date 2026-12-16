@@ -90,7 +90,10 @@ internal sealed partial class Launcher
         var prefs = _library.Preferences;
         var directory = ActionButton("Choose folder", null);
         directory.Click += (_, _) => _ = ChangeDirectory();
-        SetArchiveFolderLabel(directory, prefs.ArchiveDirectory, "Choose default archive folder");
+        void RefreshDirectory() => SetArchiveFolderLabel(directory, prefs.ArchiveDirectory, "Choose default archive folder");
+        RefreshDirectory();
+        directory.AttachedToVisualTree += (_, _) => StorageChanged += RefreshDirectory;
+        directory.DetachedFromVisualTree += (_, _) => StorageChanged -= RefreshDirectory;
         var algorithm = BuildChoicePicker("Default algorithm", Enum.GetValues<ArchiveAlgorithm>(), DefaultArchiveAlgorithm,
             ArchiveAlgorithmLabel, selected => SavePreference(prefs.ArchiveAlgorithm, selected, value => prefs.ArchiveAlgorithm = value, null));
         var effort = BuildChoicePicker("Default effort", Enum.GetValues<ArchiveEffort>(), DefaultArchiveEffort,
@@ -121,15 +124,10 @@ internal sealed partial class Launcher
         async Task ChangeDirectory()
         {
             if (await PickLocalPath("Choose the game archive directory", prefs.ArchiveDirectory) is not { } selected) return;
-            try
-            {
-                GameArchiveFiles.CheckAncestors(selected);
-                if (GameArchiveFiles.Contains(ArchiveProfile, selected))
-                    throw new IOException("Choose an archive directory outside the launcher profile.");
-                if (SavePreference(prefs.ArchiveDirectory, selected, value => prefs.ArchiveDirectory = value, null))
-                    SetArchiveFolderLabel(directory, prefs.ArchiveDirectory, "Choose default archive folder");
-            }
-            catch (IOException error) { await Notice("Archive directory unavailable", error.Message); }
+            var existing = _library.Libraries.FirstOrDefault(item => item.IsArchive &&
+                GameArchiveFiles.Contains(item.Path, selected) && GameArchiveFiles.Contains(selected, item.Path));
+            if (TrySaveLibrary(existing, existing ?? new(selected, IsArchive: true), true) is { } error)
+                await Notice("Archive directory unavailable", error);
         }
     }
 
@@ -156,10 +154,8 @@ internal sealed partial class Launcher
             var archive = game.Archive!;
             var sizes = Label("Measuring sizes…", muted: true);
             var details = SettingsGameDetails(game, game.Title, sizes);
-            var restore = IconButton("Restore", "LG.Icon.Archive", () => _ = ManageGameArchive(game), "primary");
-            restore.MinWidth = 98;
+            var restore = ModSymbolButton($"Restore {game.Title}", "LG.Icon.Archive", () => _ = ManageGameArchive(game), "primary");
             var move = ModSymbolButton($"Move archive for {game.Title}", "LG.Icon.Move", () => _ = ManageArchiveMove(game));
-            AutomationProperties.SetName(restore, $"Restore {game.Title}");
             AddSettingsActionRow(list, SettingsActionRow(details, Actions(move, restore)));
             rows.Add((archive, move, restore, sizes));
         }
@@ -296,7 +292,7 @@ internal sealed partial class Launcher
             UpdateOperationRow(operation);
             await Task.Run(move.PublishMove);
             game.Archive = destination;
-            if (!Save())
+            if (!SaveArchiveLocation(destination))
             {
                 game.Archive = original;
                 throw new IOException("The library could not be saved.");
@@ -483,11 +479,26 @@ internal sealed partial class Launcher
         }
     }
 
+    private bool SaveArchiveLocation(GameArchiveRecord? archive)
+    {
+        if (archive == null) return Save();
+        var folder = Path.GetDirectoryName(archive.File)!;
+        var previous = _library.Libraries;
+        if (String.Equals(folder, Path.GetDirectoryName(archive.InstallRoot), StringComparison.OrdinalIgnoreCase) ||
+            previous.Any(item => item.IsArchive && GameArchiveFiles.Contains(item.Path, folder))) return Save();
+
+        // Publish a newly used destination in the same save as its first archive.
+        _library.SetLibraries([.. previous, new(folder, IsArchive: true)]);
+        if (Save()) return true;
+        _library.SetLibraries(previous);
+        return false;
+    }
+
     private static void SetArchiveFolderLabel(Button button, string? folder, string name)
     {
         var path = Label(folder ?? "Choose folder");
         path.TextWrapping = TextWrapping.NoWrap;
-        path.TextTrimming = TextTrimming.CharacterEllipsis;
+        path.TextTrimming = TextTrimming.PathSegmentEllipsis;
         button.Content = path;
         button.HorizontalContentAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(button, folder);
@@ -507,7 +518,7 @@ internal sealed partial class Launcher
             Path.GetDirectoryName(root) == null || !GameArchiveFiles.Contains(root, game.Path))
             throw new IOException("The executable must be in a dedicated game folder.");
         if (GameArchiveFiles.Overlaps(root, ArchiveProfile) ||
-            _library.Folder is { } libraryFolder && GameArchiveFiles.Contains(root, libraryFolder) ||
+            _library.Libraries.Any(item => GameArchiveFiles.Contains(root, item.Path)) ||
             _library.Games.Any(other => other != game &&
                 (Path.IsPathFullyQualified(other.Path ?? "") && GameArchiveFiles.Contains(root, other.Path) ||
                     other.Archive is { } archive && Path.IsPathFullyQualified(archive.File ?? "") &&
@@ -823,7 +834,7 @@ internal sealed partial class Launcher
                 token.ThrowIfCancellationRequested();
                 committing(true);
                 game.Archive = restoring ? null : transaction.Journal.Archive;
-                if (Save())
+                if (SaveArchiveLocation(game.Archive))
                 {
                     committed = true;
                     if (_entries.TryGetValue(game, out var entry)) entry.RefreshIcon();

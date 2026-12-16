@@ -824,7 +824,18 @@ internal sealed partial class Launcher
         Require(legacyTransfer.TargetDirectory == legacyTarget && legacyTransfer.CanDeleteFiles && legacyTransfer.RemoteCommandsAvailable &&
             queue.IsQbittorrentDownloadIncomplete(legacyTarget) && !queue.IsQbittorrentDownloadIncomplete(existing),
             "A saved qBittorrent job with a dedicated folder lost its original path, controls or protection.");
-        await queue.RemoveAsync(legacyTransfer, deleteFiles: false);
+        fixture.Missing = true;
+        await queue.PollQbittorrentAsync(force: true);
+        Require(queue.Items.Contains(legacyTransfer), "One empty poll discarded a saved transfer.");
+        fixture.Missing = false;
+        await queue.PollQbittorrentAsync(force: true);
+        Require(legacyTransfer.RemoteCommandsAvailable, "The transfer did not recover after a transient empty poll.");
+        fixture.Missing = true;
+        await queue.PollQbittorrentAsync(force: true);
+        await queue.PollQbittorrentAsync(force: true);
+        Require(!queue.HasQbittorrentJobs && !queue.Items.Any() && !queue.IsQbittorrentDownloadIncomplete(legacyTarget) &&
+            new QbittorrentProfile(WebDataDirectory).Jobs.Count == 0 && fixture.Removals == 1 && File.Exists(payload) &&
+            Directory.Exists(legacyTarget), "A remote removal did not retire only the local transfer record.");
         await queue.StopAsync();
     }
 
@@ -2409,6 +2420,7 @@ internal sealed partial class Launcher
         private string? _tag;
         private bool _stopped;
         internal volatile bool Complete;
+        internal volatile bool Missing;
         internal volatile string SavePath = "";
         internal volatile string? ContentPath;
         internal int Adds { get; private set; }
@@ -2429,7 +2441,7 @@ internal sealed partial class Launcher
             if (path.StartsWith("/qbt/api/v2/torrents/info?hashes=", StringComparison.Ordinal))
             {
                 Require(path.EndsWith(Hash, StringComparison.Ordinal), "The launcher polled a torrent outside the fixture.");
-                return _tag == null ? "[]" : JsonSerializer.Serialize(new[]
+                return _tag == null || Missing ? "[]" : JsonSerializer.Serialize(new[]
                 {
                     new
                     {

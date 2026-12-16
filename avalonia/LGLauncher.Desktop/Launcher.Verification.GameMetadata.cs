@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Net;
 using Avalonia;
 using Avalonia.Automation;
@@ -18,6 +19,132 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyRawg(string preview)
+    {
+        var root = Path.GetDirectoryName(preview)!;
+        using var handler = new RawgTransport();
+        using var http = new HttpClient(handler);
+        _rawg = new RawgClient(http);
+        (Width, Height) = (730, 540);
+        Navigate(Page.Storage);
+        UpdateLayout();
+        Button Setting(string name) => PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == name);
+        Button Source() => Setting("Default metadata source");
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void PressText(string name) => Press(ActiveModDialog!.GetVisualDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, name)));
+        void OpenSetup()
+        {
+            Press(Setting("Configure RAWG"));
+            UpdateLayout();
+        }
+        Require(!Source().IsEnabled && AutomationProperties.GetHelpText(Source()) == "Current value Steam",
+            "Steam was not locked before saving a key.");
+        await Task.Delay(300);
+        ContentScroll.ScrollToEnd();
+        await Task.Delay(200);
+        Capture(Path.Combine(root, "rawg-locked.png"));
+        OpenSetup();
+        var key = ActiveModDialog!.GetVisualDescendants().OfType<TextBox>().Single();
+        Require(key.PasswordChar != '\0', "RAWG key was not masked.");
+        key.Text = "invalid";
+        PressText("Save key");
+        await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+            label.Text?.Contains("RAWG rejected") == true), "A rejected key was not reported.");
+        Require(_store.Load().Preferences.RawgKeyBlob == null, "An invalid key was persisted.");
+        key.Text = "fixture-rawg-key";
+        PressText("Save key");
+        await WaitFor(() => !DialogHost.HasModal && Source().IsEnabled, "RAWG setup did not unlock the source picker.");
+        var blob = _store.Load().Preferences.RawgKeyBlob;
+        Require(blob != key.Text && ReadProtectedKey(blob) == key.Text && RawgCredit.IsVisible, "Missing key protection or attribution.");
+        var unmatched = _library.Games.Single(game => game.SteamId == 0);
+        var matched = _library.Games.Single(game => game.SteamId > 0);
+        await FetchRawg();
+        Require(unmatched.TagNames.Contains("Sandbox") && matched.Rawg == null && handler.Searches == 1 &&
+            unmatched.MetadataReleaseDate?.Year == 2020 && unmatched.DeveloperNames.Contains("Fixture Studio") &&
+            unmatched.PublisherNames.Contains("Fixture Publishing"),
+            "Steam-first mode did not limit RAWG to unmatched games.");
+        await ChoosePreference(Source(), "RAWG");
+        await FetchRawg();
+        await FetchRawg();
+        Require(_store.Load().Preferences.PreferRawg && matched.TagNames.Contains("Sandbox") &&
+            matched.GenreNames.Contains("Racing") && handler.Searches == 2, "Default, manual genres or RAWG caching failed.");
+        await ChoosePreference(Source(), "Steam");
+        Require(!matched.TagNames.Any() && unmatched.TagNames.Contains("Sandbox"),
+            "Switching to Steam did not restore provider precedence.");
+        await ChoosePreference(Source(), "RAWG");
+        Require(matched.TagNames.Contains("Sandbox") && handler.Searches == 2, "Switching sources dropped the cached result.");
+        ContentScroll.ScrollToEnd();
+        await Task.Delay(250);
+        Capture(preview);
+        var media = ShowGameMetadata(unmatched);
+        UpdateLayout();
+        PressText("Find on RAWG");
+        await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<Button>()
+            .Any(button => button.Content is TextBlock { Text: "Other edition · 2023-01-01" }), "No RAWG title choices.");
+        UpdateLayout();
+        Capture(Path.Combine(root, "rawg-match.png"));
+        Press(ActiveModDialog!.GetVisualDescendants().OfType<Button>()
+            .Single(button => button.Content is TextBlock { Text: "Other edition · 2023-01-01" }));
+        await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Count() == 1 &&
+            ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Other edition"),
+            "RAWG selection was not staged.");
+        ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == "Other edition").BringIntoView();
+        await Task.Delay(200);
+        Capture(Path.Combine(root, "rawg-staged.png"));
+        PressText("Save changes");
+        await media;
+        var manual = _store.Load().Games.Single(game => game.SteamId == 0).Rawg;
+        Require(manual?.Id == 2 && manual.Details?.Released?.Year == 2023 && handler.Details == 2 && matched.Rawg.Details == null,
+            "Manual RAWG match or unmatched-only details were not saved.");
+        _library.Preferences.InterfaceScalePercent = 150;
+        ApplyInterfaceScale();
+        (Width, Height) = (1095, 810);
+        await Task.Delay(250);
+        OpenSetup();
+        await Task.Delay(200);
+        Capture(Path.Combine(root, "rawg-key-150.png"));
+        PressText("Remove saved key");
+        await WaitFor(() => !DialogHost.HasModal && !Source().IsEnabled, "RAWG removal did not lock the source.");
+        var saved = _store.Load().Preferences;
+        Require(!saved.PreferRawg && saved.RawgKeyBlob == null && !RawgCredit.IsVisible &&
+            !unmatched.TagNames.Any() && AutomationProperties.GetHelpText(Source()) == "Current value Steam",
+            "Removing a RAWG key left its data or default active.");
+    }
+
+    private sealed class RawgTransport : HttpMessageHandler
+    {
+        internal int Searches { get; private set; }
+        internal int Details { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var query = request.RequestUri!.Query;
+            if (!query.Contains("key=fixture-rawg-key")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            if (request.RequestUri.AbsolutePath is "/api/games/1" or "/api/games/2")
+            {
+                Details++;
+                var id = request.RequestUri.AbsolutePath.EndsWith("/1", StringComparison.Ordinal) ? 1 : 2;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        id, released = id == 1 ? "2020-01-02" : "2023-01-01",
+                        developers = new[] { new { name = "Fixture Studio" } }, publishers = new[] { new { name = "Fixture Publishing" } }
+                    }))
+                });
+            }
+            if (query.Contains("search=")) Searches++;
+            var title = query.Contains("Legacy") ? "Legacy Game" : "Before Zoom";
+            var json = """
+                {"results":[{"id":1,"name":"TITLE","genres":[{"name":"Adventure"}],"tags":[{"name":"Sandbox"}]},
+                {"id":2,"name":"Other edition","released":"2023-01-01","genres":[{"name":"Action"}],"tags":[{"name":"Arcade"}]}]}
+                """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json.Replace("TITLE", title)) });
+        }
+    }
+
     private async Task VerifyGameMetadata(string preview)
     {
         VerifyPendingSteamTitles();

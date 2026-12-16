@@ -11,6 +11,49 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyWindowsApps(string preview)
+    {
+        var folder = Path.GetDirectoryName(preview)!;
+        var installed = await Task.Run(() => WindowsDesktop.InstalledApps(CancellationToken.None));
+        Require(installed.All(item => WindowsDesktop.IsPackagedAppId(item.Id)) &&
+            !WindowsDesktop.IsPackagedAppId(@"C:\Games\Game.exe"), "Windows app discovery returned an invalid target.");
+        Console.WriteLine($"Found {installed.Length} packaged Windows apps.");
+        const string id = "Example.Racer_123456789abcd!Game";
+        Task Edit(Game game, bool adding) => ShowGameEditor(game, adding, (_, _) => Task.FromResult<List<string>?>(null),
+            installedApps: _ => [new(id, "Racing Horizon"), new("Example.Space_123456789abcd!App", "Space Flight")]);
+        Button? Find(string name) => DialogHost.GetVisualDescendants().OfType<Button>()
+            .SingleOrDefault(button => AutomationProperties.GetName(button) == name);
+        async Task<Button> AppPicker()
+        {
+            await WaitFor(() => Find("Windows app") != null, "The Windows app picker did not load.");
+            UpdateLayout();
+            return Find("Windows app")!;
+        }
+        (Width, Height) = (730, 510);
+        var game = new Game { Title = "", Path = "" };
+        var adding = Edit(game, true);
+        UpdateLayout();
+        await ChoosePreference(Find("Game source")!, "Microsoft Store app");
+        var picker = await AppPicker();
+        await ChoosePreference(picker, "Racing Horizon");
+        Capture(preview);
+        ActiveModDialog!.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await adding;
+        var saved = _store.Load().Games.Single(item => item.Id == game.Id);
+        Require(saved.WindowsAppId == id && saved.Title == "Racing Horizon" && saved.Path == "" &&
+            PlayGame.IsEnabled && !GameModsButton.IsVisible && !CanRequestGameArchive(game),
+            "The packaged target did not persist or exposed file operations.");
+        (Width, Height) = (1230, 805);
+        var editing = Edit(game, false);
+        picker = await AppPicker();
+        Require(AutomationProperties.GetHelpText(picker) == "Current value Racing Horizon", "Edit lost the app identity.");
+        await ChoosePreference(picker, "Space Flight");
+        Capture(Path.Combine(folder, "windows-app-edit.png"));
+        ActiveModDialog!.Close();
+        await editing;
+        Require(game.WindowsAppId == id, "Cancelling changed the saved app.");
+    }
+
     internal async Task VerifyNotificationHistory(string preview)
     {
         var originalSize = (Width, Height);

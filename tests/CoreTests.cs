@@ -18,6 +18,77 @@ internal static class CoreTests
         Console.WriteLine("PASS " + message);
     }
 
+    private static async Task VerifyRawg()
+    {
+        using var transport = new HttpClient(new RawgFixture());
+        var rawg = new RawgClient(transport);
+        var matches = await rawg.SearchAsync("First & Last", "test-key", CancellationToken.None);
+        var match = RawgClient.ExactMatch(matches, "FIRST & LAST");
+        Check(match?.Id == 7 && match.Genres.SequenceEqual(["Racing"]) && match.Tags.SequenceEqual(["Arcade"]),
+            "RAWG picks the unique full title, deduplicates names and filters translated tags");
+        Check(RawgClient.ExactMatch(matches.Concat(matches), "First & Last") == null &&
+            RawgClient.ExactMatch(matches, "First") == null, "RAWG rejects ambiguous and partial automatic matches");
+        var game = new Game { Title = "First & Last", Rawg = match, RawgMode = RawgMode.Fallback };
+        var rule = new CollectionRule { Attribute = CollectionAttribute.SteamTag, Qualifier = "Arcade" };
+        Check(rule.Matches(game) && new CollectionRule { Qualifier = "Racing" }.Matches(game) && !game.HasSteamTags,
+            "RAWG supplies both rules for an unmatched game without creating a Steam association");
+        game.Rawg = await rawg.WithDetailsAsync(match!, "test-key", CancellationToken.None);
+        var developer = new CollectionRule { Attribute = CollectionAttribute.Developer, Qualifier = "Second Studio" };
+        var publisher = new CollectionRule { Attribute = CollectionAttribute.Publisher, Qualifier = "Fixture Press" };
+        var year = new CollectionRule
+        {
+            Attribute = CollectionAttribute.ReleaseYear, Operator = CollectionOperator.Between,
+            Qualifier = "2010", EndYear = "2014"
+        };
+        Check(developer.Matches(game) && publisher.Matches(game) && year.Matches(game) &&
+            game.MetadataReleaseDate == new DateTime(2014, 3, 21), "Unmatched RAWG details support developer, publisher and year ranges");
+        game.RawgMode = RawgMode.Disabled;
+        Check(!developer.Matches(game) && !publisher.Matches(game) && !year.Matches(game), "Removing RAWG hides cached details");
+        game.RawgMode = RawgMode.Fallback;
+        game.SteamId = game.TagSteamId = 3;
+        game.SteamTags = ["Fast"];
+        game.Genres = ["Action"];
+        Check(!rule.Matches(game) && game.TagNames.Single() == "Fast" && game.GenreNames.Single() == "Action",
+            "Steam takes precedence when a fallback game gains a Steam match");
+        game.RawgMode = RawgMode.Preferred;
+        Check(!developer.Matches(game) && !publisher.Matches(game) && !year.Matches(game),
+            "A Steam association supersedes RAWG details even when RAWG supplies genres and tags");
+        Check(rule.Matches(game) && game.GenreNames.Single() == "Racing", "RAWG can replace Steam as the preferred provider");
+        game.Title = "Another game";
+        Check(!rule.Matches(game), "Renaming a title invalidates the old RAWG match");
+        game.Title = match!.Title;
+        game.ManualGenres = true;
+        game.ManualTags = ["Personal"];
+        Check(game.TagNames.Single() == "Personal" && game.GenreNames.Single() == "Action",
+            "Manual tags and genres take precedence over RAWG");
+    }
+
+    private sealed class RawgFixture : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/games/7")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {"id":7,"released":"2014-03-21","developers":[{"name":"First Studio"},{"name":"Second Studio"}],
+                        "publishers":[{"name":"Fixture Press"}]}
+                        """)
+                });
+            Check(request.RequestUri is { Scheme: "https", Host: "api.rawg.io", AbsolutePath: "/api/games" } url &&
+                url.Query.Contains("search=First%20%26%20Last") && url.Query.Contains("key=test-key") && url.Query.Contains("platforms=4"),
+                "RAWG scopes title requests to PC and encodes the search term");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"results":[{"id":2,"name":"First & Last 2"},{"id":7,"name":"First & Last",
+                    "genres":[{"name":"Racing"},{"name":"racing"}],
+                    "tags":[{"name":"Arcade","language":"eng"},{"name":"Other","language":"rus"}]}]}
+                    """)
+            });
+        }
+    }
+
     private static async Task VerifySteamGridDb()
     {
         var handler = new SteamGridDbFixture();
@@ -140,6 +211,7 @@ internal static class CoreTests
     {
         public byte[] Image = "undecodable artwork"u8.ToArray();
         public string Metadata { get; set; } = "{}";
+        public string AppInfo { get; set; }
         public string CommunityPage { get; set; }
         public List<Uri> Requests { get; } = new();
 
@@ -147,6 +219,13 @@ internal static class CoreTests
         {
             token.ThrowIfCancellationRequested();
             Requests.Add(request.RequestUri);
+            if (AppInfo != null)
+            {
+                if (request.RequestUri.Host == "api.steamcmd.net")
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AppInfo) });
+                if (request.RequestUri.Segments.Length == 6)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
             if (request.RequestUri.Host == "api.steampowered.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Metadata) });
             if (request.RequestUri.Host == "steamcommunity.com" && CommunityPage != null)
@@ -220,6 +299,34 @@ internal static class CoreTests
             response.Requests.Single().AbsolutePath.EndsWith("/library_hero.jpg", StringComparison.Ordinal) &&
             !Directory.Exists(Path.Combine(artwork, "backdrops")),
             "The shelf requests standard landscape artwork into a separate cache");
+    }
+
+    private static void VerifyVersionedLogo(string root)
+    {
+        const string hash = "8125f9e210b35d18fce9d71d5262b6a7c0e8ed81";
+        var response = new SteamImageResponse
+        {
+            Image = [137, 80, 78, 71, 13, 10, 26, 10, 1],
+            AppInfo = """
+                {"data":{"5037510":{"common":{"library_assets_full":{"library_logo":{
+                    "image":{"english":"HASH/logo.png"},"image2x":{"english":"HASH/logo_2x.png"}
+                }}}}}}
+                """.Replace("HASH", hash)
+        };
+        using var http = new HttpClient(response);
+        var steam = new SteamCatalog(Path.Combine(root, "steam-logos"), file => File.ReadAllBytes(file).SequenceEqual(response.Image), http);
+        var logo = steam.GetLogo(5037510, CancellationToken.None).GetAwaiter().GetResult();
+        Check(logo != null && File.Exists(logo) && response.Requests.Count == 4 &&
+            response.Requests[2].AbsoluteUri == "https://api.steamcmd.net/v1/info/5037510" &&
+            response.Requests[3].AbsoluteUri == $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/5037510/{hash}/logo_2x.png",
+            "Playrooms resolves its versioned Steam logo on first load when both flat aliases fail");
+        Check(!SteamCatalog.VersionedLogoUrls(123, response.AppInfo).Any() &&
+            !SteamCatalog.VersionedLogoUrls(5037510, response.AppInfo.Replace(hash, "https://example.test")).Any() &&
+            SteamCatalog.VersionedLogoUrls(5037510, response.AppInfo).Last().EndsWith("/logo.png"),
+            "Versioned logos reject unrelated app IDs and external URLs and retain a standard resolution fallback");
+        response.Requests.Clear();
+        Check(steam.GetLogo(5037510, CancellationToken.None).GetAwaiter().GetResult() == logo && response.Requests.Count == 0,
+            "Cached versioned logos skip further requests");
     }
 
     private static void VerifySteamIconDownload(string root)
@@ -309,18 +416,33 @@ internal static class CoreTests
         library = store.Load();
         Check(library.Games.Single(game => game.Title == "Boundary").RecentPlaySeconds(now) == 60,
             "Recent tracked intervals round-trip through the saved library");
-        Check(library.Preferences.RecentlyPlayedMonths == null && library.Preferences.RecentlyPlayedWindow == 3 &&
+        Check(library.Preferences.RecentlyPlayedWindow == (14, 0) && library.RecentlyPlayed(now).Count() == 3,
+            "Home defaults to two weeks without a saved window");
+        library.Preferences.RecentlyPlayedMonths = 3;
+        Check(library.Preferences.RecentlyPlayedWindow == (0, 3) &&
             library.RecentlyPlayed(now).Select(game => game.Title).SequenceEqual(["Newest", "A", "B", "Boundary"]),
-            "Legacy profiles use a three-calendar-month window without a count cap");
+            "Three calendar months includes the exact cutoff");
         library.Preferences.RecentlyPlayedMonths = 12;
         store.Save(library);
         library = store.Load();
-        Check(library.Preferences.RecentlyPlayedWindow == 12 && library.RecentlyPlayed(now).Count() == 5,
+        Check(library.Preferences.RecentlyPlayedWindow == (0, 12) && library.RecentlyPlayed(now).Count() == 5,
             "The saved Recently played window expands the results");
         library.Preferences.RecentlyPlayedMonths = 1;
         Check(library.RecentlyPlayed(now).Count() == 3, "A one-month window removes older matches");
         library.Preferences.RecentlyPlayedMonths = 0;
-        Check(library.Preferences.RecentlyPlayedWindow == 3, "Invalid saved Recently played windows use the default");
+        Check(library.Preferences.RecentlyPlayedWindow == (14, 0), "Invalid saved Recently played windows use the default");
+        library.Preferences.RecentlyPlayedMonths = 5;
+        Check(library.Preferences.RecentlyPlayedWindow == (0, 6), "An old five-month window selects six months");
+        foreach (var days in new[] { 7, 14 })
+        {
+            library.Preferences.RecentlyPlayedWindow = (days, 0);
+            store.Save(library);
+            library = store.Load();
+            library.Games[0].LastPlayedUtc = now.AddDays(-days);
+            library.Games[1].LastPlayedUtc = now.AddDays(-days).AddTicks(-1);
+            Check(library.Preferences.RecentlyPlayedWindow == (days, 0) && library.RecentlyPlayed(now).Count() == 4,
+                $"The {days}-day preset persists and includes its exact boundary");
+        }
     }
 
     public static void Main(string[] args)
@@ -341,6 +463,7 @@ internal static class CoreTests
         {
             QbittorrentConnectionTests.Run(Check).GetAwaiter().GetResult();
             VerifySteamGridDb().GetAwaiter().GetResult();
+            VerifyRawg().GetAwaiter().GetResult();
             SocialAccountsClientTests.Run(Check).GetAwaiter().GetResult();
             CommunityClientTests.Run(Check).GetAwaiter().GetResult();
             ReviewSystemSpecsTests.Run(Check).GetAwaiter().GetResult();
@@ -443,6 +566,7 @@ internal static class CoreTests
                 "The screenshot fallback uses full-size game artwork from Steam");
             VerifySteamArtworkRefresh(root);
             VerifySteamIconDownload(root);
+            VerifyVersionedLogo(root);
             var profileRoot = Directory.CreateDirectory(Path.Combine(root, "storage")).FullName;
             var imported = Directory.CreateDirectory(Path.Combine(profileRoot, "artwork", "custom")).FullName;
             File.WriteAllBytes(Path.Combine(imported, "sample.img"), new byte[41]);
@@ -472,15 +596,20 @@ internal static class CoreTests
                 new(pending, null, false), new(pending, archive, false), new(null, archive, false),
                 new(null, profileArchive, false), new(null, Path.Combine(storageWatch, "missing.tar.zst"), false)
             ];
-            var actualVolume = ProfileStorage.Measure(profileRoot, storageWatch, storageGames);
-            Check(actualVolume.Launcher == 20 && actualVolume.Assets == 50 && actualVolume.Installed == 55 &&
-                actualVolume.Archives == 100 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
-                "Storage reads the volume containing the fixture profile");
-            var usage = ProfileStorage.Measure(profileRoot, storageWatch, storageGames, 1000, 300);
-            Check(usage.Launcher == 20 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 100 &&
+            var gamesDirectory = new LibraryDirectory(storageWatch, "Local games");
+            var actualVolume = ProfileStorage.Measure(profileRoot, gamesDirectory, storageGames)!;
+            Check(actualVolume.Launcher == 80 && actualVolume.Assets == 50 && actualVolume.Installed == 55 &&
+                actualVolume.Archives == 40 && actualVolume.Other >= 0 && actualVolume.Free >= 0,
+                "Storage measures only archives within the selected library");
+            var usage = ProfileStorage.Measure(profileRoot, gamesDirectory, storageGames, measureVolume: _ => (1000, 300))!;
+            Check(usage.Launcher == 80 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 40 &&
                 usage.Other == 475 && usage.Free == 300,
                 "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
-            Check(usage.ArchiveVolumes.Count == 0, "Same-volume archives do not create another breakdown");
+            var nestedArchive = new LibraryDirectory(installed, IsArchive: true);
+            var parent = ProfileStorage.Measure(profileRoot, gamesDirectory, storageGames, libraries: [gamesDirectory, nestedArchive])!;
+            Check(parent.Installed == 55 && parent.Archives == 0 &&
+                ProfileStorage.Measure(profileRoot, nestedArchive, storageGames)!.Archives == 40,
+                "A nested archive library owns only the archives, leaving installed games in the parent breakdown");
 
             var archiveVolume = Directory.CreateDirectory(Path.Combine(root, "secondary-volume")).FullName;
             var otherArchiveVolume = Directory.CreateDirectory(Path.Combine(root, "tertiary-volume")).FullName;
@@ -496,16 +625,29 @@ internal static class CoreTests
                 new(null, otherExternalArchive, false), new(null, Path.Combine(archiveVolume, "missing.tar.zst"), false)
             ];
             var simulatedVolume = Path.GetPathRoot(profileRoot)!;
-            var multiVolume = ProfileStorage.Measure(profileRoot, storageWatch, allVolumes, 1000, 300,
-                resolveVolume: path => path.StartsWith(archiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? archiveVolume :
-                    path.StartsWith(otherArchiveVolume + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? otherArchiveVolume : simulatedVolume,
-                measureVolume: volume => volume == archiveVolume ? (1500, 500) : (1700, 1000));
-            Check(multiVolume.Archives == 100 && multiVolume.Other == 475 &&
-                multiVolume.ArchiveVolumes.SequenceEqual(new ProfileStorage.ArchiveVolume[]
-                {
-                    new(archiveVolume, 120, 880, 500), new(otherArchiveVolume, 175, 525, 1000)
-                }),
-                "Each external volume counts its tracked archive once and uses that volume's own capacity");
+            var archivesDirectory = new LibraryDirectory(archiveVolume, "Cold storage", true);
+            var otherDirectory = new LibraryDirectory(otherArchiveVolume, "Backup", true);
+            var firstArchive = ProfileStorage.Measure(profileRoot, archivesDirectory, allVolumes,
+                resolveVolume: path => path.StartsWith(archiveVolume, StringComparison.Ordinal) ? archiveVolume : simulatedVolume,
+                measureVolume: volume => volume == archiveVolume ? (1500, 500) : (1000, 300));
+            var secondArchive = ProfileStorage.Measure(profileRoot, otherDirectory, allVolumes,
+                measureVolume: _ => (1700, 1000));
+            Check(firstArchive is { Archives: 120, Other: 880, Free: 500 } &&
+                secondArchive is { Archives: 175, Other: 525, Free: 1000 },
+                "Archive libraries count distinct tracked files in their own folders and use their own capacity");
+            Check(ProfileStorage.Measure(profileRoot, gamesDirectory, allVolumes)!.Archives == 40 &&
+                ProfileStorage.Measure(profileRoot, new LibraryDirectory(Path.Combine(root, "offline")), allVolumes) == null,
+                "Other directories on the same drive and offline libraries stay separate");
+            var multiStore = new LibraryStore(Path.Combine(root, "multi-profile"));
+            var multi = multiStore.Load();
+            multi.SetLibraries([gamesDirectory, archivesDirectory, otherDirectory]);
+            multiStore.Save(multi);
+            var reopened = multiStore.Load();
+            Check(reopened.Libraries.SequenceEqual(multi.Libraries) && reopened.Folder == storageWatch &&
+                reopened.Preferences.ArchiveDirectory == archiveVolume, "Library names, paths and legacy defaults round trip");
+            reopened.SetLibraries([]);
+            multiStore.Save(reopened);
+            Check(multiStore.Load().Libraries.Count == 0, "Removing all libraries survives restart");
 
             var store = new LibraryStore(Path.Combine(root, "data"));
             var library = store.Load();
@@ -608,6 +750,31 @@ internal static class CoreTests
                 "Developer and publisher rules match persisted Steam details");
             Check(savedGame.ReleaseDate?.Year == 2026 && savedGame.Scale == GameScale.AAA && saved.Preferences.DisablePlaytimeTracking,
                 "Game release date, scale and playtime preference survive reload");
+            var scaleRule = new CollectionRule { Attribute = CollectionAttribute.Scale, Qualifier = "aa" };
+            Check(scaleRule.Matches(new Game { Scale = GameScale.AA }) && !scaleRule.Matches(savedGame),
+                "An exact Scale rule distinguishes AA from AAA without case sensitivity");
+            scaleRule.Operator = CollectionOperator.Contains;
+            Check(scaleRule.Matches(savedGame), "Scale supports substring matching");
+            scaleRule.Operator = CollectionOperator.IsNot;
+            scaleRule.Qualifier = "Unspecified";
+            Check(scaleRule.Matches(savedGame) && !scaleRule.Matches(new Game()), "Scale distinguishes unclassified games");
+            var yearRule = new CollectionRule { Attribute = CollectionAttribute.ReleaseYear, Qualifier = "2026" };
+            Check(yearRule.Matches(savedGame) && !yearRule.Matches(new Game { ReleaseDate = savedGame.ReleaseDate }),
+                "Release year uses only current details");
+            yearRule.Operator = CollectionOperator.Before;
+            Check(!yearRule.Matches(savedGame), "Before excludes the entered year");
+            yearRule.Qualifier = "2027";
+            Check(yearRule.Matches(savedGame), "Before includes previous years");
+            yearRule.Operator = CollectionOperator.After;
+            yearRule.Qualifier = "2025";
+            Check(yearRule.Matches(savedGame) && !yearRule.Matches(new Game()), "After needs a known, later year");
+            yearRule.Operator = CollectionOperator.Between;
+            yearRule.EndYear = "2026";
+            Check(yearRule.Matches(savedGame), "Between includes the final year");
+            yearRule.Qualifier = "2026";
+            Check(yearRule.Matches(savedGame), "A single-year range includes both endpoints");
+            yearRule.EndYear = "202";
+            Check(!yearRule.Matches(savedGame), "Incomplete ranges never match");
             savedGame.IsModded = true;
             Check(new CollectionRule { Attribute = CollectionAttribute.Modded, Qualifier = "Yes" }.Matches(savedGame),
                 "Modded rules use the current managed installation status");
@@ -693,6 +860,15 @@ internal static class CoreTests
                 var command = Path.Combine(Environment.SystemDirectory, "cmd.exe");
                 sessions.Launch("session", command, "/d /c exit 0", setProcessPriority: true);
                 Check(finished.Wait(TimeSpan.FromSeconds(8)) && seconds >= 0, "Exited executable completes its tracked session");
+                finished.Reset();
+                seconds = -1;
+                sessions.Launch("session", () => Process.Start(new ProcessStartInfo(command, "/d /c exit 0")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                }), setProcessPriority: false, trackPlaytime: false);
+                Check(finished.Wait(TimeSpan.FromSeconds(8)) && seconds == 0 && !sessions.IsRunning("session"),
+                    "An activated app process completes its session with playtime disabled");
             }
 
             foreach (var setProcessPriority in new[] { false, true })

@@ -1,4 +1,4 @@
-# Game artwork and Steam metadata
+# Game artwork and metadata providers
 
 [Desktop source index](README.md)
 
@@ -6,7 +6,7 @@
 
 Owns the artwork lifecycle in the main window. It selects custom or Steam backdrops, decodes and samples images off the UI thread, calculates framing, and maps a sampled bitmap onto the title, sidebar, status, and search glass. It also owns artwork drag/zoom editing and pointer parallax, card/header caching, and icon loading for the Library and Archived sidebar lists, including the Windows executable icon fallback. Game cards prefer their saved custom portrait and fall back to the Steam portrait and header.
 
-The desktop decoder checks source dimensions before rasterising artwork. It accepts up to 16,384 pixels per side and 40 megapixels in total. Each view also limits both decoded dimensions. Card portraits keep their 2:3 resolution within 420 × 630 pixels. The same source limits apply during import, backdrop sampling, and validation of downloaded Steam artwork. Steam downloads require a successful Skia decode before they replace a cache entry. The renderer can retry unreadable cached artwork when fetching is available.
+Light palettes darken the accent indicator for contrast. The sampled accent also updates the volume slider thumb, fill and remaining rail. The desktop decoder checks source dimensions before rasterising artwork. It accepts up to 16,384 pixels per side and 40 megapixels in total. Each view also limits both decoded dimensions. Card portraits keep their 2:3 resolution within 420 × 630 pixels. The same source limits apply during import, backdrop sampling, and validation of downloaded Steam artwork. Steam downloads require a successful Skia decode before they replace a cache entry. The renderer can retry unreadable cached artwork when fetching is available.
 
 Recently played bounds decoded landscape art to 640 × 360 pixels and logos to 320 × 152 pixels. Cards try custom backdrops, cached Steam detail backdrops, standard Steam Library Heroes cached under `artwork/shelf-backdrops/`, and Steam store headers. On a cold cache, Home requests the standard Hero asset. Game details manage the high-resolution cache separately.
 
@@ -14,7 +14,7 @@ Steam card artwork requests are shared by App ID and image type. The launcher's 
 
 The card cache retains the last 32 decoded sources used by the game and collection cards. This keeps prepared artwork available when Home scrolls a virtualized row out of view and recreates it later. The cache releases the strong reference when an entry ages out or its Steam artwork is invalidated. Archived and download cards apply a prepared image directly when it is already cached. Decode, grayscale and blur work for new images still run off the UI thread.
 
-Archived game backdrops and logos render in grayscale. Accent sampling uses the original backdrop colours so the game retains its artwork-based accent. Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
+Archived game backdrops and logos render in grayscale. The flat bitmap and depth texture share the same dimmed grayscale conversion. Accent sampling uses the original backdrop colours so the game retains its artwork-based accent. Move Artwork resets the Game Details scroll position and hides the friend panels until framing ends. The editor still pans and zooms within the artwork viewport. [Game Details social layout](social.md#avalonialglauncherdesktoplaunchersocialgamedetailscs)
 
 Modded tiles show a white wrench on a small bordered surface above the artwork. The shared `GameCard` template draws the indicator independently of the artwork crop or colour.
 
@@ -33,7 +33,7 @@ The per-game accent selected in Edit game takes precedence over the detected art
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Artwork.Depth.cs`
 
-Prepares the model on opt-in and queues analysis for the visible Game Details artwork. It follows Interactive Artwork Shift, Reduce Motion, and the hardware rendering preference. It cancels work when the artwork changes, a game starts, or the window closes. Regular artwork shift stays available while a map is pending or if GPU inference fails.
+Prepares the model on opt-in and queues analysis for the visible Game Details artwork. It follows Interactive Artwork Shift, Reduce Motion, and the hardware rendering preference. It cancels work when the artwork changes, a game starts, or the window closes. Regular artwork shift stays available while a map is pending or if GPU inference fails. When a map arrives, the artwork keeps the current host transform and eases in the depth difference over 145 ms.
 
 [Depth lifetime](../../../avalonia/LGLauncher.Desktop/Launcher.Artwork.Depth.cs)
 
@@ -41,21 +41,38 @@ Prepares the model on opt-in and queues analysis for the visible Game Details ar
 
 Downloads the pinned 49.6 MB Depth Anything V2 Small ONNX model on opt-in and verifies the size and SHA-256 before publishing it. ONNX Runtime uses DirectML with fixed dimensions for the current backdrop and CPU inference fallback disabled. The input keeps the artwork's aspect ratio to within a model patch. It uses up to 518 pixels on the short edge and 1022 on the long edge. A 16:9 backdrop uses 924 × 518.
 
-The profile's `artwork/depth/` directory holds the model and up to 128 full-image depth maps keyed by artwork content under a versioned cache path. Map hits skip inference and work without opening the model. Cropping and zooming reuse the same map. Artwork optimisation can save disk space independently.
+The profile's `artwork/depth/` directory holds the model and full-image depth maps keyed by the SHA-256 of the original bytes under a versioned cache path. The same key survives restarts and is shared by identical images. Live maps have no count limit. Map hits skip inference and work without opening the model. Cropping and zooming reuse the same map. Artwork optimisation can save disk space independently. Archived titles use the original colour input for inference and convert only the display buffer after the map is ready.
 
 [Inference and cache](../../../avalonia/LGLauncher.Desktop/ArtworkDepth.cs) · [Pinned model](https://huggingface.co/onnx-community/depth-anything-v2-small/blob/709283e53fbd1183571e606f5cb37beae681336d/onnx/model_fp16.onnx) · [Depth Anything V2 license](https://github.com/DepthAnything/Depth-Anything-V2#license)
 
 ## `avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs`
 
-Uses a Skia shader to sample the display artwork and depth map with the same crop. Pointer movement changes a displacement uniform and moves nearby pixels farther. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
+Uses a Skia shader to sample the display artwork and depth map with the same crop. The host supplies the same eased scale and translation as flat artwork. The shader offsets distant pixels against that translation by up to 80%. It searches from near to far in eight steps to find the visible source pixel, then reflects adjacent background into gaps at steep receding edges. This approximates hidden artwork and depends on the accuracy of the depth boundary. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
 
 [Depth renderer](../../../avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs)
 
+## `avalonia/LGLauncher.Desktop/GameAssetCleanup.cs`
+
+[Asset cleanup](../../../avalonia/LGLauncher.Desktop/GameAssetCleanup.cs) snapshots managed custom images and theme music at startup. Successful saves add committed imports. Staged imports and original files outside the managed folders are excluded. Removal checks every game, including archived games, and the recovery copy before deleting an unused import. A subsequent save rotates the backup and triggers another check. Inaccessible files can be retried on restart.
+
+The background worker pauses during gameplay. It uses the optimizer's Steam publication lock to retire obsolete numeric downloads and their receipts, preserving fresh community downloads for the session. It checks full SHA-256 filenames in `depth/maps-v1` against custom backdrops, Steam backdrops and fallback headers. A size and modification time cache avoids repeated hashing within a session. Only the current library protects regenerable maps. The shared model stays installed. The worker skips reparse points and leaves unknown filenames alone.
+
 ## `avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs`
 
-Processes numeric Steam cache entries with the desktop decoder's pixel limits. Opaque headers, backdrops, portraits and icons use JPEG quality 84 within 920 × 430, 1920 × 1080, 600 × 900 and 256 × 256 respectively. Fetched Recently played shelf backdrops use the shelf renderer's 640 × 360 limit. Logos keep their dimensions and alpha in lossless PNG. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.
+Processes numeric Steam cache entries with the desktop decoder's pixel limits. Each cache folder has its own format, quality and maximum dimensions. JPEG at quality 84 and Balanced sizing are the defaults except for lossless PNG logos. PNG ignores quality. JPEG skips transparent images. WebP and AVIF support transparency. The optimizer maintains aspect ratio and never enlarges images.
 
-The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. A fresh scan resumes interrupted work and skips finished files. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
+| Image | Smallest | Balanced | Largest |
+| --- | --- | --- | --- |
+| Backdrop | 1280 × 720 | 1920 × 1080 | 3840 × 2160 |
+| Portrait | 300 × 450 | 600 × 900 | 1200 × 1800 |
+| Logo | 400 × 192 | 800 × 384 | 1600 × 768 |
+| Icon | 128 × 128 | 256 × 256 | 512 × 512 |
+| Recently played | 320 × 180 | 640 × 360 | 1280 × 720 |
+| Store header | 460 × 215 | 920 × 430 | 1840 × 860 |
+
+Steam cache filenames remain stable. Skia decodes PNG, JPEG and WebP by content. The bundled Magick.NET codec encodes AVIF and decodes it through a bounded in-memory PNG for display, validation, sampling and depth generation. Animated, rotated or unsupported input stays intact. Imported media and Steam's own installation cache are outside the eligible directories.
+
+The worker decodes each smaller staged candidate before atomically replacing the original. A receipt in the profile's `artwork-optimization` folder records the original length and the stored length and modification time before replacement. Receipts include the encoding settings. A new pass skips matching files, treats legacy receipts as default settings and preserves the original size when reprocessing a smaller copy. Savings include only receipts matching current files. Percentage reduction divides the bytes saved by the total original bytes for those processed files, including entries where conversion saved no space.
 
 Storage's delete action removes matching entries that saved bytes and their receipts under the shared Steam artwork publication lock. A file replaced by a fresh download, an image processed without savings, and a custom import are preserved. Entries that fail to delete can be retried.
 
@@ -69,7 +86,7 @@ Scores neighbouring hues in the existing downsampled artwork, weighting visible 
 
 ## `avalonia/LGLauncher.Desktop/Launcher.GameLogos.cs`
 
-Shows the custom or Steam logo in place of the game title when enabled and available. It tries the custom file first, then the launcher cache and local Windows Steam cache before fetching. An unreadable launcher-cached logo can be replaced if the fetch succeeds. It uses a bounded cache for recently used Steam logos and retains an accessible title fallback. It discards decoded images for games that are no longer selected.
+Shows the custom or Steam logo in place of the game title when enabled and available. It tries the custom file first, then the launcher cache and local Windows Steam cache before fetching. The Steam catalogue resolves versioned logo filenames even during the initial download. An unreadable launcher-cached logo can be replaced if the fetch succeeds. It uses a bounded cache for recently used Steam logos and retains an accessible title fallback. It discards decoded images for games that are no longer selected.
 
 - **Depends on** the game's Steam ID and logo preference, `SteamCatalog`, the artwork bitmap decoder, the Windows Steam install location lookup, and `GameLogo` and `GameTitle` in the main window.
 - **Used by** game detail rendering and window cleanup, Recently played logo loading, `Launcher.SteamRefresh.cs` for refreshed logos, and `Launcher.Verification.GameMetadata.cs`.
@@ -78,9 +95,11 @@ Shows the custom or Steam logo in place of the game title when enabled and avail
 
 ## `avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs`
 
-Builds the Manage metadata dialog. It uses the internal file picker for local backdrop, portrait, logo, and game icon images and for MP3, Ogg Vorbis, Opus, or WAV theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, a wide transparent PNG for logos, and a 256 × 256 px transparent PNG for icons. The icon field accepts ICO as well as PNG, JPEG, and BMP. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. Previously saved assets remain available to older profile backups.
+Builds the Manage metadata dialog. It uses the internal file picker for local backdrop, portrait, logo, and game icon images and for MP3, Ogg Vorbis, Opus, or WAV theme music. It recommends 1920 × 1080 px for backdrops, 600 × 900 px for portraits, a wide transparent PNG for logos, and a 256 × 256 px transparent PNG for icons. The icon field accepts ICO as well as PNG, JPEG, and BMP. Each field displays the saved original basename and can clear its override and restore its automatic fallback. Imports stage and validate media off the UI thread, save asset IDs and names together, and remove new copies if the operation is cancelled or fails. Backdrop changes reset artwork framing. Earlier overrides without a saved basename show “Custom file”. The current recovery backup protects replaced imports until its next rotation.
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
+
+When RAWG applies to the game, Find on RAWG offers a title search. The selected match is staged with the media choices. Save changes commits it with the other edits and restores the previous match if the write fails.
 
 The four image fields also offer on-demand SteamGridDB browsing. Choosing a result stages its address and attribution in the dialog. Saving downloads the complete image into the same launcher-managed artwork store as a local import and validates it before committing the metadata. Cancelling the dialog discards the pending choices.
 
@@ -94,6 +113,19 @@ The game title sits at the right of the dialog heading and shows the full name o
 - **Used by** — The game context menu and the Edit game footer. Desktop smoke exercises the nested modal and import transaction.
 
 [Game media source](../../../avalonia/LGLauncher.Desktop/Launcher.GameMedia.cs)
+
+## `avalonia/LGLauncher.Desktop/Launcher.Rawg.cs`
+
+Storage → Game metadata validates a personal key against RAWG before storing a Windows DPAPI blob. The desktop disables cookies and redirects. Key entry is masked, errors omit credentials and request URLs, and the launcher links to RAWG in its footer. Removing the key resets the default to Steam. An absent, unreadable or rejected key disables the source selector. Cached matches remain in the profile.
+
+For non-Steam matches, the queue and manual picker load details by RAWG ID. Cached matches from older profiles can fetch missing details without searching by title again.
+
+The background queue follows the startup and gameplay fetch gates. It prioritises the selected game, searches by title, skips valid cache entries, deduplicates attempts within the session and spaces requests by at least half a second. Changing the key or source cancels outstanding work. HTTP failures stop the pass. A new session or a configuration change permits retry. The manual picker lets the user compare names and release dates, then select a result for Manage metadata.
+
+- **Depends on** [RawgClient](../core.md#srcrawgclientcs), WindowsProtectedSecret, the shared key reader, preference picker, dialogs and library persistence.
+- **Used by** Storage, Manage metadata, the launcher metadata queue and the RAWG fixture.
+
+[Source](../../../avalonia/LGLauncher.Desktop/Launcher.Rawg.cs) · [Verification](verification.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs`
 
@@ -170,7 +202,7 @@ Coordinates automatic Steam genre backfill, parses commas in genre entry fields,
 
 ## `avalonia/LGLauncher.Desktop/Launcher.SteamTags.cs`
 
-Starts the genre, tag, and Steam details queues together. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The profile records whether the pending title is still a filename suggestion so backfill can finish after restart and preserve custom names. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
+Starts the RAWG, genre, tag and Steam details queues together. Preferred RAWG lookups defer automatic Steam genre and tag requests until a fallback is needed. Steam details and explicit Steam refresh remain independent. It prioritises the selected game's missing tags and persists tags, developer, publisher, and release date against their Steam App ID. Changes refresh affected views and dynamic collections. Full Steam details also supply the canonical title for a downloading game that still uses its generated transfer filename. Selecting a Steam search result can fill that title in the game editor. The profile records whether the pending title is still a filename suggestion so backfill can finish after restart and preserve custom names. The display preference hides tag labels while saved tags remain searchable. Manual tags take precedence for display.
 
 - **Depends on** `SteamCatalog.GetStoreTags`, the profile tag fields and rule evaluation, the genre queue, launcher save/cancellation state, and the `StoreTags` layout host.
 - **Used by** the main window after startup or a game session, Edit game after saving, manual Steam refresh, game detail rendering, and the metadata smoke tests.

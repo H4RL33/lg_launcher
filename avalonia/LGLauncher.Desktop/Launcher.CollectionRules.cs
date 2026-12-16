@@ -18,15 +18,26 @@ internal sealed partial class Launcher
 {
     private static readonly (CollectionAttribute Value, string Label)[] RuleAttributes =
         [(CollectionAttribute.Genre, "Genre"), (CollectionAttribute.SteamTag, "Steam tag"),
-         (CollectionAttribute.Developer, "Developer"), (CollectionAttribute.Publisher, "Publisher"), (CollectionAttribute.Modded, "Modded")];
+         (CollectionAttribute.Developer, "Developer"), (CollectionAttribute.Publisher, "Publisher"),
+         (CollectionAttribute.Modded, "Modded"), (CollectionAttribute.Scale, "Scale"),
+         (CollectionAttribute.ReleaseYear, "Release year")];
+    private static readonly (CollectionOperator Value, string Label)[] YearOperators =
+        [(CollectionOperator.Is, "is"), (CollectionOperator.Before, "before"),
+         (CollectionOperator.After, "after"), (CollectionOperator.Between, "between")];
     private static readonly (CollectionOperator Value, string Label)[] RuleOperators =
         [(CollectionOperator.Is, "is"), (CollectionOperator.IsNot, "is not"), (CollectionOperator.Contains, "contains")];
 
-    private static string DescribeCollectionRules(GameCollection collection)
+    private string AttributeName(CollectionAttribute attribute) =>
+        attribute == CollectionAttribute.SteamTag && _rawgMode != RawgMode.Disabled
+            ? "Store tag" : RuleAttributes.First(item => item.Value == attribute).Label;
+
+    private string DescribeCollectionRules(GameCollection collection)
     {
         var clauses = collection.EffectiveRules().OfType<CollectionRule>().Select(rule =>
-            $"{RuleAttributes.First(item => item.Value == rule.Attribute).Label} " +
-            $"{RuleOperators.First(item => item.Value == rule.Operator).Label} “{rule.Qualifier}”");
+            $"{AttributeName(rule.Attribute)} " +
+            $"{RuleOperators.Concat(YearOperators).First(item => item.Value == rule.Operator).Label} " +
+            (rule.Attribute != CollectionAttribute.ReleaseYear ? $"“{rule.Qualifier}”" :
+                rule.Operator == CollectionOperator.Between ? $"{rule.Qualifier} to {rule.EndYear}" : rule.Qualifier));
         var join = collection.MatchAnyGenre ? " or " : " and ";
         return "If " + String.Join(join, clauses);
     }
@@ -54,10 +65,12 @@ internal sealed partial class Launcher
         if (dynamic)
         {
             suggestions[CollectionAttribute.Genre] = ("genres", SuggestionValues(_library.Games.SelectMany(game => game.GenreNames)));
-            suggestions[CollectionAttribute.SteamTag] = ("Steam tags", SuggestionValues(_library.Games.SelectMany(game => game.SteamTagsFor())));
+            suggestions[CollectionAttribute.SteamTag] = (AttributeName(CollectionAttribute.SteamTag) + "s",
+                SuggestionValues(_library.Games.SelectMany(game => game.StoreTagNames)));
             suggestions[CollectionAttribute.Developer] = ("developers", SuggestionValues(_library.Games.SelectMany(game => game.DeveloperNames)));
             suggestions[CollectionAttribute.Publisher] = ("publishers", SuggestionValues(_library.Games.SelectMany(game => game.PublisherNames)));
             suggestions[CollectionAttribute.Modded] = ("modded values", ["Yes", "No"]);
+            suggestions[CollectionAttribute.Scale] = ("scales", Enum.GetNames<GameScale>());
         }
         var rulesHost = new StackPanel { Spacing = 8 };
         Grid.SetIsSharedSizeScope(rulesHost, true);
@@ -109,11 +122,21 @@ internal sealed partial class Launcher
                 var invalidModded = rows.Find(row => row.Attribute == CollectionAttribute.Modded &&
                     !suggestions[CollectionAttribute.Modded].Values.Contains(row.Value.Text?.Trim(), StringComparer.OrdinalIgnoreCase));
                 if (invalidModded != null) { ShowError("Enter Yes or No for Modded.", invalidModded.Value); return; }
+                foreach (var row in rows.Where(row => row.IsYear))
+                {
+                    if (!CollectionRule.TryYear(row.Value.Text?.Trim(), out var start))
+                    { ShowError("Enter a four-digit release year.", row.Value); return; }
+                    if (row.Operator != CollectionOperator.Between) continue;
+                    if (!CollectionRule.TryYear(row.EndYear.Text?.Trim(), out var end))
+                    { ShowError("Enter a four-digit end year.", row.EndYear); return; }
+                    if (end < start) { ShowError("The end year must be the same or later.", row.EndYear); return; }
+                }
                 entry.Rules = rows.Select(row => new CollectionRule
                 {
                     Attribute = row.Attribute,
                     Operator = row.Operator,
-                    Qualifier = row.Value.Text!.Trim()
+                    Qualifier = row.Value.Text!.Trim(),
+                    EndYear = row.Operator == CollectionOperator.Between ? row.EndYear.Text!.Trim() : null
                 }).ToList();
                 entry.GenreFilters = null;
                 entry.MatchAnyGenre = matchAny;
@@ -138,33 +161,67 @@ internal sealed partial class Launcher
 
         RuleFields AddRule(CollectionRule? rule)
         {
-            var value = ModalTextField(rule?.Qualifier, "Rule value");
+            var savedYear = rule?.Attribute == CollectionAttribute.ReleaseYear;
+            var value = ModalTextField(savedYear ? null : rule?.Qualifier, "Rule value");
             value.MaxLength = 120;
+            var start = ModalTextField(savedYear ? rule?.Qualifier : null, "Start year");
+            var end = ModalTextField(rule?.EndYear, "End year");
+            start.MaxLength = end.MaxLength = 4;
+            var to = Label("to", muted: true);
+            to.VerticalAlignment = VerticalAlignment.Center;
+            var years = new Grid { Children = { start, to, end } };
+            Grid.SetColumn(to, 1);
+            Grid.SetColumn(end, 2);
+            var operation = new Grid();
             var savedAttribute = rule?.Attribute ?? CollectionAttribute.Genre;
             var savedOperator = rule?.Operator ?? CollectionOperator.Is;
-            var row = new RuleFields(value)
+            var row = new RuleFields(value, start, end)
             {
                 Attribute = RuleAttributes.Any(item => item.Value == savedAttribute) ? savedAttribute : CollectionAttribute.Genre,
-                Operator = RuleOperators.Any(item => item.Value == savedOperator) ? savedOperator : CollectionOperator.Is
+                Operator = savedOperator
             };
             var attribute = BuildChoicePicker("Rule attribute", RuleAttributes.Select(item => item.Value), row.Attribute,
-                choice => RuleAttributes.First(item => item.Value == choice).Label, choice =>
+                AttributeName, choice =>
                 {
                     row.Attribute = choice;
-                    UpdateSearchLabel();
+                    UpdateFields();
                     return true;
                 }, wrapLabel: true);
-            var operation = BuildChoicePicker("Rule operator", RuleOperators.Select(item => item.Value), row.Operator,
-                choice => RuleOperators.First(item => item.Value == choice).Label, choice =>
-                {
-                    row.Operator = choice;
-                    return true;
-                }, wrapLabel: true);
-            value.TextChanged += (_, _) => error.IsVisible = false;
-            UpdateSearchLabel();
+            foreach (var field in new[] { value, start, end }) field.TextChanged += (_, _) => error.IsVisible = false;
+            UpdateFields();
 
-            void UpdateSearchLabel() => value.PlaceholderText = row.Attribute == CollectionAttribute.Modded
-                ? "Yes or No" : $"Search {suggestions[row.Attribute].Label}";
+            void UpdateFields()
+            {
+                var options = row.IsYear ? YearOperators : RuleOperators;
+                if (!options.Any(item => item.Value == row.Operator)) row.Operator = CollectionOperator.Is;
+                operation.Children.Clear();
+                operation.Children.Add(BuildChoicePicker("Rule operator", options.Select(item => item.Value), row.Operator,
+                    choice => options.First(item => item.Value == choice).Label, choice =>
+                    {
+                        row.Operator = choice;
+                        UpdateRange();
+                        return true;
+                    }, wrapLabel: true));
+                years.IsVisible = row.IsYear;
+                value.IsVisible = !row.IsYear;
+                if (!row.IsYear)
+                {
+                    value.PlaceholderText = row.Attribute == CollectionAttribute.Modded
+                        ? "Yes or No" : $"Search {suggestions[row.Attribute].Label}";
+                }
+                UpdateRange();
+            }
+
+            void UpdateRange()
+            {
+                error.IsVisible = false;
+                var range = row.Operator == CollectionOperator.Between;
+                start.PlaceholderText = range ? "Start" : "Year";
+                end.PlaceholderText = "End";
+                end.IsVisible = to.IsVisible = range;
+                years.ColumnSpacing = range ? 6 : 0;
+                years.ColumnDefinitions = ColumnDefinitions.Parse(range ? "*,Auto,*" : "*,0,0");
+            }
 
             var condition = Label("If", muted: true);
             condition.VerticalAlignment = VerticalAlignment.Center;
@@ -191,7 +248,9 @@ internal sealed partial class Launcher
                 Grid.SetColumn(controls[column], column);
                 line.Children.Add(controls[column]);
             }
-            line.Children.Add(RuleValueSuggestions(value, () => suggestions[row.Attribute]));
+            Grid.SetColumn(years, 3);
+            line.Children.Add(years);
+            line.Children.Add(RuleValueSuggestions(value, () => row.IsYear ? ("years", Array.Empty<string>()) : suggestions[row.Attribute]));
             line.SizeChanged += (_, args) =>
             {
                 if (!args.WidthChanged) return;
@@ -199,9 +258,12 @@ internal sealed partial class Launcher
                 if ((Grid.GetRow(value) == 1) == compact) return;
                 line.ColumnDefinitions = RuleColumns(compact);
                 line.RowSpacing = compact ? 6 : 0;
-                Grid.SetRow(value, compact ? 1 : 0);
-                Grid.SetColumn(value, compact ? 0 : 3);
-                Grid.SetColumnSpan(value, compact ? 4 : 1);
+                foreach (var field in new Control[] { value, years })
+                {
+                    Grid.SetRow(field, compact ? 1 : 0);
+                    Grid.SetColumn(field, compact ? 0 : 3);
+                    Grid.SetColumnSpan(field, compact ? 4 : 1);
+                }
                 Grid.SetColumn(remove, compact ? 3 : 4);
             };
             rows.Add(row);
@@ -367,10 +429,12 @@ internal sealed partial class Launcher
         return columns;
     }
 
-    private sealed class RuleFields(TextBox value)
+    private sealed class RuleFields(TextBox value, TextBox start, TextBox end)
     {
         internal CollectionAttribute Attribute { get; set; }
         internal CollectionOperator Operator { get; set; }
-        internal TextBox Value { get; } = value;
+        internal bool IsYear => Attribute == CollectionAttribute.ReleaseYear;
+        internal TextBox Value => IsYear ? start : value;
+        internal TextBox EndYear { get; } = end;
     }
 }
