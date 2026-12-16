@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 8,
-  "revision": "7a0d3d5811ffd6e751cd916affbf160da39856ef",
+  "version": 9,
+  "revision": "dd007b1d6b8149804042036e0fff4b6272f74495",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -541,6 +541,7 @@
     {"title":"SILENT HILL 2 (2024)","steamId":0,"status":"Notes","page":"Silent-Hill-2-Remake","inputs":"DLSS, FSR3.1, XeSS","note":"DLSS -> FSR4 on balanced flickers. Either change upscaling preset or inputs. May require UE5 engine tweak."},
     {"title":"SILENT HILL f","steamId":0,"status":"Notes","page":"Silent-Hill-f","inputs":"DLSS, FSR3.1","note":"DLSS input flickers on some presets (e.g. Balanced), stick to FSR inputs."},
     {"title":"SILENT HILL: Townfall","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4","note":"Recommended to disable Letterboxing and Mouse Smoothing"},
+    {"title":"Silver Palace","steamId":0,"status":"Reported","page":"Silver-Palace","inputs":"DLSS","note":""},
     {"title":"Simulakros","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"SlavicPunk: Oldtimer","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
     {"title":"Slender: The Arrival","steamId":0,"status":"Reported","page":"","inputs":"DLSS","note":""},
