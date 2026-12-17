@@ -104,7 +104,7 @@ You can also optionally enable:
 
 - Dynamic accent colours chosen from game artwork.
 - Translucency in the launcher interface and/or context menus.
-- Interactive artwork motion from your mouse cursor, and further use an optional depth model to generate depth-maps for 3D parallaxing (all running on your local GPU). Saved depth maps survive restarts and are shared by identical backdrops. Loosey removes unused cached artwork and maps automatically. Replaced imports stay available while the recovery backup still needs them.
+- Interactive artwork follows your pointer. Enable Depth Parallax under Appearance → Motion to generate depth maps locally on your GPU. Optional Background Reconstruction uses nearby patterns to fill gaps behind moving subjects, falling back to nearby colours when no good match exists. The first reconstruction takes extra CPU time. Identical backdrops share saved depth maps and reconstructed backgrounds across restarts. Loosey removes unused cached artwork and maps automatically. Replaced imports stay available while the recovery backup still needs them.
 
 ### Game Details audio
 

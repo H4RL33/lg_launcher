@@ -47,15 +47,39 @@ The profile's `artwork/depth/` directory holds the model and full-image depth ma
 
 ## `avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs`
 
-Uses a Skia shader to sample the display artwork and depth map with the same crop. The host supplies the same eased scale and translation as flat artwork. The shader offsets distant pixels against that translation by up to 80%. It searches from near to far in eight steps to find the visible source pixel, then reflects adjacent background into gaps at steep receding edges. This approximates hidden artwork and depends on the accuracy of the depth boundary. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
+On the background loader, resize the cached map to the decoded artwork dimensions and use the original colours to align steep depth transitions before applying archived grayscale. With Background Reconstruction off, a horizontal and vertical pass limits the depth drop away from near objects to seven byte values per artwork pixel. This lets the adjacent background move with fine outlines and gradually restores relative motion. Only the in-memory texture changes. The model, saved maps and cache keys stay the same.
+
+Uses a Skia shader to sample the display artwork and depth map with the same crop. The host supplies the same eased scale and translation as flat artwork. The shader offsets distant pixels against that translation by up to 80%. It searches front to back at one eighth of the travel per step. It looks up to twice the travel ahead (16 steps total) to ease the displacement near receding edges when the artwork is scaled down. This avoids reflecting foreground details into gaps, though straight background lines can still bend near silhouettes. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
+
+With Background Reconstruction enabled, the frame builds [two layers](#avalonialglauncherdesktopartworkdepthlayerscs) from the same refined map. The frame owns the additional background texture and the draw operation holds its shader reference. The optional path shares the existing cancellation, archived colours, flat fallback and map cache.
 
 [Depth renderer](../../../avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs)
+
+## `avalonia/LGLauncher.Desktop/ArtworkDepthLayers.cs`
+
+Builds foreground coverage and separate depth fields for the [parallax frame](#avalonialglauncherdesktopartworkdepthframecs). A split at 110 of 255 identifies near and far regions. The foreground initially expands by seven pixels. In a narrow band at steep depth changes, four alternating sweeps propagate depth from nearby regions along paths of similar colour. A penalty on background spread protects thin details. This uses original colours before any archived grayscale conversion.
+
+The visible outline stays separate from a two-pixel margin that keeps mixed edge colours out of the background fill. Four-connected rings extend the depth of each layer up to 24 pixels across the boundary. The background fill also averages completed diagonal neighbours to reduce streaks. The shader samples the visible outline with linear filtering and caps relative travel at small display sizes to stay inside the fill. The original artwork is unchanged at rest.
+
+After the neighbour fill, [texture matching](#avalonialglauncherdesktopartworktexturefillcs) improves repeated patterns. The [layer cache](#avalonialglauncherdesktopartworkdepthcachecs) skips both stages on a hit. Thin details and textured backgrounds can still show seams because the hidden colour is estimated.
+
+[Layer preparation and shader](../../../avalonia/LGLauncher.Desktop/ArtworkDepthLayers.cs)
+
+## `avalonia/LGLauncher.Desktop/ArtworkTextureFill.cs`
+
+[Texture matching](../../../avalonia/LGLauncher.Desktop/ArtworkTextureFill.cs) runs during layer preparation on a cache miss. Up to three CPU workers search a six-pixel grid along the silhouette for patches with similar visible background. Overlapping matches vote on colour within the existing fill radius. Low contrast, insufficient evidence, poor scores and transparency leave the original neighbour fill in place. The shader and model stay unchanged.
+
+## `avalonia/LGLauncher.Desktop/ArtworkDepthCache.cs`
+
+[Layer cache](../../../avalonia/LGLauncher.Desktop/ArtworkDepthCache.cs) stores a versioned `.layers` file beside each reconstructed `.depth` map in `artwork/depth/maps-v1/`. The source SHA-256 names both files. A compressed payload contains the coverage and depth channels plus the bytewise XOR between the background and decoded artwork. Reads validate the version, dimensions, map hash, compressed size and payload checksum before using fixed-size output buffers. A miss rebuilds only the layers if the map is available. Temporary writes are published by replacement. A read-only cache can still display a generated frame.
+
+The frame uses the colour cache for both archived and active games, applying grayscale after loading. Switching reconstruction off bypasses the cache. [Asset cleanup](#avalonialglauncherdesktopgameassetcleanupcs) retires a background when its last artwork reference disappears. Bump the format version if layer generation changes.
 
 ## `avalonia/LGLauncher.Desktop/GameAssetCleanup.cs`
 
 [Asset cleanup](../../../avalonia/LGLauncher.Desktop/GameAssetCleanup.cs) snapshots managed custom images and theme music at startup. Successful saves add committed imports. Staged imports and original files outside the managed folders are excluded. Removal checks every game, including archived games, and the recovery copy before deleting an unused import. A subsequent save rotates the backup and triggers another check. Inaccessible files can be retried on restart.
 
-The background worker pauses during gameplay. It uses the optimizer's Steam publication lock to retire obsolete numeric downloads and their receipts, preserving fresh community downloads for the session. It checks full SHA-256 filenames in `depth/maps-v1` against custom backdrops, Steam backdrops and fallback headers. A size and modification time cache avoids repeated hashing within a session. Only the current library protects regenerable maps. The shared model stays installed. The worker skips reparse points and leaves unknown filenames alone.
+The background worker pauses during gameplay. It uses the optimizer's Steam publication lock to retire obsolete numeric downloads and their receipts, preserving fresh community downloads for the session. It checks full SHA-256 filenames in `depth/maps-v1` against custom backdrops, Steam backdrops and fallback headers. A size and modification time cache avoids repeated hashing within a session. Only the current library protects regenerable maps and reconstructed layers. The shared model stays installed. The worker skips reparse points and leaves unknown filenames alone.
 
 ## `avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs`
 

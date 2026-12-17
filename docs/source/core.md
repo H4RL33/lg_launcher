@@ -14,6 +14,8 @@ These files are linked into the .NET 10 Desktop project. The Windows core fixtur
 
 A packaged Windows game saves the optional `WindowsAppId` (AppUserModelID) and an empty executable path. Existing executable games omit the app ID.
 
+The optional `ReconstructArtworkBackground` preference defaults to false for existing profiles and is omitted when off. It takes effect only during Depth Parallax.
+
 The optional `ArtworkEncodings` preference stores format, quality and resolution preset by Steam artwork folder. The Desktop optimizer supplies defaults for absent or unsupported values.
 
 The optional `Libraries` list stores each directory path, nickname and archive flag. The first folder of each kind supplies the legacy `Folder` and `Preferences.ArchiveDirectory` fields. On first load of an older library, the store imports both paths and distinct external destinations from recorded archives. In-place archives stay with their games. A saved empty list prevents deleted destinations from returning.

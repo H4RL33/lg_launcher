@@ -194,7 +194,12 @@ internal sealed partial class Launcher
                         PreferenceToggle("Depth Parallax",
                             "Downloads a 50 MB model for GPU depth on Game Details. Optimize fetched artwork in Storage can save disk space.",
                             prefs.EnableArtworkDepth, value => prefs.EnableArtworkDepth = value, ApplyArtworkDepthPreference,
-                            overrideReason: ArtworkDepthOverride)
+                            overrideReason: ArtworkDepthOverride),
+                        PreferenceToggle("Background Reconstruction",
+                            "Fill gaps behind moving subjects. The first reconstruction takes longer and is saved for reuse.",
+                            prefs.ReconstructArtworkBackground, value => prefs.ReconstructArtworkBackground = value,
+                            ApplyArtworkDepthPreference, overrideReason: () => ArtworkDepthOverride() ??
+                                (prefs.EnableArtworkDepth ? null : "Requires Depth Parallax."))
                     }
                 })
             }
