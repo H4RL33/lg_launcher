@@ -11,6 +11,49 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyWindowsApps(string preview)
+    {
+        var folder = Path.GetDirectoryName(preview)!;
+        var installed = await Task.Run(() => WindowsDesktop.InstalledApps(CancellationToken.None));
+        Require(installed.All(item => WindowsDesktop.IsPackagedAppId(item.Id)) &&
+            !WindowsDesktop.IsPackagedAppId(@"C:\Games\Game.exe"), "Windows app discovery returned an invalid target.");
+        Console.WriteLine($"Found {installed.Length} packaged Windows apps.");
+        const string id = "Example.Racer_123456789abcd!Game";
+        Task Edit(Game game, bool adding) => ShowGameEditor(game, adding, (_, _) => Task.FromResult<List<string>?>(null),
+            installedApps: _ => [new(id, "Racing Horizon"), new("Example.Space_123456789abcd!App", "Space Flight")]);
+        Button? Find(string name) => DialogHost.GetVisualDescendants().OfType<Button>()
+            .SingleOrDefault(button => AutomationProperties.GetName(button) == name);
+        async Task<Button> AppPicker()
+        {
+            await WaitFor(() => Find("Windows app") != null, "The Windows app picker did not load.");
+            UpdateLayout();
+            return Find("Windows app")!;
+        }
+        (Width, Height) = (730, 510);
+        var game = new Game { Title = "", Path = "" };
+        var adding = Edit(game, true);
+        UpdateLayout();
+        await ChoosePreference(Find("Game source")!, "Microsoft Store app");
+        var picker = await AppPicker();
+        await ChoosePreference(picker, "Racing Horizon");
+        Capture(preview);
+        ActiveModDialog!.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await adding;
+        var saved = _store.Load().Games.Single(item => item.Id == game.Id);
+        Require(saved.WindowsAppId == id && saved.Title == "Racing Horizon" && saved.Path == "" &&
+            PlayGame.IsEnabled && !GameModsButton.IsVisible && !CanRequestGameArchive(game),
+            "The packaged target did not persist or exposed file operations.");
+        (Width, Height) = (1230, 805);
+        var editing = Edit(game, false);
+        picker = await AppPicker();
+        Require(AutomationProperties.GetHelpText(picker) == "Current value Racing Horizon", "Edit lost the app identity.");
+        await ChoosePreference(picker, "Space Flight");
+        Capture(Path.Combine(folder, "windows-app-edit.png"));
+        ActiveModDialog!.Close();
+        await editing;
+        Require(game.WindowsAppId == id, "Cancelling changed the saved app.");
+    }
+
     internal async Task VerifyNotificationHistory(string preview)
     {
         var originalSize = (Width, Height);
@@ -26,7 +69,7 @@ internal sealed partial class Launcher
             PressBell();
             Require(IsFooterFlyoutOpen(OpenNotifications) && _page == originalPage,
                 "Opening notification history changed the current page.");
-            Require(StatusFlyout.Content is TextBlock { Text: "No notifications yet." },
+            Require(History().Children.Single() is TextBlock { Text: "No notifications yet." },
                 "An empty notification history did not show its empty state.");
             PressBell();
             Require(!IsFooterFlyoutOpen(OpenNotifications), "The bell did not toggle the empty flyout closed.");
@@ -52,12 +95,20 @@ internal sealed partial class Launcher
         Require(Row("notification-update").Focus(), "The update notification could not receive keyboard focus.");
         var newEntry = new LauncherNotification(LauncherNotificationKind.Rss, "notification-live", "A new Steam Community article",
             "The extended article title and detail wrap inside the launcher notification history when they reach the edge of the card.");
+        var priorMotion = _motion;
+        _motion = true;
         Require(RecordNotifications([newEntry]) && NotificationCount.Text == "5" &&
             IsFooterFlyoutOpen(OpenNotifications) && History().Children.OfType<Button>().Any(row =>
                 AutomationProperties.GetAutomationId(row) == "NotificationHistory.notification-live"),
             "New events did not refresh the open notification flyout and bell.");
         await WaitFor(() => Row("notification-update").IsFocused,
             "The focused notification lost keyboard focus when a new event arrived.");
+        var incoming = Row("notification-live");
+        await WaitFor(() => incoming.Opacity is > 0 and < 1 && incoming.Bounds.Height > 0,
+            "The new notification did not slide into history.");
+        CaptureControl(StatusFlyout, Path.Combine(captures, "notification-row-in.png"));
+        await WaitFor(() => incoming.Opacity == 1, "The new notification did not settle.");
+        _motion = priorMotion;
 
         try
         {
@@ -176,7 +227,7 @@ internal sealed partial class Launcher
     {
         await VerifyAutomaticUpdatePrompt(preview);
         SelectGame(game);
-        EditGameButton.Focus();
+        GameOptions.Focus();
         var steamResult = new TaskCompletionSource<List<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var steamMatches = new TaskCompletionSource<List<SteamMatch>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var searchedTitle = "";
@@ -200,6 +251,8 @@ internal sealed partial class Launcher
         var title = fields.Single(field => AutomationProperties.GetName(field) == "Game title");
         var app = fields.Single(field => AutomationProperties.GetName(field) == "Steam App ID");
         var genres = fields.Single(field => AutomationProperties.GetName(field) == "Genres");
+        Require(DialogHost.GetVisualDescendants().OfType<Button>().Any(button =>
+            AutomationProperties.GetName(button) == "Game accent colour"), "Edit game did not offer an accent colour override.");
         Require(fields.Any(field => AutomationProperties.GetName(field) == "Tags") &&
             DialogHost.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Use Steam tags")),
             "The game editor did not offer manual and Steam tags.");
@@ -322,17 +375,43 @@ internal sealed partial class Launcher
         Require(!await confirming && DialogHost.HasModal && genres.IsFocused, "Dismissing a nested confirmation did not restore the game editor's focus.");
         genres.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
         await editing;
-        Require(!DialogHost.HasModal && MainShell.IsEffectivelyEnabled && EditGameButton.IsFocused && (game.Genres ?? []).SequenceEqual(originalGenres),
+        Require(!DialogHost.HasModal && MainShell.IsEffectivelyEnabled && GameOptions.IsFocused && (game.Genres ?? []).SequenceEqual(originalGenres),
             "Cancelling Edit game did not discard the fetched values and return focus to the launcher.");
         var savedSeconds = game.PlaySeconds;
         var savedLaunch = game.LastPlayedUtc;
         var unchanged = ShowGameEditor(game, false, (_, _) => Task.FromResult<List<string>?>(null));
         UpdateLayout();
+        var chooseAccent = DialogHost.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Game accent colour");
+        chooseAccent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var accentPicker = DialogHost.GetVisualDescendants().OfType<ModalDialog>()
+            .Single(dialog => AutomationProperties.GetName(dialog) == "Game accent colour");
+        var accentField = accentPicker.GetVisualDescendants().OfType<TextBox>().Single();
+        accentField.Text = "#CE783D";
+        foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
+        {
+            (Width, Height) = size;
+            await Task.Delay(65);
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"edit-game-accent-{size.Item1}.png"));
+        }
+        (Width, Height) = restoreSize;
+        accentPicker.DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(game.CustomAccentColour == null, "Applying a colour in the picker changed the game before Save changes.");
         DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single().DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await unchanged;
         var saved = _store.Load().Games.Single(entry => entry.Id == game.Id);
-        Require(saved.PlaySeconds == savedSeconds && saved.LastPlayedUtc == savedLaunch,
-            "An editor save with untouched playtime changed the original seconds or launch date.");
+        Require(saved.PlaySeconds == savedSeconds && saved.LastPlayedUtc == savedLaunch && saved.CustomAccentColour == "#CE783D",
+            "The editor did not preserve untouched playtime and save the game accent override.");
+        var resettingAccent = ShowGameEditor(game, false, (_, _) => Task.FromResult<List<string>?>(null));
+        UpdateLayout();
+        DialogHost.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Reset game accent colour")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        DialogHost.GetVisualDescendants().OfType<ModalDialog>().Single().DefaultButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await resettingAccent;
+        Require(_store.Load().Games.Single(entry => entry.Id == game.Id).CustomAccentColour == null,
+            "Resetting the game accent override did not return the game to its automatic accent.");
         await VerifyGameEditorSaveFailure(game, preview);
 
         static bool VerticallyCentred(Control first, Control second, Control relativeTo)

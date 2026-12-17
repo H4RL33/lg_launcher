@@ -32,6 +32,8 @@ Encodes SDR derivatives as AVIF with the pinned Magick.NET codec. It bounds deco
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs`
 
+`-ProfileLinksOnly` checks the community icon inset and caption foreground against the profile heading at stacked and two-column widths.
+
 The Social-only smoke check starts from disposable PNG and synthetic HDR originals and an in-memory community transport. It verifies derivative formats, resizing, tone mapping, publishing while preserving the source, image viewing, visibility changes and deletion. The fixture captures the hub and manager at narrow, typical and wide sizes using the available monitor.
 
 Review images follow the empty hub, local capture selection, prepared preview, quota rejection, published post, updated storage usage, visibility change, and deletion. The fixture shows both keeping HDR in JPEG XR and preparing a tone-mapped SDR AVIF. Pass `-SocialOnly -CaptureOriginal <PNG>` to `tests/Verify-AvaloniaMigration.ps1` to publish a copy of the game fixture's real capture through the mock transport instead of using the bundled sample image.
@@ -47,6 +49,8 @@ The catalogue fixture opens a request for an unmatched game with two disposable 
 [Community verification](../../../avalonia/LGLauncher.Desktop/Launcher.Community.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Community.Pages.cs`
+
+The game panel links to RAWG when its release date comes from a local RAWG match.
 
 Builds the full-page hub in the launcher shell. Press F5 to refresh the feed. It combines regular posts, latest reviews and legacy screenshots. Each stream retains its own pagination cursor. The feed uses up to three columns according to the available width and number of posts. Columns share the available width up to 500 DIPs per card. The shortest available column receives the next item. Each card opens its post from anywhere on the card and provides a single tab stop in feed order. Post text retains the panel inset while image previews extend to the card edges. Post and review cards show the author's avatar next to the byline. Review cards use the same verdict badges as the review page, with a blue thumbs-up for Recommended, an amber wave for Mixed, and a red thumbs-down for Not Recommended. The badge fill and border use the same colour as the verdict icon and label. The game panel stacks above the feed at narrow widths and sits at the right otherwise. While matching a title, the search and game panels start on the same row. My captures stays in Game Details.
 

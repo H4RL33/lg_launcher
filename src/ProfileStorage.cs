@@ -18,33 +18,53 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
     private static readonly EnumerationOptions ScanOptions = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
 
     internal readonly record struct GamePaths(string? Executable, string? Archive, bool IsInstalled);
-    internal sealed record ArchiveVolume(string Root, long Archives, long Other, long Free);
-    internal IReadOnlyList<ArchiveVolume> ArchiveVolumes { get; init; } = [];
-
-    internal static ProfileStorage Measure(string profile, string? watchedFolder, IReadOnlyList<GamePaths> games, CancellationToken token = default)
+    internal static ProfileStorage? Measure(string profile, LibraryDirectory library, IReadOnlyList<GamePaths> games,
+        CancellationToken token = default, Func<string, string>? resolveVolume = null,
+        Func<string, (long Capacity, long Free)>? measureVolume = null, IReadOnlyList<LibraryDirectory>? libraries = null,
+        ProfileStorage? cached = null)
     {
-        var directory = new DirectoryInfo(profile);
-        while (!directory.Exists && directory.Parent != null)
-            directory = directory.Parent;
-
-        var mountPoints = MountPoints();
-        var (capacity, free) = ReadCapacity(VolumeRoot(directory.FullName, mountPoints));
-        return Measure(profile, watchedFolder, games, capacity, free, token);
-    }
-
-    internal static ProfileStorage Measure(string profile, string? watchedFolder, IReadOnlyList<GamePaths> games,
-        long capacity, long free, CancellationToken token = default, Func<string, string>? resolveVolume = null,
-        Func<string, (long Capacity, long Free)>? measureVolume = null)
-    {
-        profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
-        var watched = Normalize(watchedFolder);
+        token.ThrowIfCancellationRequested();
+        var watched = Normalize(library.Path);
+        if (watched == null || !Directory.Exists(watched)) return null;
         var mountPoints = MountPoints();
         resolveVolume ??= path => VolumeRoot(path, mountPoints);
         measureVolume ??= ReadCapacity;
-        var volume = resolveVolume(profile);
-        var scanner = new StorageScan(volume, mountPoints, resolveVolume, token);
+        var volume = resolveVolume(watched);
+        try
+        {
+            var (capacity, free) = measureVolume(volume);
+            // The caller tracks directory changes. Space used by unrelated files can still change between visits.
+            if (cached is { IsPartial: false, Other: > 0 } && free >= 0 && free <= capacity)
+            {
+                var measured = cached.Installed + cached.Archives + cached.Assets + cached.Launcher;
+                if (capacity == measured + cached.Other + cached.Free && capacity - free >= measured)
+                    return cached with { Other = capacity - free - measured, Free = free };
+            }
+            var scanner = new StorageScan(volume, mountPoints, resolveVolume, token);
+            var nested = new HashSet<string>(PathComparer);
+            var nestedGames = new HashSet<string>(PathComparer);
+            foreach (var other in libraries ?? [])
+            {
+                if (other == library || Normalize(other.Path) is not { } child || !Contains(watched, child)) continue;
+                if (!PathComparer.Equals(watched, child))
+                {
+                    nested.Add(child);
+                    if (!other.IsArchive) nestedGames.Add(child);
+                }
+                else if (other.IsArchive && !library.IsArchive) nested.Add(child);
+            }
+            return MeasureDirectory(Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile)), watched, library.IsArchive,
+                games, scanner, volume, capacity, free, nested, nestedGames, token);
+        }
+        catch (Exception error) when (IsFileError(error)) { return null; }
+    }
+
+    private static ProfileStorage MeasureDirectory(string profile, string watched, bool archiveLibrary,
+        IReadOnlyList<GamePaths> games, StorageScan scanner, string volume, long capacity, long free,
+        HashSet<string> nested, HashSet<string> nestedGames, CancellationToken token)
+    {
         var archiveFiles = new HashSet<string>(PathComparer);
-        var archiveSizes = new Dictionary<string, long>(PathComparer);
+        long archiveBytes = 0;
         var installedFiles = new HashSet<string>(PathComparer);
         var candidates = new HashSet<string>(PathComparer);
         long installed = 0, assets = 0, launcher = 0;
@@ -52,13 +72,14 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         foreach (var game in games)
         {
             token.ThrowIfCancellationRequested();
-            if (Normalize(game.Archive) is { } archive && !archiveFiles.Contains(archive) &&
-                scanner.OpenArchive(archive) is { } found)
+            if (Normalize(game.Archive) is { } archive && Contains(watched, archive) &&
+                !archiveFiles.Contains(archive) && scanner.OpenFile(archive) is { } found)
             {
                 archiveFiles.Add(archive);
-                archiveSizes[found.Volume] = Add(archiveSizes.GetValueOrDefault(found.Volume), scanner.Length(found.File));
+                if (!UnderAny(archive, nested)) archiveBytes = Add(archiveBytes, scanner.Length(found));
             }
-            if (!game.IsInstalled || Normalize(game.Executable) is not { } executable || scanner.OpenFile(executable) == null ||
+            if (archiveLibrary || !game.IsInstalled || Normalize(game.Executable) is not { } executable ||
+                !Contains(watched, executable) || UnderAny(executable, nestedGames) || scanner.OpenFile(executable) == null ||
                 Path.GetDirectoryName(executable) is not { } executableFolder)
                 continue;
 
@@ -83,7 +104,7 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
             if (!archiveFiles.Contains(file) && !UnderAny(file, installedRoots))
                 installed = Add(installed, scanner.Length(new FileInfo(file)));
         }
-        if (scanner.OnVolume(profile) && scanner.HasNoLinks(profile))
+        if (!archiveLibrary && scanner.OnVolume(profile) && scanner.HasNoLinks(profile))
         {
             var artwork = Path.Combine(profile, "artwork");
             var music = Path.Combine(profile, "music");
@@ -99,7 +120,7 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         }
         foreach (var folder in installedRoots)
         {
-            foreach (var file in scanner.Files(folder))
+            foreach (var file in scanner.Files(folder, nestedGames))
             {
                 if (!archiveFiles.Contains(file.FullName))
                     installed = Add(installed, scanner.Length(file));
@@ -110,28 +131,10 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         free = Math.Clamp(free, 0, capacity);
         var remaining = capacity - free;
         installed = Take(ref remaining, installed);
-        var archives = Take(ref remaining, archiveSizes.GetValueOrDefault(volume));
+        var archives = Take(ref remaining, archiveBytes);
         assets = Take(ref remaining, assets);
         launcher = Take(ref remaining, launcher);
-        var archiveVolumes = new List<ArchiveVolume>();
-        foreach (var entry in archiveSizes.OrderBy(entry => entry.Key, PathComparer))
-        {
-            token.ThrowIfCancellationRequested();
-            if (PathComparer.Equals(entry.Key, volume)) continue;
-            try
-            {
-                var (archiveCapacity, archiveFree) = measureVolume(entry.Key);
-                archiveFree = Math.Clamp(archiveFree, 0, archiveCapacity);
-                var archiveOther = archiveCapacity - archiveFree;
-                var archiveBytes = Take(ref archiveOther, entry.Value);
-                archiveVolumes.Add(new(entry.Key, archiveBytes, archiveOther, archiveFree));
-            }
-            catch (Exception error) when (IsFileError(error))
-            {
-                // A disconnected archive destination should not suppress the profile's usage.
-            }
-        }
-        return new(installed, archives, assets, launcher, remaining, free, scanner.IsPartial) { ArchiveVolumes = archiveVolumes };
+        return new(installed, archives, assets, launcher, remaining, free, scanner.IsPartial);
     }
 
     private static long Add(long total, long bytes) => total + Math.Min(bytes, long.MaxValue - total);
@@ -182,6 +185,22 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
 
     private static string[] MountPoints() =>
         OperatingSystem.IsWindows() ? [] : DriveInfo.GetDrives().Select(drive => drive.Name).ToArray();
+
+    internal static long AvailableBytes(string directory)
+    {
+        if (!Directory.Exists(directory)) throw new IOException("The destination library is unavailable.");
+        if (!OperatingSystem.IsWindows()) return new DriveInfo(VolumeRoot(directory, MountPoints())).AvailableFreeSpace;
+        var path = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+        if (!GetDiskFreeSpaceEx(path, out var available, out _, out _))
+            throw new IOException("Could not check available space in the library.", new Win32Exception(Marshal.GetLastWin32Error()));
+        return available;
+    }
+
+    internal static bool SameVolume(string source, string destination)
+    {
+        var mounts = MountPoints();
+        return PathComparer.Equals(VolumeRoot(source, mounts), VolumeRoot(destination, mounts));
+    }
 
     private static (long Capacity, long Free) ReadCapacity(string volume)
     {
@@ -246,14 +265,6 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
 
         public FileInfo? OpenFile(string path) =>
             ConsumeEntry() && OnVolume(path) ? OpenRegularFile(path, volume) : null;
-
-        public (FileInfo File, string Volume)? OpenArchive(string path)
-        {
-            if (!ConsumeEntry()) return null;
-            var archiveVolume = resolveVolume(path);
-            var file = OpenRegularFile(path, archiveVolume);
-            return file == null ? null : (file, archiveVolume);
-        }
 
         private static FileInfo? OpenRegularFile(string path, string root)
         {

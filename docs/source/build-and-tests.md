@@ -2,13 +2,15 @@
 
 [Source map](README.md) · [Coding style and lint](../coding-style.md) · [Desktop](desktop/README.md)
 
-Run commands from the repository root. The default Windows product is `build/Loosey Launcher.exe`. Smoke fixtures and staging files belong under `.build-work/`. Create that directory before running the standalone gallery smoke on a fresh checkout. The source tree can be used without release credentials.
+Run commands from the repository root. For UI changes prefer a focused fixture covering the changed behaviour. Review only affected states at actual layout boundaries. Use the full integration suite when the change warrants broader coverage. The default Windows product is `build/Loosey Launcher.exe`. Smoke fixtures and staging files belong under `.build-work/`. Create that directory before running the standalone gallery smoke on a fresh checkout. The source tree can be used without release credentials.
 
 | When | Command |
 | --- | --- |
 | After changes | `pwsh -NoProfile -File ./lint.ps1` |
 | Shared model, parsers, process tracking, or discovery | `pwsh -NoProfile -File ./build.ps1 -Test` |
-| Windows desktop behaviour, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
+| Game and archive library management | `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -LibrariesOnly -Launcher "./avalonia/LGLauncher.Desktop/bin/Release/net10.0/Loosey Launcher.exe"` after the Release build |
+| Appearance and list menus, profile links, RAWG integration, Home first row, artwork encoding and depth parallax, title-bar volume and visualiser, or dynamic rule options | Use the library management command above with `-WindowsAppsOnly` for packaged app targets, or `-AppearanceOnly`, `-ProfileLinksOnly`, `-RawgOnly`, `-HomeRowOnly`, `-ArtworkOnly`, `-AudioOnly` or `-CollectionRulesOnly` in place of `-LibrariesOnly`. |
+| Full desktop regression, migration, or update handoff | `pwsh -NoProfile -File ./build.ps1 -Smoke` |
 | Library editor, Home shelves, Collections overview, and Library preferences | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1` to check the isolated desktop fixture and capture the layouts. |
 | Web workspace | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -WebOnly` with the WebView2 Runtime installed. |
 | Social Tools accounts | Build the Windows executable, then run `pwsh -NoProfile -File ./tests/Verify-AvaloniaMigration.ps1 -SocialOnly` with the in-memory account service fixture. |
@@ -38,15 +40,21 @@ The publication workflow starts when a maintainer pushes `vX.Y.Z-next.N` for a f
 
 For local Setup packaging, run `pwsh -NoProfile -File ./build.ps1 -PreviewRevision 1` and then `pwsh -NoProfile -File ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Smoke`. The preview tag and About use `X.Y.Z-next.N`. Windows product metadata and the Setup asset filename use the numeric form `X.Y.Z.N`. The preview uses the base Windows file version so Setup can replace successive previews and promote to the stable build. GitHub publishes the verified Setup downloads with the reviewed notes from the tag. [Preview release procedure](../workflow.md#publish-a-next-preview)
 
+## Hotfix Windows releases
+
+The workflow accepts `vX.Y.Z-hotfix.N` on the first-parent history of `hotfix/vX.Y.Z`. The tagged source must descend linearly from the exact Stable tag on `main`. One runner packages and smoke-tests Setup. Another runs lint, core fixtures, and the same-version Stable-to-Hotfix Setup upgrade. Both must pass for the tagged commit before publication. [Hotfix procedure](../workflow.md#publish-a-hotfix)
+
+For local packaging, run `pwsh -NoProfile -File ./build.ps1 -HotfixRevision 1` and then `pwsh -NoProfile -File ./build-installer.ps1 -Launcher './build/Loosey Launcher.exe' -Smoke`. The tag and launcher display `X.Y.Z-hotfix.1`. Windows product metadata and Setup filenames use `X.Y.Z.32768`. The fourth component is 32767 plus the Hotfix revision. Next revisions use 1–32767 directly. Both use the base Windows file version so Setup can apply same-version updates.
+
 ## `.github/workflows/publish-release.yml`
 
-Runs Windows packaging and Setup smoke in a read-only job. The tag’s base version must match the Desktop project. Stable tags must point to the first-parent history of `main` and Next tags must point to the first-parent history of `next`. For both channels, the packaging job builds Setup and stages the notes from the tag. The dependent write-enabled job waits for the parallel preview checks when publishing Next. It verifies the artifact handoff, tag commit, and notes blob, then publishes the installers and checks the GitHub API body and public downloads.
+Runs Windows packaging and Setup smoke in a read-only job. The tag’s base version must match the Desktop project. Stable tags must point to the first-parent history of `main` and Next tags must point to the first-parent history of `next`. Hotfix tags must descend from the exact Stable tag on the matching maintenance branch. The packaging job builds Setup and stages the notes from the tag. The dependent write-enabled job waits for the parallel verification when publishing Next or Hotfix. It verifies the artifact handoff, tag commit, and notes blob, then publishes the installers and checks the GitHub API body and public downloads.
 
 [Stable release workflow](../../.github/workflows/publish-release.yml) · [Stable Windows releases](#stable-windows-releases)
 
 ## `scripts/Test-ReleaseNotes.ps1`
 
-Checks that `RELEASE-NOTES.md` starts with the specified release tag heading, includes a visible bullet in Added, Changed, or Fixed, and stays within the 65,536-character limit in About. Release preparation pull requests and publication for both channels use this check. To check a preview locally from the repository root, run `pwsh -NoProfile -File ./scripts/Test-ReleaseNotes.ps1 -Tag vX.Y.Z-next.N` with the intended tag.
+Checks that `RELEASE-NOTES.md` starts with the specified release tag heading, includes a visible bullet in Added, Changed, or Fixed, and stays within the 65,536-character limit in About. Release preparation pull requests and publication for all channels use this check. To check a preview locally from the repository root, run `pwsh -NoProfile -File ./scripts/Test-ReleaseNotes.ps1 -Tag vX.Y.Z-next.N` with the intended tag.
 
 [Release notes check](../../scripts/Test-ReleaseNotes.ps1) · [Release templates](../workflow.md#commit-pull-request-and-release-templates)
 
@@ -60,7 +68,7 @@ Attaches Setup to a previously published stable release. Stage `Loosey-Launcher-
 
 [Source](../../build.ps1)
 
-- **Purpose** — Publishes the Windows x64 Avalonia single-file executable and stages it before replacing the normal build artifact. The executable requires the installed x64 .NET 10 Runtime. `-PreviewRevision N` builds a Next preview of the Desktop project’s base version. `-Smoke` runs migration and updater checks against the staged file. `-Test` runs the Windows core fixtures and keeps their outputs under `.build-work/core-tests/`.
+- **Purpose** — Publishes the Windows x64 Avalonia single-file executable and stages it before replacing the normal build artifact. The executable requires the installed x64 .NET 10 Runtime. `-PreviewRevision N` builds a Next preview of the Desktop project’s base version. Use `-HotfixRevision N` to build a Hotfix. `-Smoke` runs migration and updater checks against the staged file. `-Test` runs the Windows core fixtures and keeps their outputs under `.build-work/core-tests/`.
 - **Depends on** — PowerShell, the .NET 10 SDK, the Desktop and core fixture projects, bundled assets, and the appropriate smoke harnesses.
 - **Used by** — Development builds and verification. `build-installer.ps1` and official release staging use its verified executable as an input.
 
@@ -70,7 +78,7 @@ Attaches Setup to a previously published stable release. Stage `Loosey-Launcher-
 
 - **Purpose** — Builds `Loosey-Launcher-Setup-X.Y.Z.exe` from a versioned launcher executable. The optional smoke run gives Setup a unique identity, default folder name, and application mutex. It checks that new installs use `Loosey Launcher.exe` under the account's Local Programs directory, with a matching Start menu shortcut and HKCU display icon. It checks the installed executable hash, the installed update controls, uninstall, and that the fixture library hash survives launch and uninstall.
 - **Depends on** — PowerShell, Inno Setup’s `ISCC.exe`, `installer/LGLauncher.iss`, and a built Windows executable. Installer smoke runs under the current user's permissions and writes its log, isolated profile, and captures to `.build-work/installer-smoke/`.
-- **Used by** — Local packaging and the Stable and Next release workflow. The Setup file is written to `build/`.
+- **Used by** — Local packaging and the Stable, Next, and Hotfix release workflow. The Setup file is written to `build/`.
 
 ## `lint.ps1`
 
@@ -142,7 +150,7 @@ Checks NuGet project manifests and GitHub Actions weekly and targets version upd
 
 [Source](../../tests/CoreTests.cs)
 
-- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, exact Steam matching, metadata and artwork URL parsing, Steam icon downloads from store metadata when discussions are gated, profile-volume accounting, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion, and the actual priority class of a launched process with the setting both on and off.
+- **Purpose** — Exercises the shared code without a UI or a live Steam feed. Fixtures cover discovery, RAWG title matching and provider precedence, exact Steam matching, metadata and artwork URL parsing, versioned Steam logo resolution, Steam icon downloads from store metadata when discussions are gated, per-directory storage accounting and cached capacity checks, offline libraries, library defaults and nickname persistence, Steam cache publication, replacement and cancellation, collection rules, preference and library round trips, backup recovery and subsequent saves, watcher events, process completion for executable and activated targets, and the actual priority class of a launched process with the setting both on and off.
 - **Depends on** — `Library.cs`, `SteamCatalog.cs`, `GameSessions.cs`, and Windows for the process fixtures.
 - **Used by** — `build.ps1 -Test`, which builds and runs the .NET 10 fixture project. Process tests launch the fixture's executable app host and use disposable data beneath the test output.
 
@@ -200,7 +208,7 @@ Creates a fresh profile and Pictures directory under `.build-work/capture-smoke/
 
 [Source](../../tests/Verify-AvaloniaMigration.ps1)
 
-- **Purpose** — Drives the Windows launcher with an isolated legacy-format library. Verifies a read-only open, runs the integrated UI/migration suite including Storage and resumable artwork optimization, captures screenshots, checks what the library saves, and reopens the fixture with software rendering selected. The full migration run allows 120 seconds for timed music and UI checks on Windows CI. A timeout reports the verification mode and the most recent captures. `-ModsOnly` runs the Mods UI fixture alone. The optional existing library input is copied into a test folder first. Reports and screenshots go under `.build-work/smoke/`.
+- **Purpose** — Drives the Windows launcher with an isolated legacy-format library. Verifies a read-only open, runs the integrated UI/migration suite including Storage and resumable artwork optimization, captures screenshots, checks what the library saves, and reopens the fixture with software rendering selected. The full migration run allows 240 seconds for timed music and UI checks on Windows CI. A timeout reports the verification mode and the most recent captures. `-LibrariesOnly` runs isolated library management, discovery and storage checks. `-ModsOnly` runs the Mods UI fixture alone. The optional existing library input is copied into a test folder first. Reports and screenshots go under `.build-work/smoke/`.
 
 `-SocialOnly` exercises the account and friend flows and captures the top and scrolled Game Details at narrow, typical, and wide sizes supported by the current display. [Game Details fixture](desktop/social.md#avalonialglauncherdesktoplaunchersocialgamedetailsverificationcs)
 - **Depends on** — A built Avalonia executable, the Desktop verification entrypoints, and sample artwork.
@@ -230,7 +238,7 @@ The same generated tone encoded as Ogg Opus. It checks that a supplied Opus trac
 
 [Source](../../tests/Verify-AvaloniaSetupUpdate.ps1)
 
-- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It restores the previous executable and shortcut layout, checks that a copied marker cannot apply an upgrade, and runs the real Setup update worker from the registered custom directory. It checks both executable hashes, the branded shortcut, uninstall registration, restart from the branded path, and staging cleanup. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
+- **Purpose** — Builds and installs two versions under a unique per-user Setup identity. It restores the previous executable and shortcut layout, checks that a copied marker cannot apply an upgrade, and runs the real Setup update worker from the registered custom directory. It checks both executable hashes, the branded shortcut, uninstall registration, restart from the branded path, and staging cleanup. `-PreviewPromotion` exercises promotion from `0.0.2-next.17` to stable `0.0.2`. `-HotfixUpgrade` exercises the same-base upgrade from Stable `0.0.2` to `0.0.2-hotfix.1`. It uninstalls the fixture and stores outputs under `.build-work/setup-update-smoke/`.
 - **Depends on** — Windows, the x64 .NET 10 SDK and runtime, Inno Setup, the Desktop project's `SetupFixtureAppId` build property, and `UpdateInstallVerification.cs`.
 - **Used by** — Direct verification when changing the installed update or setup handoff.
 
@@ -248,7 +256,7 @@ Use `tests/Verify-AvaloniaMigration.ps1 -TransfersOnly` to exercise transfer act
 
 Use `tests/Verify-AvaloniaMigration.ps1 -ArchivesOnly` to exercise both archive codecs, the round-trip and collision paths, and the archive journal using isolated data. Use an NTFS workspace for the Windows download marker and hard link fixtures. The codec fixture verifies that decode workers exit on completion, mid-frame pause, and cancellation. The desktop fixture captures Storage, Home and Game Details at three window sizes. [Game archive verification](desktop/archives.md#avalonialglauncherdesktoplauncherarchivesverificationcs)
 
-Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations against a disposable WebUI fixture. It also checks loopback startup eligibility and the confirmation actions, and captures the prompt and sidebar outage status at three window widths. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
+Use `tests/Verify-AvaloniaMigration.ps1 -QbittorrentOnly` to check connection saving, category and queue operations, recovery from a transient empty poll and external removal against a disposable WebUI fixture. It also checks loopback startup eligibility and the confirmation actions, and captures the prompt and sidebar outage status at three window widths. Run it in a Windows sign-in session so current-user credential protection is available. [Web workspace](desktop/web.md)
 
 ## `tests/verify_torrent_pause.py`
 

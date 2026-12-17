@@ -1,152 +1,166 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia.Threading;
+using NAudio.Wave;
 
 namespace LGLauncher;
 
 internal sealed class ThemeMusicPlayer
 {
-    private const uint FreeThreadedCallbacks = 1;
-    private const float PlaybackVolume = .3f;
-    private static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(350);
+    private const float DefaultVolume = .3f;
     private readonly DispatcherTimer _fadeTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
-    private NativeMediaPlayer? _player;
-    private PlaybackEvents? _events;
+    private IWavePlayer? _player;
+    private IDisposable? _track;
+    private ThemeMusicSamples? _samples;
     private long _fadeStarted;
-    private float _fadeStartVolume;
-    private float _fadeTargetVolume;
+    private float _fadeEnvelope;
+    private float _fadeStartEnvelope;
+    private float _fadeTargetEnvelope;
+    private TimeSpan _fadeDuration;
+    private bool _stopAfterFade;
+    private float _configuredVolume = DefaultVolume;
+    private float _reverb;
+    private bool _normalization;
+    private float _targetLoudnessDb = -14;
+    private int _fadeInMilliseconds = 350;
+    private int _fadeOutMilliseconds = 350;
 
     internal bool IsPlaying => _player != null;
-    internal float Volume { get; private set; }
+    internal float Level => _samples?.Level ?? 0;
+    internal float Volume => _configuredVolume * _fadeEnvelope;
 
     internal ThemeMusicPlayer() => _fadeTimer.Tick += (_, _) => UpdateFade();
+
+    internal void Configure(float volume, bool normalization, float reverb, float targetLoudnessDb = -14,
+        int fadeInMilliseconds = 350, int fadeOutMilliseconds = 350)
+    {
+        _configuredVolume = Math.Clamp(volume, 0, 1);
+        _normalization = normalization;
+        _reverb = Math.Clamp(reverb, 0, 1);
+        _targetLoudnessDb = Math.Clamp(targetLoudnessDb, -30, -8);
+        _fadeInMilliseconds = Math.Max(fadeInMilliseconds, 0);
+        _fadeOutMilliseconds = Math.Max(fadeOutMilliseconds, 0);
+        if (_samples is { } samples) ApplyEffects(samples);
+    }
 
     internal bool Play(string path)
     {
         Stop();
-        if (!StartPlayback(path)) return false;
-        FadeTo(PlaybackVolume);
-        return true;
+        if (!OperatingSystem.IsWindows() || !File.Exists(path)) return false;
+
+        try
+        {
+            var (track, source, rewind) = OpenTrack(path);
+            _track = track;
+            var samples = _samples = new ThemeMusicSamples(source, rewind);
+            ApplyEffects(samples);
+            var player = _player = new WasapiPlayerBuilder().WithSharedMode().WithEventSync().WithLatency(60).Build();
+            player.PlaybackStopped += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_player, player)) Stop();
+            });
+            player.Init(samples.ToWaveProvider());
+            player.Play();
+            FadeTo(1, _fadeInMilliseconds);
+            return true;
+        }
+        catch (Exception error) when (IsPlaybackError(error))
+        {
+            Stop();
+            return false;
+        }
     }
 
     internal void FadeOut()
     {
-        if (!IsPlaying || (_fadeTimer.IsEnabled && _fadeTargetVolume == 0)) return;
-        FadeTo(0);
+        if (!IsPlaying || _stopAfterFade) return;
+        _stopAfterFade = true;
+        FadeTo(0, _fadeOutMilliseconds);
     }
 
     internal void Stop()
     {
         _fadeTimer.Stop();
-        Volume = 0;
-        ReleasePlayback();
+        _stopAfterFade = false;
+        _fadeEnvelope = 0;
+        var player = _player;
+        var track = _track;
+        _player = null;
+        _samples = null;
+        _track = null;
+        try { player?.Dispose(); }
+        catch (Exception error) when (IsPlaybackError(error)) { }
+        finally { track?.Dispose(); }
     }
 
-    private void FadeTo(float volume)
+    private void ApplyEffects(ThemeMusicSamples samples)
+    {
+        samples.Normalize = _normalization;
+        samples.TargetLoudnessDb = _targetLoudnessDb;
+        samples.Reverb = _reverb;
+        samples.Gain = Volume;
+    }
+
+    private void FadeTo(float envelope, int milliseconds)
     {
         _fadeStarted = Stopwatch.GetTimestamp();
-        _fadeStartVolume = Volume;
-        _fadeTargetVolume = volume;
-        _fadeTimer.Start();
+        _fadeStartEnvelope = _fadeEnvelope;
+        _fadeTargetEnvelope = envelope;
+        _fadeDuration = TimeSpan.FromMilliseconds(milliseconds);
+        if (milliseconds == 0) UpdateFade();
+        else _fadeTimer.Start();
     }
 
     private void UpdateFade()
     {
-        if (_player is not { } player) return;
+        if (_samples is not { } samples) return;
 
-        var progress = (float)Math.Min(1, Stopwatch.GetElapsedTime(_fadeStarted) / FadeDuration);
-        var volume = _fadeStartVolume + (_fadeTargetVolume - _fadeStartVolume) * progress;
-        if (player.SetVolume(volume) < 0)
-        {
-            Stop();
-            return;
-        }
-
-        Volume = volume;
+        var progress = _fadeDuration == TimeSpan.Zero ? 1 : (float)Math.Min(1, Stopwatch.GetElapsedTime(_fadeStarted) / _fadeDuration);
+        _fadeEnvelope = progress == 1 ? _fadeTargetEnvelope : _fadeStartEnvelope + (_fadeTargetEnvelope - _fadeStartEnvelope) * progress;
+        samples.Gain = Volume;
         if (progress < 1) return;
-        if (_fadeTargetVolume == 0) Stop();
+        if (_stopAfterFade) Stop();
         else _fadeTimer.Stop();
-    }
-
-    private bool StartPlayback(string path)
-    {
-        ReleasePlayback();
-        _events = new PlaybackEvents((sender, failed) => Dispatcher.UIThread.Post(() =>
-        {
-            if (_events != sender) return;
-            // Repeat at the current volume while preserving any fade already in progress.
-            if (failed || !StartPlayback(path)) Stop();
-        }));
-        _player = Open(path, _events);
-        if (_player is { } player && player.SetVolume(Volume) >= 0 && player.Play() >= 0) return true;
-        ReleasePlayback();
-        return false;
-    }
-
-    private void ReleasePlayback()
-    {
-        _events = null;
-        var player = _player;
-        _player = null;
-        if (player != null) Close(player);
     }
 
     internal static bool CanOpen(string path)
     {
-        if (Open(path, null) is not { } player) return false;
-        Close(player);
-        return true;
-    }
-
-    private static NativeMediaPlayer? Open(string path, NativeMediaEvents? callback)
-    {
-        if (!OperatingSystem.IsWindows() || !File.Exists(path)) return null;
+        if (!OperatingSystem.IsWindows() || !File.Exists(path)) return false;
         try
         {
-            return MFPCreateMediaPlayer(path, false, FreeThreadedCallbacks, callback, IntPtr.Zero, out var player) >= 0 ? player : null;
+            var (track, source, _) = OpenTrack(path);
+            using (track)
+            {
+                Span<float> frame = stackalloc float[source.WaveFormat.Channels];
+                return source.Read(frame) > 0;
+            }
         }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or COMException) { return null; }
+        catch (Exception error) when (IsPlaybackError(error)) { return false; }
     }
 
-    private static void Close(NativeMediaPlayer player)
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static (IDisposable Track, ISampleProvider Source, Action Rewind) OpenTrack(string path)
     {
-        player.Shutdown();
-        if (OperatingSystem.IsWindows()) Marshal.FinalReleaseComObject(player);
-    }
-
-    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    private sealed class PlaybackEvents(Action<PlaybackEvents, bool> completed) : NativeMediaEvents
-    {
-        public void OnMediaPlayerEvent(IntPtr header)
+        if (Path.GetExtension(path).Equals(".opus", StringComparison.OrdinalIgnoreCase))
         {
-            const int errorEvent = 10;
-            const int endedEvent = 11;
-            var kind = Marshal.ReadInt32(header);
-            var result = Marshal.ReadInt32(header, sizeof(int));
-            if (kind == errorEvent || result < 0) completed(this, true);
-            else if (kind == endedEvent) completed(this, false);
+            var opus = new ThemeOpusTrack(path);
+            return (opus, opus, opus.Rewind);
+        }
+        WaveStream track = new MediaFoundationReader(path, new()
+        {
+            RequestFloatOutput = true,
+            RepositionInRead = true,
+            SingleReaderObject = true
+        });
+        try { return (track, track.ToSampleProvider(), () => track.Position = 0); }
+        catch
+        {
+            track.Dispose();
+            throw;
         }
     }
 
-    [DllImport("mfplay.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int MFPCreateMediaPlayer(string path, [MarshalAs(UnmanagedType.Bool)] bool startPlayback,
-        uint options, [MarshalAs(UnmanagedType.Interface)] NativeMediaEvents? callback, IntPtr window,
-        [MarshalAs(UnmanagedType.Interface)] out NativeMediaPlayer? player);
-
-    // The gaps correspond to unused IMFPMediaPlayer slots in the Windows SDK's mfplay.h.
-    [ComImport, Guid("A714590A-58AF-430A-85BF-44F5EC838D85"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface NativeMediaPlayer
-    {
-        [PreserveSig] int Play();
-        void _VtblGap1_16();
-        [PreserveSig] int SetVolume(float volume);
-        void _VtblGap2_17();
-        [PreserveSig] int Shutdown();
-    }
-
-    [ComVisible(true), Guid("766C8FFB-5FDB-4FEA-A28D-B912996F51BD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    public interface NativeMediaEvents
-    {
-        [PreserveSig] void OnMediaPlayerEvent(IntPtr header);
-    }
+    private static bool IsPlaybackError(Exception error) => error is IOException or UnauthorizedAccessException or
+        ArgumentException or InvalidOperationException or NotSupportedException or COMException or
+        DllNotFoundException or EntryPointNotFoundException;
 }

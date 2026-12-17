@@ -53,17 +53,18 @@ namespace LGLauncher
         public void Launch(string id, string path, string arguments, bool setProcessPriority = false, bool trackPlaytime = true)
         {
             if (!File.Exists(path)) throw new FileNotFoundException("The executable could not be found. Edit the game to update its location.", path);
+            Launch(id, () => Process.Start(LaunchStartInfo(path, arguments ?? "")), setProcessPriority, trackPlaytime);
+        }
+
+        internal void Launch(string id, Func<Process> activate, bool setProcessPriority, bool trackPlaytime)
+        {
             lock (gate)
             {
                 if (active.ContainsKey(id)) throw new InvalidOperationException("This game is already running.");
-                var process = new Process
-                {
-                    StartInfo = LaunchStartInfo(path, arguments ?? "")
-                };
+                var process = activate() ?? throw new InvalidOperationException("Windows did not return a game process.");
                 try
                 {
                     process.Exited += (sender, args) => Finish(id, process);
-                    if (!process.Start()) throw new InvalidOperationException("Windows did not return a game process.");
                     active.Add(id, new Session { Process = process, Clock = trackPlaytime ? Stopwatch.StartNew() : null });
                     if (setProcessPriority && Environment.OSVersion.Platform == PlatformID.Win32NT)
                         TrySetHighPriority(process);

@@ -42,7 +42,7 @@ internal sealed partial class Launcher : Window
     private LibraryEntry[] _shownArchivedEntries = [];
     private SidebarCollection[] _shownCollections = [];
     private List<Discovery> _discoveries = [];
-    private LibraryWatcher? _watcher;
+    private Dictionary<string, LibraryWatcher>? _watcher;
     private CancellationTokenSource? _scan;
     private CancellationTokenSource _background = new();
     private Page _page;
@@ -70,8 +70,14 @@ internal sealed partial class Launcher : Window
         WindowTitle.Text = Title = $"Loosey Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}";
         _store = store;
         _library = library;
+        ApplyRawgSource();
         _steam = new SteamCatalog(store.ArtworkDirectory, CanDecodeSteamArtwork);
         _artworkOptimizer = new ArtworkOptimizer(store.ArtworkDirectory, _steam.ArtworkPublishLock);
+        _assetCleanup = new GameAssetCleanup(store, _artworkOptimizer);
+        if (Program.VerificationMode != "--verify-existing" &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(store.ArtworkDirectory)!, "library.json")))
+            _ = _assetCleanup.Saved(library);
+        _artworkOptimizer.Replaced += OnDepthSourceChanged;
         _steam.ArtworkPublished += OnFetchedArtwork;
         _rssReader = new RssReader(Program.DataDirectory);
         _notifications = new LauncherNotifications(Path.Combine(Program.DataDirectory, "notifications.json"));
@@ -128,8 +134,6 @@ internal sealed partial class Launcher : Window
             if (args.Property == IsVisibleProperty) UpdateWebBrowserVisibility();
         };
         Click(RssNav, () => Navigate(Page.Rss));
-        Click(ManageLibraryWatch, ManageLibraryFolder);
-        RefreshLibraryWatch();
         Click(OpenReviews, () => Navigate(Page.Discoveries));
         InitializeFooterFlyout();
         InitializeOperations();
@@ -151,7 +155,7 @@ internal sealed partial class Launcher : Window
             else if (_game?.SetupTransferId != null) EditGame(_game, false);
             else Launch(_game);
         });
-        Click(EditGameButton, () => { if (_game != null) EditGame(_game, false); });
+        InitializeTitleAudio();
         Click(GameOptions, () => { if (_game != null) GameMenu(GameOptions, _game); });
         Click(RefreshSteamButton, () => { if (_game != null) _ = RefreshGameFromSteam(_game); });
         if (!_verification && StartsMinimised) WindowState = WindowState.Minimized;
@@ -218,7 +222,8 @@ internal sealed partial class Launcher : Window
         Activated += (_, _) =>
         {
             if (!_verification) ApplyMotionPreference();
-            if (_ready && _watcher == null && Directory.Exists(_library.Folder)) { StartWatcher(); Scan(); }
+            if (_ready && _library.GameFolders.Any(path => _watcher?.ContainsKey(path) != true && Directory.Exists(path)))
+                RescanLibraryFolder();
             if (_ready && !_modFileOperation) _ = RefreshSelectedModStatus();
             TryReviewMissingExecutables();
             _ = TryOfferLocalQbittorrentStart();
@@ -233,7 +238,6 @@ internal sealed partial class Launcher : Window
                 _ = TryOfferLocalQbittorrentStart();
             }
         };
-        Deactivated += (_, _) => StopThemeMusic();
         Closing += HandleClosing;
         Closed += (_, _) =>
         {
@@ -253,7 +257,8 @@ internal sealed partial class Launcher : Window
             _background.Dispose();
             _updateInstall?.Cancel();
             _modLifetime.Cancel();
-            _watcher?.Dispose();
+            StopWatchers();
+            StopStorageWatches();
             CancelMotion();
             _tray?.Dispose();
             _windowsNotifications?.Dispose();
@@ -275,6 +280,7 @@ internal sealed partial class Launcher : Window
 
     private void HandleKeys(object? sender, KeyEventArgs args)
     {
+        if (args.Key == Key.Escape && _archiveQueueDragActive) return;
         if (args.Key == Key.Escape && _footerPopup.IsOpen && !_footerFlyoutClosing) { CloseFooterFlyout(); args.Handled = true; return; }
         if (_updateHandoff) { args.Handled = true; return; }
         if (DialogHost.HasModal || _stoppingWebTransfers) return;
@@ -556,7 +562,7 @@ internal sealed partial class Launcher : Window
         2 when TrackPlaytime => games.OrderByDescending(game => game.PlaySeconds).ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase),
         3 => games.OrderByDescending(game => game.Title, StringComparer.CurrentCultureIgnoreCase),
         4 => games.OrderByDescending(game => game.AddedUtc).ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase),
-        5 => games.OrderByDescending(game => game.SteamReleaseDate).ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase),
+        5 => games.OrderByDescending(game => game.MetadataReleaseDate).ThenBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase),
         _ => games.OrderBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase)
     };
 
@@ -586,7 +592,7 @@ internal sealed partial class Launcher : Window
         {
             Title = game.Title,
             IsModded = game.Archive == null && game.IsModded && !_library.Preferences.HideTileModIndicator,
-            IsArchived = game.Archive != null,
+            IsArchived = game.Archive != null && !_library.Preferences.HideTileArchiveIndicator,
             Playtime = game.PlaySeconds >= 3600 ? $"{game.PlaySeconds / 3600d:0.#} hr" : $"{game.PlaySeconds / 60} min",
             ShowPlaytime = ShowsTilePlaytime(game),
             OpenCommand = new LauncherCommand(() => SelectGame(game)),
@@ -620,14 +626,17 @@ internal sealed partial class Launcher : Window
         PageTitle.Text = "Discoveries";
         if (_library.Folder == null)
         {
-            PageBody.Children.Add(Section("Watch a library folder", ActionButton("Choose library folder", ChooseFolder, "primary")));
+            PageBody.Children.Add(Section("Game library directory", ActionButton("Open Storage settings", () => Navigate(Page.Storage), "primary")));
             return;
         }
-        PageBody.Children.Add(Actions(ActionButton("Rescan", RescanLibraryFolder),
-            ActionButton("Change folder", ChooseFolder, "quiet")));
+        var actions = Actions(ActionButton("Rescan", RescanLibraryFolder),
+            ActionButton("Storage settings", () => Navigate(Page.Storage), "quiet"));
+        if (_library.IgnoredPaths.Count > 0)
+            actions.Children.Add(ActionButton("Restore ignored discoveries", RestoreIgnoredDiscoveries, "quiet"));
+        PageBody.Children.Add(actions);
         if (_discoveries.Count == 0)
         {
-            PageBody.Children.Add(Section("No discoveries to show", Label("New executables in the watched folder appear here for review.", muted: true)));
+            PageBody.Children.Add(Section("No discoveries to show", Label("New games found in the library directory appear here for review.", muted: true)));
             return;
         }
         const int pageSize = 12;
@@ -673,7 +682,6 @@ internal sealed partial class Launcher : Window
         RenderGenres(game);
         RenderStoreTags(game);
         var playing = _playing.Contains(game.Id);
-        EditGameButton.IsEnabled = game.Archive == null && !ArchiveOwnsGame(game);
         UpdateGamePlayAction(game, playing);
         RenderGameModAction(game);
         if (game.Archive != null) GameModsButton.IsVisible = false;
@@ -728,13 +736,16 @@ internal sealed partial class Launcher : Window
 
     private bool Save()
     {
-        try { _store.Save(_library); _saveFailed = false; return true; }
+        try { _store.Save(_library); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             _saveFailed = true;
             Status("Library could not be saved. " + error.Message);
             return false;
         }
+        _saveFailed = false;
+        _ = _assetCleanup.Saved(_library);
+        return true;
     }
 
     private async void HandleClosing(object? sender, WindowClosingEventArgs args)
@@ -804,35 +815,36 @@ internal sealed partial class Launcher : Window
         finally { _confirmingClose = false; }
     }
 
+    private void StopWatchers()
+    {
+        if (_watcher == null) return;
+        foreach (var watcher in _watcher.Values) watcher.Dispose();
+        _watcher = null;
+    }
+
     private void StartWatcher()
     {
-        _watcher?.Dispose();
-        _watcher = null;
-        if (Directory.Exists(_library.Folder))
+        StopWatchers();
+        foreach (var folder in _library.GameFolders.Where(Directory.Exists))
         {
+            LibraryWatcher? next = null;
             try
             {
-                var next = new LibraryWatcher(_library.Folder);
-                _watcher = next;
-                next.Changed += () => Dispatcher.UIThread.Post(() => { if (_watcher == next && !_closed) Scan(); });
+                next = new LibraryWatcher(folder);
+                next.Changed += () => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_closed && _watcher?.GetValueOrDefault(folder) == next) Scan();
+                });
                 next.Start();
+                _watcher ??= new(StringComparer.OrdinalIgnoreCase);
+                _watcher.Add(folder, next);
             }
             catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
             {
-                _watcher?.Dispose();
-                _watcher = null;
+                next?.Dispose();
                 Status("Folder watching is unavailable. " + error.Message);
             }
         }
-        RefreshLibraryWatch();
-    }
-
-    private void RefreshLibraryWatch()
-    {
-        var folder = _library.Folder;
-        FolderWatchStatus.Tone = _watcher != null ? StatusTone.Active : folder == null ? StatusTone.Neutral : StatusTone.Warning;
-        FolderWatchStatus.Label = _watcher != null ? "Folder watch active" : folder == null ? "No folder watched" : "Folder unavailable";
-        ToolTip.SetTip(ManageLibraryWatch, folder ?? "Choose a library folder");
     }
 
     private void RescanLibraryFolder()
@@ -857,7 +869,9 @@ internal sealed partial class Launcher : Window
 
     private async Task ScanLibrary()
     {
-        if (_library.Folder is not { } folder || _closed) return;
+        var folders = _library.GameFolders.ToArray();
+        if (folders.Length == 0 || _closed) return;
+        var folder = folders.Length == 1 ? folders[0] : $"{folders.Length} game libraries";
         if (_playing.Count > 0)
         {
             _rescan = true;
@@ -867,7 +881,8 @@ internal sealed partial class Launcher : Window
         _scan?.Cancel();
         _scan = null;
         var operation = TrackLibraryScan(folder, paused: false);
-        if (!Directory.Exists(folder))
+        var available = folders.Where(Directory.Exists).ToArray();
+        if (available.Length == 0)
         {
             StartWatcher();
             _discoveries.Clear();
@@ -875,19 +890,24 @@ internal sealed partial class Launcher : Window
             FinishFooterOperation(operation, "Library folder unavailable.");
             return;
         }
-        if (_watcher == null) StartWatcher();
+        if (_watcher?.Count != available.Length || available.Any(path => !_watcher.ContainsKey(path))) StartWatcher();
         var work = new CancellationTokenSource();
         _scan = work;
         try
         {
-            var found = await Task.Run(() => Discovery.Scan(folder, work.Token, IsWebDownloadIncomplete), work.Token);
+            var found = await Task.Run(() => available
+                .SelectMany(path => Discovery.Scan(path, work.Token, IsWebDownloadIncomplete))
+                .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ToList(), work.Token);
             if (_scan != work || _closed || work.IsCancellationRequested) return;
             var excluded = new HashSet<string>(_library.Games.Select(game => game.Path).Concat(_library.IgnoredPaths), StringComparer.OrdinalIgnoreCase);
             var previous = _discoveries;
             _discoveries = found.Where(item => !excluded.Contains(item.Path)).ToList();
             RecordNewDiscoveries(previous);
             RefreshDiscoveriesAfterScan();
-            FinishFooterOperation(operation, "Library scan complete.", succeeded: true);
+            FinishFooterOperation(operation, available.Length == folders.Length
+                ? "Library scan complete." : $"Scanned {available.Length} of {folders.Length} libraries. Some folders are unavailable.", succeeded: true);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -906,17 +926,46 @@ internal sealed partial class Launcher : Window
             FinishFooterOperation(operation, "Library scan canceled.");
     }
 
-    private void ChangeFolder(string? folder)
+    private bool SaveLibraries(List<LibraryDirectory> directories, bool startDiscovery = true)
     {
-        if (!String.Equals(_library.Folder, folder, StringComparison.OrdinalIgnoreCase))
+        if (_closed || _updateHandoff) return false;
+        var previous = _library.Libraries;
+        var rescan = startDiscovery && !_library.GameFolders.SequenceEqual(
+            directories.Where(item => !item.IsArchive).Select(item => item.Path), StringComparer.OrdinalIgnoreCase);
+        var saveFailed = _saveFailed;
+        _library.SetLibraries(directories);
+        if (!Save())
         {
-            _library.Folder = folder;
+            _library.SetLibraries(previous);
+            _saveFailed = saveFailed;
+            return false;
+        }
+
+        if (rescan)
+        {
             CancelLibraryScan();
             _discoveries.Clear();
-            StartWatcher();
-            Render();
-            if (Save()) Status(folder == null ? "Folder watch turned off." : "Library folder updated.");
+            RescanLibraryFolder();
+            RefreshDiscoveriesAfterScan();
         }
+        StorageChanged?.Invoke();
+        Status("Libraries saved.");
+        return true;
+    }
+
+    private void RestoreIgnoredDiscoveries()
+    {
+        var previous = _library.IgnoredPaths;
+        var saveFailed = _saveFailed;
+        _library.IgnoredPaths = [];
+        if (!Save())
+        {
+            _library.IgnoredPaths = previous;
+            _saveFailed = saveFailed;
+            return;
+        }
+
+        Status("Ignored discoveries restored.");
         Scan();
     }
 
@@ -940,7 +989,10 @@ internal sealed partial class Launcher : Window
         if (!CanPlayWithMods(game)) { Status("Finish or recover the mod file operation before launching this game."); return; }
         try
         {
-            _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
+            if (game.WindowsAppId is { } appId)
+                _sessions.Launch(game.Id, () => WindowsDesktop.ActivateApp(appId, game.Arguments),
+                    _library.Preferences.SetProcessPriority, TrackPlaytime);
+            else _sessions.Launch(game.Id, game.Path, game.Arguments, _library.Preferences.SetProcessPriority, TrackPlaytime);
             _playing.Add(game.Id);
             CancelArtworkDepth();
             ResetArtworkParallax(immediate: true);
@@ -1036,6 +1088,7 @@ internal sealed partial class Launcher : Window
         {
             _matching.Remove(game);
             if (CanFetch && _pendingMatches.Contains(game)) TryMatch(game);
+            else if (game.SteamId <= 0) _ = QueueRawg();
         }
     }
 
@@ -1053,6 +1106,18 @@ internal sealed partial class Launcher : Window
         var row = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
         foreach (var control in controls) row.Children.Add(control);
         return row;
+    }
+
+    private Button QuietIconButton(string name, string icon, Action action)
+    {
+        var button = ActionButton(name, action, "quiet");
+        button.Content = Symbol(icon, 17);
+        button.MinHeight = 32;
+        button.Width = 32;
+        button.Padding = new Thickness(0);
+        AutomationProperties.SetName(button, name);
+        ToolTip.SetTip(button, name);
+        return button;
     }
 
     private static Button ActionButton(string title, Action? action, string? variant = null)

@@ -15,6 +15,67 @@ internal static class WindowsDesktop
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupName = "LG Launcher";
 
+    internal sealed record InstalledApp(string Id, string Name);
+
+    internal static bool IsPackagedAppId(string? id) => id is { Length: <= 130 } &&
+        System.Text.RegularExpressions.Regex.IsMatch(id, @"\A[A-Za-z0-9.-]+_[A-Za-z0-9]{13}![A-Za-z0-9.-]+\z");
+
+    internal static InstalledApp[] InstalledApps(CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows()) return [];
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true)!)!;
+        try
+        {
+            dynamic items = shell.NameSpace("shell:AppsFolder").Items();
+            var apps = new List<InstalledApp>();
+            int count = items.Count;
+            for (var index = 0; index < count; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    dynamic item = items.Item(index);
+                    string? id = item.Path;
+                    string? name = item.Name;
+                    if (IsPackagedAppId(id) && !string.IsNullOrWhiteSpace(name)) apps.Add(new(id!, name));
+                }
+                catch (COMException) { } // A package can disappear while the shell is enumerating.
+            }
+            return apps.DistinctBy(app => app.Id, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        }
+        finally { Marshal.ReleaseComObject(shell); }
+    }
+
+    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IApplicationActivationManager
+    {
+        void ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appId,
+            [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint processId);
+    }
+
+    internal static Process ActivateApp(string id, string? arguments)
+    {
+        if (!OperatingSystem.IsWindows() || !IsPackagedAppId(id))
+            throw new InvalidOperationException("Edit the game and choose an installed Windows app.");
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"), true)!;
+            var manager = (IApplicationActivationManager)Activator.CreateInstance(type)!;
+            try
+            {
+                manager.ActivateApplication(id, arguments ?? "", 0, out var processId);
+                if (processId == 0) throw new InvalidOperationException("Windows did not return an app process.");
+                return Process.GetProcessById((int)processId);
+            }
+            finally { Marshal.ReleaseComObject(manager); }
+        }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new InvalidOperationException("Windows could not activate this app. Check that it is installed and choose it again in Edit game.", error);
+        }
+    }
+
     public static string? FindQbittorrentExecutable()
     {
         var localPrograms = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

@@ -12,15 +12,15 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
-  preview_checks:
-    if: startsWith(github.ref_name, 'v') && contains(github.ref_name, '-next.')
+  revision_checks:
+    if: startsWith(github.ref_name, 'v') && (contains(github.ref_name, '-next.') || contains(github.ref_name, '-hotfix.'))
     runs-on: windows-2025
     permissions:
       contents: read
     outputs:
       source-commit: ${{ steps.source.outputs.commit }}
     steps:
-      - name: Check out the preview commit
+      - name: Check out the revised release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -34,7 +34,7 @@ jobs:
           $commit = git rev-parse HEAD
           "commit=$commit" >> $env:GITHUB_OUTPUT
 
-      - name: Set up .NET 10 for preview checks
+      - name: Set up .NET 10 for revised release checks
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/lg-launcher-dotnet
@@ -50,11 +50,15 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Test
 
-      - name: Verify the preview-to-stable Setup upgrade
+      - name: Verify the revised release Setup upgrade
         shell: pwsh
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          & ./tests/Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
+          if ($env:GITHUB_REF_NAME.Contains('-hotfix.')) {
+            & ./tests/Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -HotfixUpgrade
+          } else {
+            & ./tests/Verify-AvaloniaSetupUpdate.ps1 -Compiler $compiler -PreviewPromotion
+          }
 
   verify:
     runs-on: windows-2025
@@ -80,14 +84,17 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = $env:GITHUB_REF_NAME -creplace '^verify-packaging-(v[0-9]+\.[0-9]+\.[0-9]+)(?:-[0-9]+)?$', '$1'
-          $preview = $tag -cmatch '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-next\.(?<revision>[1-9][0-9]{0,4})$'
-          if ($preview) {
+          $revised = $tag -cmatch '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-(?<channel>next|hotfix)\.(?<revision>[1-9][0-9]{0,4})$'
+          $channel = 'stable'
+          if ($revised) {
             $base = $Matches.base
+            $channel = $Matches.channel
             $revision = [int]$Matches.revision
-            if ($revision -gt 65534) { throw 'The Next preview revision must be between 1 and 65534.' }
-            $version = "$base.$revision"
+            if ($revision -gt 32767) { throw 'The Next or Hotfix revision must be between 1 and 32767.' }
+            $windowsRevision = if ($channel -ceq 'hotfix') { 32767 + $revision } else { $revision }
+            $version = "$base.$windowsRevision"
           } else {
-            if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected a vX.Y.Z or vX.Y.Z-next.N release tag.' }
+            if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected a vX.Y.Z, vX.Y.Z-next.N, or vX.Y.Z-hotfix.N release tag.' }
             $base = $version = $tag.Substring(1)
           }
           $repository = "https://github.com/$env:GITHUB_REPOSITORY.git"
@@ -98,10 +105,25 @@ jobs:
           $triggerCommit = git rev-parse "${env:GITHUB_SHA}^{commit}"
           if ($sourceCommit -cne $triggerCommit) { throw 'The tag moved after this workflow started.' }
           if ($env:GITHUB_REF_NAME -ceq $tag) {
-            $branch = if ($preview) { 'next' } else { 'main' }
+            $branch = switch ($channel) {
+              'next' { 'next' }
+              'hotfix' { "hotfix/v$base" }
+              default { 'main' }
+            }
             git fetch --quiet --no-tags $repository "refs/heads/${branch}:refs/remotes/origin/$branch"
             if ($sourceCommit -cnotin @(git rev-list --first-parent "refs/remotes/origin/$branch")) {
               throw "The release tag must point to a commit on the first-parent history of $branch."
+            }
+            if ($channel -ceq 'hotfix') {
+              git fetch --quiet --no-tags $repository 'refs/heads/main:refs/remotes/origin/main' "refs/tags/v${base}:refs/tags/v$base"
+              $stableCommit = git rev-parse "refs/tags/v$base^{commit}"
+              if ($stableCommit -cnotin @(git rev-list --first-parent refs/remotes/origin/main) -or
+                  $stableCommit -cnotin @(git rev-list --first-parent "$sourceCommit^1")) {
+                throw "The hotfix must descend on its first-parent history from Stable v$base on main."
+              }
+              if ([int](git rev-list --count --merges "$stableCommit..$sourceCommit") -ne 0) {
+                throw "Apply focused fixes without merging branches into hotfix/v$base."
+              }
             }
           }
           $project = [xml](Get-Content -Raw -LiteralPath 'avalonia/LGLauncher.Desktop/LGLauncher.Desktop.csproj')
@@ -115,7 +137,8 @@ jobs:
             & ./scripts/Test-ReleaseNotes.ps1 -Tag $tag -Path $notes
           }
           $buildArguments = @{}
-          if ($preview) { $buildArguments.PreviewRevision = $revision }
+          if ($channel -ceq 'next') { $buildArguments.PreviewRevision = $revision }
+          if ($channel -ceq 'hotfix') { $buildArguments.HotfixRevision = $revision }
           & ./build.ps1 @buildArguments
           $launcher = Get-Item -LiteralPath 'build/Loosey Launcher.exe'
           if ($launcher.VersionInfo.ProductVersion -cne $version) {
@@ -152,8 +175,8 @@ jobs:
     if: >-
       ${{ !cancelled() && !startsWith(github.ref_name, 'verify-packaging-') &&
       needs.verify.result == 'success' &&
-      (!contains(github.ref_name, '-next.') || needs.preview_checks.result == 'success') }}
-    needs: [verify, preview_checks]
+      (!(contains(github.ref_name, '-next.') || contains(github.ref_name, '-hotfix.')) || needs.revision_checks.result == 'success') }}
+    needs: [verify, revision_checks]
     runs-on: windows-2025
     permissions:
       contents: write
@@ -163,23 +186,26 @@ jobs:
         env:
           RELEASE_ARTIFACT_ID: ${{ needs.verify.outputs.artifact-id }}
           RELEASE_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
-          PREVIEW_CHECKED_COMMIT: ${{ needs.preview_checks.outputs.source-commit }}
+          REVISION_CHECKED_COMMIT: ${{ needs.revision_checks.outputs.source-commit }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $preview = $tag -cmatch '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-next\.(?<revision>[1-9][0-9]{0,4})$'
-          if ($preview) {
-            $version = "$($Matches.base).$($Matches.revision)"
+          $revised = $tag -cmatch '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-(?<channel>next|hotfix)\.(?<revision>[1-9][0-9]{0,4})$'
+          if ($revised) {
+            $revision = [int]$Matches.revision
+            if ($revision -gt 32767) { throw 'The Next or Hotfix revision must be between 1 and 32767.' }
+            $windowsRevision = if ($Matches.channel -ceq 'hotfix') { 32767 + $revision } else { $revision }
+            $version = "$($Matches.base).$windowsRevision"
           } elseif ($tag -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
             $version = $tag.Substring(1)
-          } else { throw 'Expected a vX.Y.Z or vX.Y.Z-next.N release tag.' }
+          } else { throw 'Expected a vX.Y.Z, vX.Y.Z-next.N, or vX.Y.Z-hotfix.N release tag.' }
           if ($env:RELEASE_ARTIFACT_ID -cnotmatch '^[1-9][0-9]*$' -or
               $env:RELEASE_SOURCE_COMMIT -cnotmatch '^[a-f0-9]{40}$') {
             throw 'Verification did not supply a release artifact and source commit.'
           }
-          if ($preview -and $env:PREVIEW_CHECKED_COMMIT -cne $env:RELEASE_SOURCE_COMMIT) {
-            throw 'Preview checks and packaging ran on different commits.'
+          if ($revised -and $env:REVISION_CHECKED_COMMIT -cne $env:RELEASE_SOURCE_COMMIT) {
+            throw 'Revised release checks and packaging ran on different commits.'
           }
-          @("RELEASE_TAG=$tag", "RELEASE_VERSION=$version", "RELEASE_PREVIEW=$preview",
+          @("RELEASE_TAG=$tag", "RELEASE_VERSION=$version", "RELEASE_PRERELEASE=$revised",
             "RELEASE_STAGE=$(Join-Path $env:RUNNER_TEMP 'release-assets')") >> $env:GITHUB_ENV
 
       - name: Download the immutable release artifact
@@ -196,7 +222,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
         run: |
-          $preview = $env:RELEASE_PREVIEW -ceq 'True'
+          $prerelease = $env:RELEASE_PRERELEASE -ceq 'True'
           $setupName = "Loosey-Launcher-Setup-$env:RELEASE_VERSION.exe"
           $legacySetupName = "LG-Launcher-Setup-$env:RELEASE_VERSION.exe"
           $expectedNames = @('RELEASE-NOTES.md', $setupName, $legacySetupName)
@@ -230,11 +256,11 @@ jobs:
           $alreadyPublished = $found -and $draft -cne 'true'
           if (!$alreadyPublished) {
             if (!$found) {
-              $title = if ($preview) { "Loosey Launcher $env:RELEASE_TAG" } else { "Loosey Launcher $env:RELEASE_VERSION" }
+              $title = if ($prerelease) { "Loosey Launcher $env:RELEASE_TAG" } else { "Loosey Launcher $env:RELEASE_VERSION" }
               gh release create $env:RELEASE_TAG --verify-tag --draft --title $title --notes-file $notes
             }
             gh release upload $env:RELEASE_TAG --clobber @downloads
-            if ($preview) {
+            if ($prerelease) {
               gh release edit $env:RELEASE_TAG --notes-file $notes --draft=false --prerelease --latest=false
             } else {
               gh release edit $env:RELEASE_TAG --notes-file $notes --draft=false --latest
@@ -242,7 +268,7 @@ jobs:
           }
 
           $release = gh api "repos/$env:GH_REPO/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
-          if ($release.tag_name -cne $env:RELEASE_TAG -or $release.draft -ne $false -or $release.prerelease -ne $preview) {
+          if ($release.tag_name -cne $env:RELEASE_TAG -or $release.draft -ne $false -or $release.prerelease -ne $prerelease) {
             throw "The published release does not match the selected channel for $env:RELEASE_TAG."
           }
           $stagedNotes = [string](Get-Content -LiteralPath $notes -Raw)

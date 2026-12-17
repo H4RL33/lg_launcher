@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Net;
 using Avalonia;
 using Avalonia.Automation;
@@ -10,12 +11,175 @@ using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using LGLauncher.Components;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
 using SkiaSharp;
 
 namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyRawg(string preview)
+    {
+        var root = Path.GetDirectoryName(preview)!;
+        using var handler = new RawgTransport();
+        using var http = new HttpClient(handler);
+        _rawg = new RawgClient(http);
+        (Width, Height) = (730, 540);
+        Navigate(Page.Storage);
+        UpdateLayout();
+        Button Setting(string name) => PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == name);
+        Button Source() => Setting("Default metadata source");
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void PressText(string name) => Press(ActiveModDialog!.GetVisualDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, name)));
+        void OpenSetup()
+        {
+            Press(Setting("Configure RAWG"));
+            UpdateLayout();
+        }
+        Require(!Source().IsEnabled && AutomationProperties.GetHelpText(Source()) == "Current value Steam",
+            "Steam was not locked before saving a key.");
+        await Task.Delay(300);
+        ContentScroll.ScrollToEnd();
+        await Task.Delay(200);
+        Capture(Path.Combine(root, "rawg-locked.png"));
+        OpenSetup();
+        var key = ActiveModDialog!.GetVisualDescendants().OfType<TextBox>().Single();
+        Require(key.PasswordChar != '\0', "RAWG key was not masked.");
+        key.Text = "invalid";
+        PressText("Save key");
+        await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+            label.Text?.Contains("RAWG rejected") == true), "A rejected key was not reported.");
+        Require(_store.Load().Preferences.RawgKeyBlob == null, "An invalid key was persisted.");
+        key.Text = "fixture-rawg-key";
+        PressText("Save key");
+        await WaitFor(() => !DialogHost.HasModal && Source().IsEnabled, "RAWG setup did not unlock the source picker.");
+        var blob = _store.Load().Preferences.RawgKeyBlob;
+        Require(blob != key.Text && ReadProtectedKey(blob) == key.Text &&
+            !StatusSurface.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Data by RAWG")),
+            "The key was unprotected or RAWG was still in the status bar.");
+        var unmatched = _library.Games.Single(game => game.SteamId == 0);
+        var matched = _library.Games.Single(game => game.SteamId > 0);
+        _library.Preferences.RawgKeyBlob = blob;
+        ApplyRawgSource();
+        handler.NextFailure = HttpStatusCode.TooManyRequests;
+        await FetchRawg();
+        Require(_rawgError?.Contains("limit") == true && _rawgMode == RawgMode.Fallback,
+            "A rate limit was reported as bad credentials or a connection failure.");
+        UpdateLayout();
+        var retry = Setting("Retry RAWG");
+        Require(retry.Content is SymbolIcon icon && Equals(icon.Data, this.FindResource("LG.Icon.Refresh")) &&
+            Equals(ToolTip.GetTip(retry), "Retry RAWG"), "Missing RAWG refresh icon or tooltip.");
+        retry.BringIntoView();
+        await Task.Delay(250);
+        Capture(Path.Combine(root, "rawg-retry.png"));
+        Press(retry);
+        Require(_rawgError == null, "Manual retry left the queue blocked.");
+        handler.NextFailure = HttpStatusCode.ServiceUnavailable;
+        await FetchRawg();
+        Require(_rawgError == null && handler.NextFailure == null, "Startup did not recover from a temporary RAWG outage.");
+        Require(unmatched.TagNames.Contains("Sandbox") && matched.Rawg == null && handler.Searches == 1 &&
+            unmatched.MetadataReleaseDate?.Year == 2020 && unmatched.DeveloperNames.Contains("Fixture Studio") &&
+            unmatched.PublisherNames.Contains("Fixture Publishing"),
+            "Steam-first mode did not limit RAWG to unmatched games.");
+        await ChoosePreference(Source(), "RAWG");
+        handler.NextFailure = HttpStatusCode.NotFound;
+        await FetchRawg();
+        Require(_rawgError == null && !NeedsRawg(matched), "One missing game disabled RAWG or kept retrying.");
+        ApplyRawgSource();
+        await FetchRawg();
+        await FetchRawg();
+        Require(_store.Load().Preferences.PreferRawg && matched.TagNames.Contains("Sandbox") &&
+            matched.GenreNames.Contains("Racing") && handler.Searches == 2, "Default, manual genres or RAWG caching failed.");
+        await ChoosePreference(Source(), "Steam");
+        Require(!matched.TagNames.Any() && unmatched.TagNames.Contains("Sandbox"),
+            "Switching to Steam did not restore provider precedence.");
+        await ChoosePreference(Source(), "RAWG");
+        Require(matched.TagNames.Contains("Sandbox") && handler.Searches == 2, "Switching sources dropped the cached result.");
+        ContentScroll.ScrollToEnd();
+        await Task.Delay(250);
+        Capture(preview);
+        var media = ShowGameMetadata(unmatched);
+        UpdateLayout();
+        PressText("Find on RAWG");
+        await WaitFor(() => ActiveModDialog!.GetVisualDescendants().OfType<Button>()
+            .Any(button => button.Content is TextBlock { Text: "Other edition · 2023-01-01" }), "No RAWG title choices.");
+        UpdateLayout();
+        Capture(Path.Combine(root, "rawg-match.png"));
+        Press(ActiveModDialog!.GetVisualDescendants().OfType<Button>()
+            .Single(button => button.Content is TextBlock { Text: "Other edition · 2023-01-01" }));
+        await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Count() == 1 &&
+            ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Other edition"),
+            "RAWG selection was not staged.");
+        ActiveModDialog!.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Data by RAWG")).BringIntoView();
+        await Task.Delay(200);
+        Capture(Path.Combine(root, "rawg-staged.png"));
+        PressText("Save changes");
+        await media;
+        var manual = _store.Load().Games.Single(game => game.SteamId == 0).Rawg;
+        Require(manual?.Id == 2 && manual.Details?.Released?.Year == 2023 && handler.Details == 2 && matched.Rawg.Details == null,
+            "Manual RAWG match or unmatched-only details were not saved.");
+        SelectGame(unmatched);
+        await Task.Delay(250);
+        Require(GenreChips.Children.OfType<Button>().Any(button => Equals(button.Content, "Data by RAWG")),
+            "Game details omitted the source of RAWG metadata.");
+        Capture(Path.Combine(root, "rawg-details.png"));
+        Navigate(Page.Storage);
+        _library.Preferences.InterfaceScalePercent = 150;
+        ApplyInterfaceScale();
+        (Width, Height) = (1095, 810);
+        await Task.Delay(250);
+        OpenSetup();
+        await Task.Delay(200);
+        Capture(Path.Combine(root, "rawg-key-150.png"));
+        PressText("Remove saved key");
+        await WaitFor(() => !DialogHost.HasModal && !Source().IsEnabled, "RAWG removal did not lock the source.");
+        var saved = _store.Load().Preferences;
+        Require(!saved.PreferRawg && saved.RawgKeyBlob == null && !unmatched.UsesRawg &&
+            !unmatched.TagNames.Any() && AutomationProperties.GetHelpText(Source()) == "Current value Steam",
+            "Removing a RAWG key left its data or default active.");
+    }
+
+    private sealed class RawgTransport : HttpMessageHandler
+    {
+        internal HttpStatusCode? NextFailure { get; set; }
+        internal int Searches { get; private set; }
+        internal int Details { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var query = request.RequestUri!.Query;
+            if (!query.Contains("key=fixture-rawg-key")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            if (NextFailure is { } status)
+            {
+                NextFailure = null;
+                return Task.FromResult(new HttpResponseMessage(status));
+            }
+            if (request.RequestUri.AbsolutePath is "/api/games/1" or "/api/games/2")
+            {
+                Details++;
+                var id = request.RequestUri.AbsolutePath.EndsWith("/1", StringComparison.Ordinal) ? 1 : 2;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        id, released = id == 1 ? "2020-01-02" : "2023-01-01",
+                        developers = new[] { new { name = "Fixture Studio" } }, publishers = new[] { new { name = "Fixture Publishing" } }
+                    }))
+                });
+            }
+            if (query.Contains("search=")) Searches++;
+            var title = query.Contains("Legacy") ? "Legacy Game" : "Before Zoom";
+            var json = """
+                {"results":[{"id":1,"name":"TITLE","genres":[{"name":"Adventure"}],"tags":[{"name":"Sandbox"}]},
+                {"id":2,"name":"Other edition","released":"2023-01-01","genres":[{"name":"Action"}],"tags":[{"name":"Arcade"}]}]}
+                """;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json.Replace("TITLE", title)) });
+        }
+    }
+
     private async Task VerifyGameMetadata(string preview)
     {
         VerifyPendingSteamTitles();
@@ -313,10 +477,14 @@ internal sealed partial class Launcher
         }
         File.WriteAllText(badPath, "This is not an image.");
         WriteSilentTheme(audioPath);
-        var player = new ThemeMusicPlayer();
-        try { Require(player.Play(audioPath), "The Windows theme music player could not start a silent WAV fixture."); }
-        finally { player.Stop(); }
-        await VerifyThemeMusicTransitions(audioPath);
+        Require(ThemeMusicPlayer.CanOpen(audioPath), "Media Foundation could not decode a silent WAV fixture.");
+        VerifyThemeMusicEffects();
+        if (OperatingSystem.IsWindows())
+        {
+            using var devices = new MMDeviceEnumerator();
+            if (devices.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+                await VerifyThemeMusicTransitions(audioPath);
+        }
         foreach (var extension in new[] { ".mp3", ".ogg", ".opus" })
         {
             var sample = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone" + extension);
@@ -325,6 +493,16 @@ internal sealed partial class Launcher
             var decodedLength = new FileInfo(destination).Length;
             Require(extension == ".mp3" ? decodedLength == new FileInfo(sample).Length : decodedLength == 12044,
                 $"The {extension} fixture did not preserve the track length.");
+        }
+        var opusPath = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone.opus");
+        using (var opus = new ThemeOpusTrack(opusPath))
+        {
+            var frames = new float[6016];
+            Require(opus.Read(frames) == 6000 && opus.Read(frames) == 0 && frames.Any(value => value != 0),
+                "The stored Opus fixture did not decode through its last unpadded sample.");
+            opus.Rewind();
+            Require(opus.Read(frames) == 6000 && ThemeMusicPlayer.CanOpen(opusPath),
+                "Stored Opus audio could not rewind or open in the theme player.");
         }
         var steam = Path.Combine(fixture, "Steam");
         var album = Path.Combine(steam, "steamapps", "music", game.Title + " Soundtrack");
@@ -357,6 +535,28 @@ internal sealed partial class Launcher
             await WaitFor(() => DialogHost.HasModal, "The game context menu did not open Manage metadata.");
             UpdateLayout();
             var fields = DialogHost.GetVisualDescendants().OfType<MediaFileField>().ToDictionary(field => field.FileLabel);
+            var musicField = fields["Theme music"];
+            musicField.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use audio URL"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => FindAudioAddress() != null, "The theme audio field did not open its URL prompt.");
+            var urlInput = FindAudioAddress()!;
+            var useUrl = DialogHost.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Use URL"));
+            urlInput.Text = "file:///C:/audio.wav";
+            useUrl.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(FindAudioAddress() == urlInput && musicField.SelectedPath == null,
+                "The URL prompt accepted a local path.");
+            var initialViewport = new Size(Width, Height);
+            foreach (var viewport in new[] { new Size(730, 510), new Size(1230, 805), new Size(1600, 900) })
+            {
+                (Width, Height) = (viewport.Width, viewport.Height);
+                await Task.Delay(50);
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"theme-audio-url-{viewport.Width}.png"));
+            }
+            (Width, Height) = (initialViewport.Width, initialViewport.Height);
+            urlInput.Text = "https://example.com/fixture.opus";
+            useUrl.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => musicField.SelectedPath == "https://example.com/fixture.opus",
+                "The URL prompt did not stage the entered address in the media field.");
             var iconEntry = GetEntry(game);
             _ = iconEntry.SidebarIcon;
             fields["Backdrop artwork"].SelectFile(imagePath);
@@ -434,6 +634,9 @@ internal sealed partial class Launcher
             ShowHistoryEntry(view, animate: false);
             Require(Save(), "Could not remove the game media verification fixture from the library.");
         }
+
+        TextBox? FindAudioAddress() => DialogHost.GetVisualDescendants().OfType<TextBox>()
+            .SingleOrDefault(input => AutomationProperties.GetName(input) == "Audio URL");
 
         Image[] MosaicImages() => PageBody.GetVisualDescendants().OfType<CollectionCard>()
             .Where(card => card.Title == manual.Name || card.Title == dynamic.Name)
@@ -657,6 +860,55 @@ internal sealed partial class Launcher
                 response = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { success = true, data = results }));
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = response });
+        }
+    }
+
+    private static void VerifyThemeMusicEffects()
+    {
+        var samples = new float[48_000];
+        var quiet = new ThemeMusicSamples(new ThemeMusicFixtureTone(.025f), () => { }) { Gain = 1 };
+        quiet.Read(samples);
+        var dryLevel = quiet.Level;
+        Require(dryLevel is > .01f and < .04f, "The theme music meter did not measure the decoded tone.");
+        quiet.Gain = 0;
+        quiet.Read(samples);
+        Require(quiet.Level == 0 && samples.All(sample => sample == 0), "Muting left audio or meter activity.");
+
+        var normalized = new ThemeMusicSamples(new ThemeMusicFixtureTone(.025f), () => { }) { Gain = 1, Normalize = true };
+        for (var block = 0; block < 8; block++) normalized.Read(samples);
+        Require(normalized.Level > dryLevel * 1.5f, "Theme music normalization did not raise a quiet recording.");
+
+        var previousLevel = 0f;
+        foreach (var target in new[] { -19f, -14f, -11f })
+        {
+            var preset = new ThemeMusicSamples(new ThemeMusicFixtureTone(.18f), () => { })
+            {
+                Gain = 1,
+                Normalize = true,
+                TargetLoudnessDb = target
+            };
+            for (var block = 0; block < 8; block++) preset.Read(samples);
+            Require(preset.Level > previousLevel, "The theme music loudness presets were not ordered from quiet to loud.");
+            previousLevel = preset.Level;
+        }
+
+        var reverb = new ThemeMusicSamples(new ThemeMusicFixtureTone(.8f, impulse: true), () => { }) { Gain = 1, Reverb = 1 };
+        reverb.Read(samples);
+        Require(samples.Skip(1000).Any(sample => Math.Abs(sample) > .00001f), "The reverb did not create a tail after an impulse.");
+    }
+
+    private sealed class ThemeMusicFixtureTone(float amplitude, bool impulse = false) : ISampleProvider
+    {
+        private int _frame;
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 1);
+
+        public int Read(Span<float> buffer)
+        {
+            for (var sample = 0; sample < buffer.Length; sample++, _frame++)
+                buffer[sample] = impulse
+                    ? (_frame == 0 ? amplitude : 0f)
+                    : amplitude * MathF.Sin(_frame * (2f * MathF.PI * 440 / 48_000));
+            return buffer.Length;
         }
     }
 

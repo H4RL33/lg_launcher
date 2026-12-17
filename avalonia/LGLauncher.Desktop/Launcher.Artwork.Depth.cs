@@ -67,7 +67,9 @@ internal sealed partial class Launcher
         var service = DepthService;
         try
         {
-            var frame = await Task.Run(() => service.LoadAsync(path, request.Token), request.Token);
+            var archived = _artworkArchived;
+            var reconstruct = _library.Preferences.ReconstructArtworkBackground;
+            var frame = await Task.Run(() => service.LoadAsync(path, archived, request.Token, reconstruct), request.Token);
             if (request.IsCancellationRequested || !ReferenceEquals(_artworkDepthRequest, request) ||
                 _closed || _page != Page.Game || ArtworkDepthOverride() != null)
             {
@@ -75,7 +77,6 @@ internal sealed partial class Launcher
                 return;
             }
             _artwork.SetDepth(frame);
-            ResetArtworkParallax(immediate: true);
         }
         catch (Exception error) when (IsArtworkDepthError(error))
         {

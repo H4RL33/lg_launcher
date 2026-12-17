@@ -57,7 +57,7 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LauncherName}"; Flags: ignoreversion
 Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LegacyLauncherName}"; Flags: ignoreversion; Check: HasLegacyLauncher
 #else
-; Next previews and their final release share a file version and have distinct product versions.
+; Previews, stable, and hotfix builds of the same base share a file version and have distinct product versions.
 Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LauncherName}"; Flags: replacesameversion
 ; Previously shipped update workers verify and restart the executable they updated from.
 Source: "{#LauncherBinary}"; DestDir: "{app}"; DestName: "{#LegacyLauncherName}"; Flags: replacesameversion; Check: HasLegacyLauncher

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using Avalonia.Animation;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -69,28 +71,7 @@ internal sealed partial class Launcher
         var reduceMotion = Setting<ToggleSwitch>("Reduce Motion");
         var artworkShift = Setting<ToggleSwitch>("Interactive Artwork Shift");
         var artworkDepth = Setting<ToggleSwitch>("Depth Parallax");
-        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
-            "Depth Parallax was enabled without opt-in.");
-        if (ArtworkDepthOverride() == null)
-        {
-            artworkDepth.IsChecked = true;
-            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
-            var artworkDepthSize = (Width, Height);
-            var depthCaptures = Path.GetDirectoryName(preview)!;
-            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
-            {
-                (Width, Height) = (width, height);
-                await Task.Delay(35);
-                ((Control)artworkDepth.Parent!).BringIntoView();
-                UpdateLayout();
-                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
-                UpdateLayout();
-                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
-            }
-            (Width, Height) = artworkDepthSize;
-            await Task.Delay(35);
-            artworkDepth.IsChecked = false;
-        }
+        await VerifyDepthPreferences(artworkDepth, preview);
         var artworkShiftRow = (Grid)artworkShift.Parent!;
         var artworkShiftTrack = artworkShift.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "SwitchKnobBounds");
         var enabledTrack = artworkShiftTrack.Background;
@@ -152,23 +133,67 @@ internal sealed partial class Launcher
         Require(playtime.IsChecked == true && useLogos.IsChecked == true && themeMusic.IsChecked == false && storeTags.IsChecked == true && rssArticles.IsChecked == true &&
             !PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Any(toggle => AutomationProperties.GetName(toggle) == "Unlimited Genres"),
             "An existing profile did not receive the expected library defaults.");
-        Require(AutomationProperties.GetHelpText(recentWindow) == "Current value 3 months" &&
+        Require(AutomationProperties.GetHelpText(recentWindow) == "Current value 2 weeks" &&
             _store.Load().Preferences.RecentlyPlayedMonths == null, "A legacy profile did not get the default Recently played window.");
         recentWindow.BringIntoView();
         UpdateLayout();
         var recentMenu = PreferenceMenu(recentWindow);
         Require(recentMenu.Items.OfType<MenuItem>().Select(item => item.Header)
-            .SequenceEqual(Enumerable.Range(1, 12).Select(months => months == 1 ? "1 month" : $"{months} months")),
-            "Library settings did not offer whole-month choices from 1 through 12.");
-        await ChoosePreference(recentWindow, "12 months");
+            .SequenceEqual(["7 days", "2 weeks", "1 month", "3 months", "6 months", "1 year"]),
+            "Library settings did not offer the six Recently played presets.");
+        await ChoosePreference(recentWindow, "1 year");
         Require(_store.Load().Preferences.RecentlyPlayedMonths == 12, "The selected Recently played window did not persist.");
-        await ChoosePreference(recentWindow, "3 months");
+        await ChoosePreference(recentWindow, "2 weeks");
         Require(_store.Load().Preferences.RecentlyPlayedMonths == null, "Resetting the Recently played window did not restore the profile default.");
         ContentScroll.Offset = default;
         useLogos.IsChecked = false;
         themeMusic.IsChecked = true;
         storeTags.IsChecked = false;
         rssArticles.IsChecked = false;
+        var titleTheme = TitleAudio.Children.OfType<Button>().Single();
+        var titleVolume = TitleAudio.Children.OfType<Slider>().Single();
+        Require(titleVolume.Value == 30 && AutomationProperties.GetName(titleTheme) == "Turn theme music off",
+            "The title bar did not reflect the saved theme music switch and default volume.");
+        titleTheme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(themeMusic.IsChecked == false && !_store.Load().Preferences.PlayThemeMusic,
+            "The title switch did not update Library settings.");
+        titleTheme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        titleVolume.Value = 41;
+        Require(_store.Load().Preferences.ThemeMusicVolume == 41 && themeMusic.IsChecked == true,
+            "The title audio controls did not persist their state.");
+        var normalization = Setting<ToggleSwitch>("Volume normalisation");
+        var loudness = Setting<Button>("Loudness");
+        Require(!loudness.IsEffectivelyEnabled && AutomationProperties.GetHelpText(loudness) == "Current value Normal",
+            "The loudness picker did not default to Normal with normalisation off.");
+        normalization.IsChecked = true;
+        await ChoosePreference(loudness, "Loud");
+        Require(_store.Load().Preferences.ThemeMusicLoudness == "Loud", "Loudness did not persist.");
+        await ChoosePreference(loudness, "Quiet");
+        Require(_store.Load().Preferences.ThemeMusicLoudness == "Quiet", "Quiet loudness did not persist.");
+        await ChoosePreference(loudness, "Normal");
+        Require(_store.Load().Preferences.ThemeMusicLoudness == null, "Normal did not restore the default loudness.");
+        var delay = Setting<NumericUpDown>("Start delay (ms)");
+        var fadeIn = Setting<NumericUpDown>("Fade-in time (ms)");
+        var fadeOut = Setting<NumericUpDown>("Fade-out time (ms)");
+        Require(delay.Value == 1000 && fadeIn.Value == 350 && fadeOut.Value == 350,
+            "The theme timing fields did not retain their prior defaults.");
+        delay.Value = 0;
+        fadeIn.Value = 125;
+        fadeOut.Value = 275;
+        var timings = _store.Load().Preferences;
+        Require(timings.ThemeMusicStartDelay == 0 && timings.ThemeMusicFadeIn == 125 && timings.ThemeMusicFadeOut == 275,
+            "The timing settings did not save the typed milliseconds.");
+        var reverb = Setting<ToggleSwitch>("Reverberation");
+        var visualizer = Setting<ToggleSwitch>("Backdrop visualiser");
+        reverb.IsChecked = visualizer.IsChecked = true;
+        var reverbStrength = Setting<Slider>("Reverb strength");
+        var visualizerStrength = Setting<Slider>("Visualiser strength");
+        reverbStrength.Value = 40;
+        visualizerStrength.Value = 60;
+        var effects = _store.Load().Preferences;
+        Require(effects.EnableThemeMusicReverb && effects.EnableThemeMusicVisualizer &&
+            effects.ThemeMusicReverbStrength == 40 && effects.ThemeMusicVisualizerStrength == 60,
+            "The audio effects and strength controls did not persist.");
         var prefs = _store.Load().Preferences;
         Require(!prefs.UseGameLogos && prefs.PlayThemeMusic && !prefs.ShowStoreTags && !prefs.ShowRecentRss,
             "The library and Home preferences did not round-trip.");
@@ -192,7 +217,13 @@ internal sealed partial class Launcher
             Require(tracks.Length == 2 && tracks.All(track =>
                 Math.Abs(track.TranslatePoint(new Point(track.Bounds.Width, 0), PageBody)!.Value.X - deleteEdge) <= 1),
                 $"The playtime toggle tracks did not align with the delete button at {size.Item1}px.");
+            if (themeMusic.TranslatePoint(default, ContentScroll) is { } themePosition)
+                ContentScroll.Offset = new Vector(0, Math.Max(0, ContentScroll.Offset.Y + themePosition.Y - 80));
+            UpdateLayout();
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-theme-music-{size.Item1}.png"));
+            visualizerStrength.BringIntoView();
+            UpdateLayout();
+            Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-audio-effects-{size.Item1}.png"));
             tileCaption.BringIntoView();
             UpdateLayout();
             Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"library-game-tiles-{size.Item1}.png"));
@@ -228,6 +259,12 @@ internal sealed partial class Launcher
             ContentScroll.Offset = default;
         }
         (Width, Height) = librarySize;
+        titleVolume.Value = 30;
+        normalization.IsChecked = reverb.IsChecked = visualizer.IsChecked = false;
+        reverbStrength.Value = 25;
+        visualizerStrength.Value = 45;
+        delay.Value = 1000;
+        fadeIn.Value = fadeOut.Value = 350;
         useLogos.IsChecked = true;
         themeMusic.IsChecked = false;
         storeTags.IsChecked = true;
@@ -237,9 +274,18 @@ internal sealed partial class Launcher
         Require(_store.Load().Preferences.DisablePlaytimeTracking && !GameSortChoices().Contains(2), "Disabling playtime did not persist or hide its sort.");
         SelectGame(game);
         Require(!PlaytimeDetail.IsVisible, "Game details displayed playtime with tracking disabled.");
+        await VerifyThemeMusicVisualiser(preview);
         Navigate(Page.LibrarySettings);
         UpdateLayout();
         Setting<ToggleSwitch>("Track playtime").IsChecked = true;
+        var archiveIndicator = Setting<ToggleSwitch>("Show archive indicator");
+        var archiveFixture = new Game { Title = "Archived portrait", Archive = new GameArchiveRecord() };
+        Require(archiveIndicator.IsChecked == true && BuildGameCard(archiveFixture).IsArchived,
+            "The archive badge did not default on.");
+        archiveIndicator.IsChecked = false;
+        Require(!BuildGameCard(archiveFixture).IsArchived && archiveFixture.Archive != null,
+            "Hiding the archive badge changed the archive or left the badge on.");
+        archiveIndicator.IsChecked = true;
         var modIndicator = Setting<ToggleSwitch>("Show mod indicator");
         var tilePlaytime = Setting<ToggleSwitch>("Show playtime caption");
         var tileFixture = new Game { Title = "Modded portrait", IsModded = true, PlaySeconds = 120 };
@@ -307,9 +353,19 @@ internal sealed partial class Launcher
                 !text.GetVisualAncestors().OfType<HeaderedContentControl>().Any()) &&
             Grid.GetColumn(SupportButton) > Grid.GetColumn(GameCount), "About or the status line was missing a requested detail.");
         var aboutSections = about.OfType<HeaderedContentControl>().ToArray();
-        Require(aboutSections.Length == 2 && Equals(aboutSections[0].Header, "Version & Updates") &&
+        Require(aboutSections.Length == 4 && Equals(aboutSections[0].Header, "Version & Updates") &&
             aboutSections[1].Header is Grid && AboutText($"Release notes · {releaseTag}") && !about.OfType<TabControl>().Any(),
             "About did not show the installed version's release notes beneath the update controls.");
+        Require(Equals(aboutSections[2].Header, "Third-party licences and attributions") &&
+            Equals(aboutSections[3].Header, "LLM usage") &&
+            about.OfType<Button>().Any(button => Equals(button.Content, "Data by RAWG")) &&
+            about.OfType<TextBlock>().Any(label => label.Text?.Contains("OpenAI") == true),
+            "About did not credit RAWG and disclose LLM usage without an API key.");
+        var notices = LicenceNotices();
+        Require(notices.Contains("Lucide.LICENSE.txt") && notices.Contains("Web.LICENSE.txt") &&
+            notices.Contains("Markdig.LICENSE.txt") && notices.Contains("DirectML.Notices.txt") &&
+            notices.Contains("SharpCompress.LICENSE.txt") && notices.Contains("ThemeAudio.LICENSE.txt"),
+            "The notice export omitted embedded licences.");
         Require(HasReleaseLink(releaseTag) &&
             UpdateFeed.ReleasePage(version).AbsoluteUri == $"https://github.com/H4RL33/lg_launcher/releases/tag/{releaseTag}" &&
             AboutRuns().Any(run => run.FontWeight == FontWeight.Bold && run.Text == "Refresh from Steam") &&
@@ -322,6 +378,9 @@ internal sealed partial class Launcher
             "About did not use the Stable channel for the existing profile.");
         await ChoosePreference(channel, "Next preview");
         Require(_store.Load().Preferences.UsePreviewUpdates, "Choosing Next did not save the channel.");
+        await ChoosePreference(channel, "Hotfix");
+        Require(_store.Load().Preferences.UpdateChannel == ReleaseChannel.Hotfix && !_store.Load().Preferences.UsePreviewUpdates,
+            "Choosing Hotfix did not save the channel or clear the preview opt-in.");
         foreach (var size in new[] { (730, 510), (1230, 805), (1600, 900) })
         {
             (Width, Height) = size;
@@ -335,7 +394,7 @@ internal sealed partial class Launcher
             await WaitFor(() => !channelMenu.IsOpen, "The channel picker did not close.");
         }
         await ChoosePreference(channel, "Stable");
-        Require(!_store.Load().Preferences.UsePreviewUpdates, "Returning to Stable did not clear the preview opt-in.");
+        Require(_store.Load().Preferences.UpdateChannel == ReleaseChannel.Stable, "Returning to Stable did not clear the Hotfix opt-in.");
         var newerVersion = new Version(version.Major, version.Minor, version.Build + 1);
         var newerTag = $"v{newerVersion}";
         var earlierResult = _updateResult;
@@ -374,6 +433,16 @@ internal sealed partial class Launcher
                 HasReleaseLink(newerTag) && AboutRuns().Any(run => run.Text == "Managed mods"),
                 "The selected release tab showed notes or a GitHub link for the wrong version.");
             Capture(Path.Combine(reports, $"about-release-notes-{size.Width}.png"));
+            if (size.Width != 1230)
+            {
+                aboutSections[2].BringIntoView();
+                await Task.Delay(250);
+                Capture(Path.Combine(reports, $"about-credits-{size.Width}.png"));
+                ContentScroll.ScrollToEnd();
+                await Task.Delay(250);
+                Capture(Path.Combine(reports, $"about-disclosure-{size.Width}.png"));
+                ContentScroll.Offset = default;
+            }
         }
         _updateResult = earlierResult;
         RefreshReleaseNotes();
@@ -399,6 +468,131 @@ internal sealed partial class Launcher
             var heading = AboutRuns().Single(run => run.Text == "Library and game details");
             Require(body.FontWeight == FontWeight.Normal && body.FontFamily == FontFamily && heading.FontWeight == FontWeight.SemiBold,
                 $"Release note typography was {body.FontFamily.Name} {body.FontWeight} for body text and {heading.FontWeight} for the heading.");
+        }
+    }
+
+    internal async Task VerifyAudioControls(string preview)
+    {
+        var root = Path.GetDirectoryName(preview)!;
+        var volume = TitleAudio.Children.OfType<Slider>().Single();
+        var classes = (IPseudoClasses)volume.Classes;
+        UpdateLayout();
+        var thumb = volume.GetVisualDescendants().OfType<Thumb>().Single();
+        SetArtworkPalette(Colors.Orange);
+        CheckAccent(preview);
+        classes.Add(":pointerover");
+        CheckAccent(Path.Combine(root, "volume-hover.png"));
+        SetArtworkPalette(Colors.SpringGreen);
+        classes.Add(":pressed");
+        CheckAccent(Path.Combine(root, "volume-pressed.png"));
+        classes.Remove(":pressed");
+        classes.Remove(":pointerover");
+
+        SelectGame(_library.Games.First());
+        await WaitFor(() => _artwork.Picture != null && _detailsRequest == null, "The visualiser fixture did not load.");
+        Require(VisualizerBrightness(0, 1) == 0 && VisualizerBrightness(.2, 0) == 0 &&
+            Math.Abs(VisualizerBrightness(.1, 1) - .28) < .001 && VisualizerBrightness(1, 1) == .70,
+            "The visualiser lost its volume response or intensity cap.");
+        using var ramp = new SKBitmap(4, 1);
+        ramp.SetPixel(0, 0, SKColors.Black);
+        ramp.SetPixel(1, 0, SKColors.Gray);
+        ramp.SetPixel(2, 0, SKColors.LightGray);
+        ramp.SetPixel(3, 0, SKColors.Transparent);
+        using var source = ramp.ToShader();
+        using var shader = ArtworkDepthFrame.HighlightShader(source, .70);
+        using var output = new SKBitmap(4, 1);
+        output.Erase(SKColors.Transparent);
+        using var canvas = new SKCanvas(output);
+        using var paint = new SKPaint { Shader = shader };
+        canvas.DrawPaint(paint);
+        Require(output.GetPixel(0, 0) == SKColors.Black && output.GetPixel(1, 0) == SKColors.Gray &&
+            output.GetPixel(2, 0).Red > 230 && output.GetPixel(3, 0).Alpha == 0,
+            "The visualiser must lift highlights while preserving shadows, midtones and transparency.");
+        Capture(Path.Combine(root, "visualiser-idle.png"));
+        _artwork.HighlightStrength = VisualizerBrightness(.1, 1);
+        await Task.Delay(100);
+        Capture(Path.Combine(root, "visualiser.png"));
+        RefreshThemeVisualizer();
+        Require(_artwork.HighlightStrength == 0, "An idle visualiser left the artwork brightened.");
+
+        void CheckAccent(string path)
+        {
+            UpdateLayout();
+            CaptureControl(TitleAudio, path);
+            using var bitmap = SKBitmap.Decode(path);
+            var center = thumb.TranslatePoint(new Rect(thumb.Bounds.Size).Center, TitleAudio)!.Value;
+            var expected = ((ISolidColorBrush)this.FindResource("LG.Accent")!).Color;
+            foreach (var offset in new[] { 0, -10 })
+            {
+                var actual = bitmap.GetPixel((int)center.X + offset, (int)center.Y);
+                Require(Math.Abs(actual.Red - expected.R) + Math.Abs(actual.Green - expected.G) +
+                    Math.Abs(actual.Blue - expected.B) < 6, $"The volume accent changed at {offset} in {path}.");
+            }
+        }
+    }
+
+    private async Task VerifyTitleAudioLayout(string preview)
+    {
+        var originalSize = (Width, Height);
+        var volume = TitleAudio.Children.OfType<Slider>().Single();
+        var speaker = (SymbolIcon)TitleAudio.Children.OfType<Button>().Single().Content!;
+        try
+        {
+            foreach (var width in new[] { 730, 1230, 1600 })
+            {
+                Width = width;
+                await Task.Delay(65);
+                UpdateLayout();
+                var thumb = volume.GetVisualDescendants().OfType<Thumb>().Single();
+                var thumbCenter = thumb.TranslatePoint(new Rect(thumb.Bounds.Size).Center, TitleAudio);
+                var speakerCenter = speaker.TranslatePoint(new Rect(speaker.Bounds.Size).Center, TitleAudio);
+                CaptureControl(TitleAudio, Path.Combine(Path.GetDirectoryName(preview)!, $"title-audio-{width}.png"));
+                Require(thumb.Bounds.Width is >= 9 and <= 11 && thumb.Bounds.Height is >= 9 and <= 11 &&
+                    thumbCenter is { } thumbPoint && speakerCenter is { } speakerPoint && Math.Abs(thumbPoint.Y - speakerPoint.Y) <= 1,
+                    $"The title-bar thumb at {width} DIPs was {thumb.Bounds.Size}, centred at {thumbCenter}, against speaker {speakerCenter}.");
+            }
+        }
+        finally
+        {
+            (Width, Height) = originalSize;
+            UpdateLayout();
+        }
+    }
+
+    private async Task VerifyThemeMusicVisualiser(string preview)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var devices = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+        if (!devices.HasDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia)) return;
+
+        var prefs = _library.Preferences;
+        var previous = (prefs.EnableThemeMusicVisualizer, prefs.ThemeMusicVisualizerStrength, prefs.ReduceMotion);
+        var size = (Width, Height);
+        try
+        {
+            prefs.EnableThemeMusicVisualizer = true;
+            prefs.ThemeMusicVisualizerStrength = 100;
+            prefs.ReduceMotion = false;
+            _themeMusic.Configure(.12f, false, 0, fadeInMilliseconds: 0);
+            var sample = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone.mp3");
+            Require(PlayThemeMusic(sample), "The fixture could not play the visualiser sample.");
+            await WaitFor(() => _artwork.HighlightStrength > .003, "The backdrop did not respond to theme audio.");
+            foreach (var width in new[] { 730, 1230, 1600 })
+            {
+                Width = width;
+                await Task.Delay(50);
+                Capture(Path.Combine(Path.GetDirectoryName(preview)!, $"game-audio-visualiser-{width}.png"));
+            }
+            prefs.ReduceMotion = true;
+            RefreshThemeVisualizer();
+            Require(_artwork.HighlightStrength == 0, "Reduce Motion did not suppress the backdrop visualiser.");
+        }
+        finally
+        {
+            (Width, Height) = size;
+            (prefs.EnableThemeMusicVisualizer, prefs.ThemeMusicVisualizerStrength, prefs.ReduceMotion) = previous;
+            StopThemeMusic();
+            ConfigureThemeAudio();
         }
     }
 
@@ -563,6 +757,186 @@ internal sealed partial class Launcher
         }
     }
 
+    private async Task VerifyDepthPreferences(ToggleSwitch artworkDepth, string preview)
+    {
+        var reconstruction = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Background Reconstruction");
+        Require(!reconstruction.IsEffectivelyEnabled && reconstruction.IsChecked != true &&
+            !_store.Load().Preferences.ReconstructArtworkBackground, "Background reconstruction was not opt-in.");
+        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
+            "Depth Parallax was enabled without opt-in.");
+        if (ArtworkDepthOverride() == null)
+        {
+            artworkDepth.IsChecked = true;
+            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
+            Require(reconstruction.IsEffectivelyEnabled, "Depth Parallax did not enable reconstruction.");
+            reconstruction.IsChecked = true;
+            Require(_store.Load().Preferences.ReconstructArtworkBackground, "Reconstruction was not saved.");
+            var artworkDepthSize = (Width, Height);
+            var depthCaptures = Path.GetDirectoryName(preview)!;
+            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = (width, height);
+                await Task.Delay(200);
+                ((Control)artworkDepth.Parent!).BringIntoView();
+                UpdateLayout();
+                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+                UpdateLayout();
+                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
+            }
+            (Width, Height) = artworkDepthSize;
+            await Task.Delay(200);
+            artworkDepth.IsChecked = false;
+            Require(!reconstruction.IsEffectivelyEnabled && _store.Load().Preferences.ReconstructArtworkBackground,
+                "Disabling Depth Parallax lost the reconstruction preference.");
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+            await Task.Delay(250);
+            Capture(Path.Combine(depthCaptures, "appearance-depth-disabled.png"));
+            artworkDepth.IsChecked = true;
+            reconstruction.IsChecked = false;
+            artworkDepth.IsChecked = false;
+        }
+    }
+
+    internal async Task VerifyAppearanceOptions(string preview)
+    {
+        var folder = Path.GetDirectoryName(preview)!;
+        var prefs = _library.Preferences;
+        (Width, Height) = (730, 560);
+        prefs.WidgetRadius = 20;
+        ApplyWidgetTheme();
+        Navigate(Page.Appearance);
+        UpdateLayout();
+        var artworkDepth = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Depth Parallax");
+        await VerifyDepthPreferences(artworkDepth, preview);
+        Button Picker(string name) => PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == name);
+        async Task ShowPicker(string name, string file)
+        {
+            var picker = Picker(name);
+            picker.BringIntoView();
+            await Task.Delay(150);
+            var menu = PreferenceMenu(picker);
+            picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => menu.IsOpen && menu.RevealProgress == 1, "Picker failed to open.");
+            if (name == "Interface font")
+            {
+                menu.RaiseEvent(new TextInputEventArgs { RoutedEvent = TextInputEvent, Text = "Arial" });
+                Require(menu.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Arial" && label.FontFamily.Name == "Arial"),
+                    "The font choices inherited the interface font.");
+            }
+            await Task.Delay(220);
+            CaptureControl(menu, Path.Combine(folder, file));
+            menu.Close();
+            await WaitFor(() => !menu.IsOpen, "Picker failed to close.");
+        }
+        await ShowPicker("Interface font", "font-preview.png");
+        prefs.WidgetRadius = 4;
+        ApplyWidgetTheme();
+        await ShowPicker("Colourway", "families.png");
+        await ChoosePreference(Picker("Colourway"), "Everforest");
+        await ShowPicker("Colourway variant", "variants.png");
+        await ChoosePreference(Picker("Colourway variant"), "Light Hard");
+        Require(_store.Load().Preferences.Colourway == "Everforest Light Hard", "The selected variant did not persist.");
+        Capture(preview);
+        await ChoosePreference(Picker("Colourway"), "Nord");
+        Require(!PageBody.GetVisualDescendants().OfType<Button>().Any(item =>
+            AutomationProperties.GetName(item) == "Colourway variant"), "A single palette retained the variant picker.");
+        prefs.WidgetRadius = null;
+        await ChoosePreference(Picker("Colourway"), "Fluent / Mica");
+        await Task.Delay(250);
+        CaptureFluent("dark", "#60CDFF");
+        await ChoosePreference(Picker("Colourway variant"), "Light");
+        await Task.Delay(250);
+        CaptureFluent("light", "#005FB8");
+
+        void CaptureFluent(string theme, string accent)
+        {
+            Require(BuiltInAccentColour == Color.Parse(accent) && PageTitle.FontWeight == FontWeight.SemiBold &&
+                Equals(Picker("Colourway").Background, this.FindResource("LG.SurfaceRaised")),
+                $"Fluent {theme} did not apply the title, accent and elevated control fill.");
+            // Offscreen renders cannot capture the desktop compositor behind the window.
+            var material = Background;
+            try
+            {
+                Background = TransparencyBackgroundFallback;
+                Capture(Path.Combine(folder, $"mica-{theme}.png"));
+            }
+            finally { Background = material; }
+        }
+        prefs.DisableTranslucency = true;
+        ApplyTranslucency();
+        Require(Background is ISolidColorBrush { Color.A: 255 } && MainArea.Background is ISolidColorBrush { Color.A: 255 },
+            "Fluent did not respect disabled translucency.");
+        foreach (var palette in Colourways)
+        {
+            prefs.Colourway = palette.Name;
+            ApplyColourway();
+            Require(ActiveColourway == palette && ArtworkAccent.Contrast(Color.Parse(palette.Text), Color.Parse(palette.Surface)) >= 4.5,
+                $"Palette lookup or contrast failed for {palette.Name}.");
+        }
+        prefs.Colourway = "Tokyo Night";
+        prefs.DisableTranslucency = false;
+        prefs.WidgetRadius = 20;
+        ApplyTranslucency();
+        ApplyColourway();
+        Navigate(Page.LibrarySettings);
+        UpdateLayout();
+        const string recent = "Recently played window";
+        Require(AutomationProperties.GetHelpText(Picker(recent)) == "Current value 2 weeks" &&
+            PreferenceMenu(Picker(recent)).Items.OfType<MenuItem>().Select(item => item.Header)
+                .SequenceEqual(["7 days", "2 weeks", "1 month", "3 months", "6 months", "1 year"]), "Wrong recent windows.");
+        await ShowPicker(recent, "recent.png");
+        await ChoosePreference(Picker(recent), "7 days");
+        Require(_store.Load().Preferences.RecentlyPlayedWindow == (7, 0), "Seven days was not saved.");
+        await ChoosePreference(Picker(recent), "2 weeks");
+        Require(_store.Load().Preferences.RecentlyPlayedWindow == (14, 0), "The default was not restored.");
+        Classes.Add("lg-motion");
+        using var fixture = new CommunityFixture(620);
+        using var client = new SocialAccountsClient(new Uri("https://community.fixture/"), fixture);
+        _socialAccounts = client;
+        SetSocialSession(new SocialSession { AccessToken = new string('a', 64), ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) }, remember: false);
+        SetSocialProfile(new SocialProfile("Fixture", "", "794835217", new EntityTagHeaderValue("\"fixture\"")), null);
+        UpdateLayout();
+        OpenSocialMenu();
+        var account = (FrostedContextMenu)SocialProfileButton.ContextMenu!;
+        await WaitFor(() => account.IsOpen && account.RevealProgress == 1, "Account menu failed to open.");
+        var items = account.Items.OfType<MenuItem>().ToArray();
+        VerifyMenuInsets(account, items, 5);
+        var face = items[0].GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_LayoutRoot");
+        var viewport = account.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "MenuViewport");
+        Require(viewport.CornerRadius == new CornerRadius(15) &&
+            face.CornerRadius == new CornerRadius(Math.Min(20, face.Bounds.Height / 2)) &&
+            face.Transitions?.OfType<BrushTransition>().Any() == true,
+            $"The menu did not adopt the configured radius and fade. Radius {face.CornerRadius}, transitions {face.Transitions?.Count}.");
+        account.SelectedItem = items[0];
+        await Task.Delay(210);
+        CaptureControl(account, Path.Combine(folder, "account-top.png"));
+        account.SelectedItem = items[^1];
+        await Task.Delay(45);
+        CaptureControl(account, Path.Combine(folder, "account-fade.png"));
+        await Task.Delay(180);
+        CaptureControl(account, Path.Combine(folder, "account-bottom.png"));
+        account.Close();
+        await WaitFor(() => !account.IsOpen, "Account menu failed to close.");
+        SetSocialSession(null, remember: false);
+        _socialAccounts = null;
+        var sidebar = LibraryGames.GetVisualDescendants().OfType<ListBoxItem>().First();
+        var presenter = sidebar.GetVisualDescendants().OfType<ContentPresenter>().Single(part => part.Name == "PART_ContentPresenter");
+        Require(presenter.Transitions?.OfType<BrushTransition>().Any() == true, "Sidebar fade missing.");
+        LibraryGames.SelectedIndex = 0;
+        await Task.Delay(200);
+        Require(presenter.Background is ISolidColorBrush { Color.A: 255 }, "Sidebar selection did not finish fading in.");
+        LibraryGames.SelectedIndex = 1;
+        await Task.Delay(45);
+        CaptureControl(LibraryGames, Path.Combine(folder, "sidebar-fade.png"));
+        await Task.Delay(180);
+        prefs.ReduceMotion = true;
+        ApplyMotionPreference();
+        Require(presenter.Transitions?.OfType<BrushTransition>().Any() != true, "Reduced motion retained row transitions.");
+    }
+
     private async Task VerifyColourwaysAndWidgets(string preview)
     {
         var folder = Path.GetDirectoryName(preview)!;
@@ -570,16 +944,15 @@ internal sealed partial class Launcher
         Navigate(Page.Appearance);
         UpdateLayout();
         var picker = Setting<Button>("Colourway");
-        var accent = ((ISolidColorBrush)this.FindResource("LG.AccentFill")!).Color;
-        foreach (var palette in Colourways.Skip(1))
+        foreach (var palette in Colourways.DistinctBy(item => item.Family).Skip(1))
         {
-            await ChoosePreference(picker, palette.Name);
-            Require(Background is ISolidColorBrush background && background.Color == Color.Parse(palette.Canvas) &&
-                MainArea.Background is ISolidColorBrush canvas && canvas.Color == background.Color &&
+            await ChoosePreference(picker, palette.Family);
+            Require(this.FindResource("LG.Canvas") is ISolidColorBrush background && background.Color == Color.Parse(palette.Canvas) &&
+                MainArea.Background is ISolidColorBrush canvas && (palette.Fluent || canvas.Color == background.Color) &&
                 this.FindResource("LG.ArtworkFallback") is ISolidColorBrush &&
-                ((ISolidColorBrush)this.FindResource("LG.AccentFill")!).Color == accent &&
+                ((ISolidColorBrush)this.FindResource("LG.AccentFill")!).Color == (DefaultAccentColour ?? BuiltInAccentColour) &&
                 _store.Load().Preferences.Colourway == palette.Name, $"Changing to {palette.Name} did not apply and save its surface palette.");
-            Capture(Path.Combine(folder, $"colourway-{palette.Name.Replace(' ', '-').ToLowerInvariant()}.png"));
+            Capture(Path.Combine(folder, $"colourway-{palette.Name.Replace(" / ", "-").Replace(' ', '-').ToLowerInvariant()}.png"));
         }
         Navigate(Page.Widgets);
         UpdateLayout();
@@ -1013,8 +1386,9 @@ internal sealed partial class Launcher
                     picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await WaitFor(() => menu.IsOpen && menu.RevealProgress == 1, "The shared preference menu did not open.");
                     var backdrop = menu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "FrostedBackdrop");
-                    var scroll = menu.GetVisualDescendants().OfType<ScrollViewer>().Single();
-                    Require(backdrop.Background is ImageBrush && menu.Padding == new Thickness(4) && scroll.Margin == menu.Padding &&
+                    var viewport = menu.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "MenuViewport");
+                    Require(backdrop.Background is ImageBrush && menu.Padding == new Thickness(4) && viewport.Margin == menu.Padding &&
+                        viewport.ClipToBounds && viewport.Child is ScrollViewer { Margin: var margin } && margin == default &&
                         menu.Items.OfType<MenuItem>().Count(item => item.IsChecked) == 1,
                         "The preference menu lacked the context menu's frosted backdrop, uniform padding, or checked option.");
                     if (picker == scale)
@@ -1132,7 +1506,7 @@ internal sealed partial class Launcher
                 Content = new StringContent(JsonSerializer.Serialize(new
                 {
                     tag_name = tag,
-                    prerelease = tag.Contains("-next.", StringComparison.Ordinal),
+                    prerelease = tag.Contains("-next.", StringComparison.Ordinal) || tag.Contains("-hotfix.", StringComparison.Ordinal),
                     body = markdown
                 }))
             });

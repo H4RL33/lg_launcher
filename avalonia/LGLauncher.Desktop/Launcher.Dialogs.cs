@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -60,6 +61,19 @@ internal sealed partial class Launcher
             Status(selected.Name == null ? "Restored the default interface font." : "Interface font updated.");
             return true;
         }, textSearch: true);
+        foreach (var item in picker.ContextMenu!.Items.OfType<MenuItem>())
+        {
+            if (item.Tag is not FontOption option) continue;
+            var name = option.Name;
+            // Symbol-only faces map ordinary letters to pictograms.
+            var face = name == null || name.Contains("Wingdings", StringComparison.OrdinalIgnoreCase) ||
+                name is "Symbol" or "Webdings" or "Marlett" or "Segoe MDL2 Assets" or "Segoe Fluent Icons"
+                ? _defaultFont : new FontFamily(name);
+            item.HeaderTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock
+            {
+                Text = label, FontFamily = face, FontWeight = FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center
+            });
+        }
         picker.MinWidth = 100;
         picker.MaxWidth = 252;
         picker.HorizontalAlignment = HorizontalAlignment.Right;
@@ -143,6 +157,7 @@ internal sealed partial class Launcher
     {
         if (_library.UsageNoticeAccepted) return true;
         if (!await UsageNotice()) return false;
+        if (_library.Folder == null) await OfferLibraryDirectory();
         if (UpdateInstaller.SupportsAutomaticUpdates && !_library.Preferences.AutomaticUpdates) await OfferAutomaticUpdates();
         return true;
     }
@@ -216,40 +231,35 @@ internal sealed partial class Launcher
         EditGame(new Game { Title = Discovery.FriendlyName(Path.GetFileNameWithoutExtension(path)), Path = path }, true);
     }
 
-    private async void ChooseFolder()
-    {
-        if (await PickLocalPath("Choose the folder that contains your installed games", _library.Folder) is not { } path) return;
-        ChangeFolder(path);
-        Navigate(Page.Discoveries);
-    }
+    private Task<string?> PickLibraryDirectory() =>
+        PickLocalPath("Choose game library directory", _library.Folder);
 
-    private async void ManageLibraryFolder()
+    private Task OfferLibraryDirectory()
     {
-        var dialog = new ModalDialog("Library folder", 470);
-        var body = dialog.Body;
-        body.Children.Add(Label(_library.Folder ?? "No folder selected", muted: true));
-        Action? next = null;
-        void Pick(Action action) { next = action; dialog.Close(); }
-        var choose = ActionButton("Choose folder", () => Pick(ChooseFolder));
-        var stop = ActionButton("Stop watching", () => Pick(() => ChangeFolder(null)), "quiet");
-        stop.IsVisible = _library.Folder != null;
-        var rescan = ActionButton("Rescan", () => Pick(RescanLibraryFolder), "quiet");
-        rescan.IsVisible = _library.Folder != null;
-        AutomationProperties.SetAutomationId(rescan, "rescan-library-folder");
-        body.Children.Add(Actions(choose, rescan, stop));
-        if (_library.IgnoredPaths.Count > 0)
-            body.Children.Add(ActionButton("Restore ignored discoveries", () => Pick(() =>
+        var dialog = new ModalDialog("Game library directory", 470);
+        dialog.Body.Children.Add(Label("Choose where your installed games are stored. New games found there appear in Discoveries for review."));
+        dialog.Body.Children.Add(Label("You can set or change this directory later in Settings > Storage.", muted: true));
+        var warning = Label("", muted: true);
+        warning.IsVisible = false;
+        dialog.Body.Children.Add(warning);
+
+        var skip = ActionButton("Skip for now", () => dialog.Close(), "quiet");
+        var choose = ActionButton("Choose directory", () => _ = SelectDirectory(), "primary");
+        dialog.InitialFocus = skip;
+        dialog.Footer.Children.Add(skip);
+        dialog.Footer.Children.Add(choose);
+        return ShowModal(dialog);
+
+        async Task SelectDirectory()
+        {
+            if (await PickLibraryDirectory() is not { } path || _closed) return;
+            if (SaveLibraries([new(path), .. _library.Libraries], startDiscovery: false)) dialog.Close(true);
+            else
             {
-                _library.IgnoredPaths.Clear();
-                if (Save()) Status("Ignored discoveries restored.");
-                Navigate(Page.Discoveries);
-                Scan();
-            })));
-        var done = ActionButton("Done", () => dialog.Close(), "primary");
-        dialog.InitialFocus = dialog.DefaultButton = done;
-        dialog.Footer.Children.Add(done);
-        await ShowModal(dialog);
-        next?.Invoke();
+                warning.Text = "The library directory could not be saved.";
+                warning.IsVisible = true;
+            }
+        }
     }
 
     private async void DeleteCollection(GameCollection collection)
@@ -265,7 +275,8 @@ internal sealed partial class Launcher
         (id, token) => _steam.GetGenres(id, token));
 
     private async Task ShowGameEditor(Game game, bool adding, Func<int, CancellationToken, Task<List<string>?>> getSteamGenres,
-        Func<string, CancellationToken, Task<List<SteamMatch>>>? searchSteam = null)
+        Func<string, CancellationToken, Task<List<SteamMatch>>>? searchSteam = null,
+        Func<CancellationToken, WindowsDesktop.InstalledApp[]>? installedApps = null)
     {
         var metadata = adding ? null : ActionButton("Manage metadata", () => _ = ShowGameMetadata(game), "quiet");
         if (metadata != null) metadata.HorizontalAlignment = HorizontalAlignment.Left;
@@ -290,27 +301,69 @@ internal sealed partial class Launcher
             if (path != null && !token.IsCancellationRequested) executable.Text = path;
         });
         var pathField = Beside(executable, browse);
+        var useApp = game.WindowsAppId != null;
+        var appId = game.WindowsAppId;
+        var appField = new StackPanel { Spacing = 5, IsVisible = useApp };
+        var fileField = new StackPanel { IsVisible = !useApp };
+        Field(fileField, "Executable", pathField);
+        var sources = new List<(string Label, bool Packaged, WebTransfer? Transfer)> { ("Installed executable", false, null) };
+        if (OperatingSystem.IsWindows() || useApp) sources.Add(("Microsoft Store app", true, null));
         if (adding && game.SetupTransferId == null && _webTransfers is { } transfers)
+            sources.AddRange(transfers.Items.Where(item => item.LocalTargetAvailable &&
+                !_library.Games.Any(entry => entry.SetupTransferId == item.Id))
+                .Select(item => (item.Snapshot.Name, false, (WebTransfer?)item)));
+        if (sources.Count > 1 && game.SetupTransferId == null)
         {
-            var choices = transfers.Items.Where(item => item.LocalTargetAvailable &&
-                !_library.Games.Any(entry => entry.SetupTransferId == item.Id)).ToArray();
-            if (choices.Length > 0)
+            var picker = BuildChoicePicker("Game source", sources, sources[useApp ? 1 : 0], source => source.Label, source =>
             {
-                var picker = BuildChoicePicker<WebTransfer?>("Game source", choices.Cast<WebTransfer?>().Prepend(null),
-                    null, item => item?.Snapshot.Name ?? "Installed executable", item =>
+                selectedTransfer = source.Transfer;
+                transferTitleFromSteam = false;
+                useApp = source.Packaged;
+                fileField.IsVisible = !useApp;
+                appField.IsVisible = useApp;
+                if (useApp && appField.Children.Count == 0) _ = LoadApps();
+                pathField.IsEnabled = selectedTransfer == null;
+                if (selectedTransfer != null)
+                {
+                    automaticTransferTitle = TransferSuggestedTitle(selectedTransfer);
+                    title.Text = automaticTransferTitle;
+                    executable.Clear();
+                }
+                return true;
+            });
+            Field(body, "Game source", picker);
+        }
+
+        async Task LoadApps()
+        {
+            appField.Children.Add(Label("Loading Windows apps…", muted: true));
+            try
+            {
+                var apps = await Task.Run(() => (installedApps ?? WindowsDesktop.InstalledApps)(token), token);
+                if (token.IsCancellationRequested) return;
+                var current = apps.FirstOrDefault(item => item.Id == appId);
+                var previousName = current?.Name;
+                var picker = BuildChoicePicker<WindowsDesktop.InstalledApp?>("Windows app", apps, current,
+                    item => item?.Name ?? (appId == null ? "Choose an app" : "App unavailable · Choose another"), item =>
                     {
-                        selectedTransfer = item;
-                        transferTitleFromSteam = false;
-                        pathField.IsEnabled = item == null;
-                        if (item != null)
-                        {
-                            automaticTransferTitle = TransferSuggestedTitle(item);
-                            title.Text = automaticTransferTitle;
-                            executable.Clear();
-                        }
+                        if (item == null) return false;
+                        if (string.IsNullOrWhiteSpace(title.Text) || adding && title.Text == previousName)
+                            title.Text = item.Name;
+                        previousName = item.Name;
+                        appId = item.Id;
                         return true;
-                    });
-                Field(body, "Game source", picker);
+                    }, textSearch: true);
+                appField.Children.Clear();
+                if (apps.Length > 0) Field(appField, "Windows app", picker);
+                else appField.Children.Add(Label("No packaged Windows apps were found.", muted: true));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or
+                UnauthorizedAccessException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                if (token.IsCancellationRequested) return;
+                appField.Children.Clear();
+                appField.Children.Add(Label("Windows could not list installed apps. Reopen the editor to try again.", muted: true));
             }
         }
         pathField.IsEnabled = adding ? selectedTransfer == null : game.SetupTransferId == null || CanSetUpTransferGame(game);
@@ -320,7 +373,9 @@ internal sealed partial class Launcher
             dialog.Closed += (_, _) => LinkedTransferChanged -= RefreshExecutable;
         }
         void RefreshExecutable() => pathField.IsEnabled = CanSetUpTransferGame(game);
-        Field(body, "Executable", pathField);
+        body.Children.Add(fileField);
+        body.Children.Add(appField);
+        if (useApp) _ = LoadApps();
         if (game.SetupTransferId != null)
             body.Children.Add(Label("Choose the installed game executable after downloading and installing the game.", muted: true));
         var arguments = ModalTextField(game.Arguments, "Launch arguments");
@@ -418,7 +473,10 @@ internal sealed partial class Launcher
         var steamTags = new Button { Content = "Use Steam tags", Classes = { "lg" } };
         steamTags.Click += (_, _) => _ = LoadSteamTags();
         Field(body, "Tags", Beside(tagsField, steamTags));
+        if (game.UsesRawg) body.Children.Add(RawgLink());
         body.Children.Add(tagsStatus);
+        var accent = game.CustomAccentColour;
+        if (!adding) Field(body, "Accent colour", BuildGameAccentEditor(game, colour => accent = colour));
         var scale = game.Scale;
         Field(body, "Scale", BuildChoicePicker("Game scale", Enum.GetValues<GameScale>(), scale,
             choice => choice == GameScale.Unspecified ? "Unspecified" : choice.ToString(), choice =>
@@ -450,7 +508,13 @@ internal sealed partial class Launcher
             var path = "";
             if (pending && _library.Games.Any(entry => entry != game && entry.SetupTransferId == transferId))
             { error.Text = "This transfer already has a game in the library."; return; }
-            if (!pending)
+            if (useApp)
+            {
+                if (!WindowsDesktop.IsPackagedAppId(appId)) { error.Text = "Choose a Windows app."; return; }
+                if (_library.Games.Any(entry => entry != game && string.Equals(entry.WindowsAppId, appId, StringComparison.OrdinalIgnoreCase)))
+                { error.Text = "This Windows app is already in the library."; return; }
+            }
+            else if (!pending)
             {
                 if (!Path.IsPathFullyQualified(typedPath)) { error.Text = "Choose an executable using its full path."; return; }
                 try { path = Path.GetFullPath(typedPath); }
@@ -476,11 +540,11 @@ internal sealed partial class Launcher
                 error.Text = "Enter genres of up to 45 characters each.";
                 return;
             }
-            var previousDetails = (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds);
+            var previousDetails = (game.Title, game.Path, game.WindowsAppId, game.Arguments, game.SteamId, game.PlaySeconds);
             var previousSetup = (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle);
             var previousGenres = (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete);
             var previousTags = (game.SteamTags, game.TagSteamId, game.ManualTags);
-            var previousClassification = (game.Scale, game.AddedUtc);
+            var previousClassification = (game.Scale, game.AddedUtc, game.CustomAccentColour);
             var previousIgnoredPaths = _library.IgnoredPaths;
             var previouslyUnsaved = _saveFailed;
             var steamIdChanged = game.SteamId != id;
@@ -488,7 +552,8 @@ internal sealed partial class Launcher
             if (usingFetchedGenres && fetchedGenreId == id)
             {
                 game.Genres = [.. fetchedGenres!];
-                game.ManualGenres = false;
+                // An explicit Steam choice must survive the preferred RAWG lookup.
+                game.ManualGenres = _rawgMode == RawgMode.Preferred;
                 game.GenreSteamId = id;
                 game.SteamGenresComplete = true;
             }
@@ -509,6 +574,7 @@ internal sealed partial class Launcher
             }
             game.Title = name;
             game.Path = path;
+            game.WindowsAppId = useApp ? appId : null;
             game.SetupTransferId = pending ? transferId : null;
             game.SetupTransferFolder = pending ? game.SetupTransferFolder ?? selectedTransfer?.TargetDirectory : null;
             game.SetupTransferOutcome = pending ? game.SetupTransferOutcome : null;
@@ -534,14 +600,16 @@ internal sealed partial class Launcher
             {
                 game.SteamTags = fetched.Values;
                 game.TagSteamId = id;
-                game.ManualTags = null;
+                game.ManualTags = _rawgMode == RawgMode.Preferred ? [.. fetched.Values] : null;
             }
             else if (tagsField.Text != originalTags && tagsField.Text != fetchedTags?.Text)
             {
                 game.ManualTags = [.. ParseGenreInput(tagsField.Text)];
             }
             game.Scale = scale;
+            game.CustomAccentColour = accent;
             game.SteamId = id;
+            game.RawgMode = _rawgMode;
             var previousSocialActivity = _library.SocialGameOutbox;
             if (adding)
             {
@@ -554,11 +622,11 @@ internal sealed partial class Launcher
 
             if (!Save())
             {
-                (game.Title, game.Path, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
+                (game.Title, game.Path, game.WindowsAppId, game.Arguments, game.SteamId, game.PlaySeconds) = previousDetails;
                 (game.SetupTransferId, game.SetupTransferFolder, game.SetupTransferOutcome, game.SetupTransferAutoTitle) = previousSetup;
                 (game.Genres, game.ManualGenres, game.GenreSteamId, game.SteamGenresComplete) = previousGenres;
                 (game.SteamTags, game.TagSteamId, game.ManualTags) = previousTags;
-                (game.Scale, game.AddedUtc) = previousClassification;
+                (game.Scale, game.AddedUtc, game.CustomAccentColour) = previousClassification;
                 if (adding) _library.Games.Remove(game);
                 _library.SocialGameOutbox = previousSocialActivity;
                 _library.IgnoredPaths = previousIgnoredPaths;
@@ -703,6 +771,61 @@ internal sealed partial class Launcher
     private static bool TrySteamAppId(string? value, out int id) =>
         Int32.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
 
+    private Control BuildGameAccentEditor(Game game, Action<string?> select)
+    {
+        Color? current = ColourPicker.TryParseHex(game.CustomAccentColour, out var saved) ? saved : null;
+        var automatic = DefaultAccentColour ?? BuiltInAccentColour;
+        if (!_library.Preferences.DisableArtworkAccent && MatchesDetailsArtwork(game) && _artworkAccent is { } detected)
+            automatic = detected;
+        var value = Label("", muted: true);
+        value.VerticalAlignment = VerticalAlignment.Center;
+        var swatch = ColourPicker.Swatch(automatic);
+        swatch.VerticalAlignment = VerticalAlignment.Center;
+        var reset = ActionButton("Reset", null, "quiet");
+        var choose = ActionButton("Choose colour", null);
+        Click(reset, () => SetDraft(null));
+        AutomationProperties.SetName(reset, "Reset game accent colour");
+        Click(choose, () =>
+        {
+            var editor = new ColourPicker(automatic, current ?? automatic);
+            var picker = new ModalDialog("Game accent colour", 420);
+            editor.HexField.Classes.Add("lg-modal-field");
+            picker.Body.Children.Add(editor);
+            DialogActions(picker, "Apply", () =>
+            {
+                if (!editor.TryGetColour(out var colour)) return;
+                SetDraft(colour);
+                picker.Close(true);
+            });
+            picker.InitialFocus = editor.HexField;
+            editor.HexField.SelectAll();
+            _ = ShowModal(picker);
+        });
+        AutomationProperties.SetName(choose, "Game accent colour");
+        RefreshDraft();
+        return SettingsActionRow(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { swatch, value }
+        }, Actions(choose, reset));
+
+        void SetDraft(Color? colour)
+        {
+            current = colour;
+            select(colour is { } custom ? ColourPicker.FormatHex(custom) : null);
+            RefreshDraft();
+        }
+
+        void RefreshDraft()
+        {
+            swatch.Background = new SolidColorBrush(current ?? automatic);
+            value.Text = current is { } custom ? ColourPicker.FormatHex(custom) : "Automatic";
+            reset.IsEnabled = current.HasValue;
+            AutomationProperties.SetHelpText(choose, $"Current value {value.Text}");
+        }
+    }
+
     private static Grid Beside(Control input, Button button)
     {
         var grid = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 8, Children = { input, button } };
@@ -720,35 +843,39 @@ internal sealed partial class Launcher
     private ContextMenu BuildGameMenu(Game game, PlacementMode placement, bool deferActions = false)
     {
         var menu = LauncherMenus.Create(placement);
-        MenuItem? refresh = null;
-        MenuItem? archive = null;
-        if (!deferActions) PopulateActions();
-        menu.Opening += (_, _) =>
-        {
-            if (archive == null) PopulateActions();
-            refresh!.IsEnabled = CanRefresh();
-            archive!.IsEnabled = CanRequestGameArchive(game);
-        };
+        var refresh = deferActions ? null : PopulateGameActions(game, menu.Items);
+        menu.Opening += (_, _) => (refresh ??= PopulateGameActions(game, menu.Items))();
         return menu;
+    }
 
-        bool CanRefresh() => game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
-
-        void PopulateActions()
+    private Action PopulateGameActions(Game game, ItemCollection items)
+    {
+        MenuItem? edit = null;
+        if (game.Archive == null)
         {
-            if (game.Archive == null)
-            {
-                menu.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
-                var edit = menu.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
-                edit.IsEnabled = !ArchiveOwnsGame(game);
-            }
-            menu.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
-            refresh = menu.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
-            refresh.IsEnabled = CanRefresh();
-            menu.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
-            archive = menu.AddAction(game.Archive == null ? "Archive" : "Restore",
-                () => _ = ManageGameArchive(game), "LG.Icon.Archive");
-            menu.AddSeparator();
-            menu.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
+            if (game.WindowsAppId == null) items.AddAction("Open Folder", () => OpenGameFolder(game), "LG.Icon.FolderOpen");
+            edit = items.AddAction("Edit game", () => { if (!ArchiveOwnsGame(game)) EditGame(game, false); }, "LG.Icon.Edit");
+        }
+        items.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
+        var refresh = items.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
+        items.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
+        var move = game.WindowsAppId == null && game.SetupTransferId == null
+            ? items.AddAction(game.Archive == null ? "Move game" : "Move archive",
+                () => _ = game.Archive == null ? ManageInstalledMove(game) : ManageArchiveMove(game), "LG.Icon.Move")
+            : null;
+        var archive = items.AddAction(game.Archive == null ? "Archive" : "Restore",
+            () => _ = ManageGameArchive(game), "LG.Icon.Archive");
+        items.AddSeparator();
+        items.AddAction("Remove from library", () => _ = RemoveGameFromLibrary(game), "LG.Icon.Delete", destructive: true);
+        RefreshActions();
+        return RefreshActions;
+
+        void RefreshActions()
+        {
+            if (edit != null) edit.IsEnabled = !ArchiveOwnsGame(game);
+            refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
+            archive.IsEnabled = CanRequestGameArchive(game);
+            if (move != null) move.IsEnabled = ArchiveAvailable(game) && !IsGameArchiveQueued(game);
         }
     }
 

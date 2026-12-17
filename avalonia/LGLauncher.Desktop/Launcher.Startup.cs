@@ -74,7 +74,7 @@ internal sealed partial class Launcher
         try
         {
             if (_verification) return;
-            var result = await UpdateFeed.Check(token, includePreviews: _library.Preferences.UsePreviewUpdates);
+            var result = await UpdateFeed.Check(token, channel: _library.Preferences.UpdateChannel);
             if (_closed || token.IsCancellationRequested || request != _updateCheckRequest) return;
             _updateResult = result;
             if (result.UpdateAvailable) Status(result.Message);
@@ -92,18 +92,18 @@ internal sealed partial class Launcher
         finally { _startupUpdating = false; ShowStartupProgress(); }
     }
 
-    private bool SelectReleaseChannel(bool preview)
+    private bool SelectReleaseChannel(ReleaseChannel channel)
     {
         if (_updateHandoff) return false;
         var preferences = _library.Preferences;
-        if (!SavePreference(preferences.UsePreviewUpdates, preview, value => preferences.UsePreviewUpdates = value, null))
+        if (!SavePreference(preferences.UpdateChannel, channel, value => preferences.UpdateChannel = value, null))
             return false;
         _updateResult = null;
         _automaticUpdatePending = false;
         _updateInstall?.Cancel();
         RefreshUpdateActions();
         RefreshReleaseNotes();
-        Status(preview ? "Next preview channel selected." : "Stable release channel selected.");
+        Status($"{ReleaseChannelLabel(channel)} release channel selected.");
         _ = CheckUpdates(_background.Token);
         return true;
     }
@@ -123,6 +123,9 @@ internal sealed partial class Launcher
         };
         splash.ShowProgress(progress, operation);
     }
+
+    private static string ReleaseChannelLabel(ReleaseChannel channel) =>
+        channel == ReleaseChannel.Next ? "Next preview" : channel.ToString();
 
     private Control BuildUpdateSettings()
     {
@@ -150,8 +153,8 @@ internal sealed partial class Launcher
             catch (OperationCanceledException) { message.Text = "Update check cancelled."; }
             finally { check.IsEnabled = true; }
         };
-        var channels = BuildChoicePicker("Release channel", new[] { false, true }, _library.Preferences.UsePreviewUpdates,
-            preview => preview ? "Next preview" : "Stable", SelectReleaseChannel);
+        var channels = BuildChoicePicker("Release channel", Enum.GetValues<ReleaseChannel>(), _library.Preferences.UpdateChannel,
+            ReleaseChannelLabel, SelectReleaseChannel);
         channels.Width = 160;
         channels.HorizontalAlignment = HorizontalAlignment.Right;
         return Section("Version & Updates", new StackPanel
@@ -160,7 +163,7 @@ internal sealed partial class Launcher
             Children =
             {
                 Label($"Version {UpdateFeed.DisplayVersion(UpdateFeed.CurrentVersion)} · Build {UpdateFeed.CurrentVersion}", muted: true),
-                PreferenceRow("Release channel", channels, "Next preview includes prereleases from the next branch."),
+                PreferenceRow("Release channel", channels, "Hotfix includes emergency fixes and Stable releases. Next preview includes development builds."),
                 Actions(check, _settingsInstallAction, open, IconButton("Support on Ko-fi", "LG.Icon.KoFi", OpenSupportPage)), message
             }
         });

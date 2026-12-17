@@ -11,6 +11,261 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyArtworkOptimization(string preview)
+    {
+        var root = Path.GetDirectoryName(preview)!;
+        VerifyArtworkDepth(root);
+        (Width, Height) = (730, 520);
+        Navigate(Page.Storage);
+        UpdateLayout();
+        var configure = PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == "Configure artwork optimization");
+        configure.BringIntoView();
+        await Task.Delay(100);
+        UpdateLayout();
+        CaptureControl(PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(section =>
+            Equals(section.Header, "Artwork")), Path.Combine(root, "artwork-toggle.png"));
+        configure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var dialog = ActiveModDialog!;
+        Button Picker(string name) => dialog.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == name);
+        await ChoosePreference(Picker("Backdrop artwork format"), "AVIF");
+        await ChoosePreference(Picker("Portrait artwork format"), "WebP");
+        await ChoosePreference(Picker("Backdrop artwork resolution"), "Smallest · 1280 × 720 px");
+        dialog.GetVisualDescendants().OfType<NumericUpDown>().First().Value = 72;
+        UpdateLayout();
+        Capture(preview);
+        dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Save changes"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !DialogHost.HasModal, "Could not save artwork optimization settings.");
+        var prefs = _store.Load().Preferences;
+        Require(!prefs.OptimizeFetchedArtwork && prefs.ArtworkEncodings.Count == ArtworkOptimizer.Types.Length &&
+            prefs.ArtworkEncodings[0] == new ArtworkEncoding("backdrops", "AVIF", 72, "Smallest") &&
+            prefs.ArtworkEncodings[1].Format == "WebP", "Per-image choices did not persist independently of the opt-in.");
+        _library.Preferences.InterfaceScalePercent = 150;
+        ApplyInterfaceScale();
+        await Task.Delay(100);
+        configure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var reopened = ActiveModDialog!;
+        reopened.Body.Children.Last(control => control.IsVisible).BringIntoView();
+        await Task.Delay(80);
+        Capture(Path.Combine(root, "artwork-settings-150.png"));
+        reopened.Close();
+        await Task.Run(() => VerifyEncodingFormats(root));
+        await Task.Run(() => VerifyAssetCleanup(Path.Combine(root, "media-lifetime")));
+    }
+
+    private static async Task VerifyAssetCleanup(string root)
+    {
+        var store = new LibraryStore(root);
+        var optimizer = new ArtworkOptimizer(store.ArtworkDirectory, new object());
+        var library = new Library();
+        var game = new Game { CustomArtworkId = Guid.NewGuid().ToString("N"), ThemeMusicFile = Guid.NewGuid().ToString("N") + ".opus" };
+        var shared = new Game { CustomArtworkId = Guid.NewGuid().ToString("N"), CustomLogoId = game.CustomArtworkId };
+        library.Games.AddRange([game, shared]);
+        var first = store.CustomArtworkPath(game.CustomArtworkId);
+        var second = store.CustomArtworkPath(shared.CustomArtworkId);
+        var music = store.ThemeMusicPath(game.ThemeMusicFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(first)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(music)!);
+        using var picture = new SKBitmap(64, 64);
+        picture.Erase(SKColors.Teal);
+        using var encoded = picture.Encode(SKEncodedImageFormat.Png, 100);
+        var bytes = encoded.ToArray();
+        File.WriteAllBytes(first, bytes);
+        File.WriteAllBytes(second, bytes);
+        File.WriteAllBytes(music, [1]);
+        var unknown = Path.Combine(Path.GetDirectoryName(first)!, "personal.img");
+        File.WriteAllBytes(unknown, [2]);
+        var old = Path.Combine(store.ArtworkDirectory, "876.jpg");
+        File.WriteAllBytes(old, bytes);
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddMinutes(-5));
+        var depth = Path.Combine(store.ArtworkDirectory, "depth");
+        var maps = Directory.CreateDirectory(Path.Combine(depth, "maps-v1")).FullName;
+        var map = Path.Combine(maps, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) + ".depth");
+        var size = ArtworkDepth.InputDimensions(64, 64);
+        File.WriteAllBytes(map, new byte[size.Width * size.Height]);
+        store.Save(library);
+        var cleanup = new GameAssetCleanup(store, optimizer);
+        await cleanup.Saved(store.Load());
+        Require(File.Exists(map) && !File.Exists(old), "Restart discarded a live map or kept an unused Steam download.");
+        using (var cached = await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None))
+            Require(!Directory.EnumerateFiles(depth, "*.onnx").Any(), "A saved map required a model download.");
+        var layers = Path.ChangeExtension(map, ArtworkDepthCache.Extension);
+        Require(!File.Exists(layers), "Reconstruction ran without opt-in.");
+        using (await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None, reconstruct: true))
+            Require(File.Exists(layers), "Reconstructed artwork was not cached.");
+        var saved = File.ReadAllBytes(layers);
+        var stamp = DateTime.UtcNow.Date.AddDays(-1);
+        File.SetLastWriteTimeUtc(layers, stamp);
+        using (await new ArtworkDepth(depth).LoadAsync(second, true, CancellationToken.None, reconstruct: true))
+            Require(File.GetLastWriteTimeUtc(layers) == stamp, "Archived artwork did not reuse the colour cache.");
+        File.WriteAllBytes(layers, saved[..^1]);
+        using (await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None, reconstruct: true))
+            Require(File.ReadAllBytes(layers).SequenceEqual(saved), "A truncated layer cache was not rebuilt.");
+        var changed = File.ReadAllBytes(map);
+        changed[0] = 1;
+        File.WriteAllBytes(map, changed);
+        using (await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None, reconstruct: true))
+            Require(!File.ReadAllBytes(layers).SequenceEqual(saved), "Reconstruction ignored a changed depth map.");
+        game.CustomArtworkId = null;
+        game.ThemeMusicFile = null;
+        store.Save(library);
+        await cleanup.Saved(library);
+        Require(File.Exists(music) && File.Exists(first) && File.Exists(map) && File.Exists(layers),
+            "Cleanup broke shared or recovery media.");
+        shared.CustomLogoId = null;
+        shared.CustomArtworkId = null;
+        store.Save(library);
+        await cleanup.Saved(library);
+        Require(!File.Exists(music) && !File.Exists(map) && !File.Exists(layers) && File.Exists(first),
+            "Cleanup missed retired audio or depth.");
+        store.Save(library);
+        await cleanup.Saved(library);
+        Require(!File.Exists(first) && !File.Exists(second) && File.Exists(unknown), "Cleanup crossed managed filename boundaries.");
+    }
+
+    private static async Task VerifyEncodingFormats(string root)
+    {
+        var artwork = Path.Combine(root, "codec-fixture", "artwork");
+        var optimizer = new ArtworkOptimizer(artwork, new object());
+        var folder = Directory.CreateDirectory(Path.Combine(artwork, "icons")).FullName;
+        using var bitmap = new SKBitmap(320, 240, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var source = bitmap.Encode(SKEncodedImageFormat.Jpeg, 96);
+        var id = 0;
+        foreach (var format in ArtworkOptimizer.Formats)
+        {
+            var path = Path.Combine(folder, $"{++id}.jpg");
+            File.WriteAllBytes(path, [.. source.ToArray(), .. new byte[16384]]);
+            ArtworkEncoding[] settings = [new("icons", format, 73, "Smallest")];
+            optimizer.Process(path, CancellationToken.None, settings);
+            var bytes = File.ReadAllBytes(path);
+            using var rendered = ReadBitmap(path, 256);
+            Require(rendered.PixelSize == new PixelSize(128, 96) && CanDecodeSteamArtwork(path),
+                $"{format} optimization failed to resize and display.");
+            if (format == "AVIF")
+            {
+                Require(bytes.AsSpan(4, 8).SequenceEqual("ftypavif"u8), "The AVIF encoder did not produce an AVIF file.");
+                var depth = Path.Combine(artwork, "depth");
+                var maps = Directory.CreateDirectory(Path.Combine(depth, "maps-v1")).FullName;
+                var size = ArtworkDepth.InputDimensions(128, 96);
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                File.WriteAllBytes(Path.Combine(maps, hash + ".depth"), new byte[size.Width * size.Height]);
+                using var frame = await new ArtworkDepth(depth).LoadAsync(path, false, CancellationToken.None);
+            }
+            else
+            {
+                using var codec = SKCodec.Create(path);
+                Require(string.Equals(codec.EncodedFormat.ToString(), format, StringComparison.OrdinalIgnoreCase),
+                    $"The requested {format} encoder was not used.");
+            }
+            optimizer.Process(path, CancellationToken.None, settings);
+            Require(bytes.SequenceEqual(File.ReadAllBytes(path)), "Unchanged settings recompressed the image.");
+        }
+    }
+
+    internal async Task VerifyLibraries(string preview)
+    {
+        var root = Path.GetDirectoryName(preview)!;
+        var games = Directory.CreateDirectory(Path.Combine(root, "Games")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(root, "Second library")).FullName;
+        var archives = Directory.CreateDirectory(Path.Combine(root, "Game Archives")).FullName;
+        var executable = Path.Combine(games, "Adventure.exe");
+        var archive = Path.Combine(archives, "Adventure.looseyarchive");
+        File.WriteAllBytes(executable, new byte[1536]);
+        File.WriteAllBytes(archive, new byte[3072]);
+        Require(_library.GameFolders.Single() == Program.DataDirectory, "Legacy folder migration failed.");
+        _library.Games.Add(new Game { Title = "Installed fixture", Path = executable });
+        _library.Games.Add(new Game
+        {
+            Title = "Archived fixture",
+            Path = Path.Combine(games, "Archived.exe"),
+            Archive = new GameArchiveRecord { File = archive, InstallRoot = Path.Combine(games, "Archived"), OriginalSize = 8192 }
+        });
+        (Width, Height) = (730, 645);
+        await ChooseDirectory(games);
+        await AddDirectory("archive", archives, "Cold storage");
+        await WaitFor(() => Bars("StorageArchiveVolumeBar") == 1, "Missing archive breakdown.");
+        VerifyStorageBars(1536, 3072);
+        Navigate(Page.Settings);
+        Navigate(Page.Storage);
+        UpdateLayout();
+        Require(Bars("StorageVolumeBar") == 1 && Bars("StorageArchiveVolumeBar") == 1,
+            "Reopening Storage waited for a new disk measurement.");
+        VerifyStorageBars(1536, 3072);
+        File.WriteAllBytes(archive, new byte[4096]);
+        await WaitFor(() => _storageBars?.Volumes.Last()?.Archives == 4096,
+            "A resized archive did not invalidate its cached breakdown.");
+        UpdateLayout();
+        VerifyStorageBars(1536, 4096);
+        ContentScroll.Offset = default;
+        UpdateLayout();
+        Capture(preview);
+        var restore = ButtonNamed(PageBody, "Restore Archived fixture");
+        var move = ButtonNamed(PageBody, "Move archive for Archived fixture");
+        Require(restore.Content is SymbolIcon icon && Equals(icon.Data, this.FindResource("LG.Icon.Archive")) &&
+            restore.Classes.Contains("primary") && Equals(ToolTip.GetTip(restore), "Restore Archived fixture") &&
+            restore.Bounds.Size == move.Bounds.Size, "Restore did not match the size of Move or lost its accessible icon.");
+        CaptureControl(PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
+            .Single(section => Equals(section.Header, "Archived games")), Path.Combine(root, "archived-actions.png"));
+        await AddDirectory("game", second, "Portable");
+        await WaitFor(() => Bars("StorageVolumeBar") == 2, "The second game library did not get its own bar.");
+        Require(_store.Load().GameFolders.SequenceEqual(new[] { games, second }) &&
+            TrySaveLibrary(null, new LibraryDirectory(second), false) != null, "Duplicate game library accepted.");
+        var firstDiscovery = Path.Combine(games, "New game.exe");
+        var secondDiscovery = Path.Combine(second, "Another game.exe");
+        File.WriteAllBytes(firstDiscovery, []);
+        File.WriteAllBytes(secondDiscovery, []);
+        await WaitFor(() => _discoveries.Any(item => item.Path == firstDiscovery) &&
+            _discoveries.Any(item => item.Path == secondDiscovery), "Watchers did not scan both libraries.");
+
+        _library.Preferences.InterfaceScalePercent = 150;
+        ApplyInterfaceScale();
+        await Task.Delay(120);
+        var manage = ButtonNamed(PageBody, "Manage Portable");
+        manage.BringIntoView();
+        UpdateLayout();
+        ClickFixture(manage);
+        UpdateLayout();
+        var edit = ActiveModDialog!;
+        edit.GetVisualDescendants().OfType<TextBox>().Single().Text = "Travel";
+        Capture(Path.Combine(root, "libraries-manage-150.png"));
+        ClickFixture(edit.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Save changes")));
+        await WaitFor(() => PageBody.GetVisualDescendants().OfType<Button>().Any(button =>
+            AutomationProperties.GetName(button) == "Manage Travel"), "The nickname was not updated.");
+        Require(_store.Load().Libraries.Any(item => item.Nickname == "Travel"), "The nickname was not saved.");
+        ClickFixture(ButtonNamed(PageBody, "Manage Travel"));
+        UpdateLayout();
+        ClickFixture(ActiveModDialog!.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove")));
+        UpdateLayout();
+        ClickFixture(ActiveModDialog!.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Remove")));
+        await WaitFor(() => _library.GameFolders.Count() == 1 && !_discoveries.Any(item => item.Path == secondDiscovery),
+            "Removing a library left stale discoveries.");
+        Require(File.Exists(secondDiscovery) && File.Exists(archive) && _store.Load().GameFolders.Single() == games,
+            "Removing a library changed files or failed to save.");
+
+        int Bars(string name) => PageBody.GetVisualDescendants().OfType<Grid>().Count(control => control.Name == name);
+        static Button ButtonNamed(Control parent, string name) => parent.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == name);
+        static void ClickFixture(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        async Task AddDirectory(string kind, string path, string nickname)
+        {
+            ClickFixture(PageBody.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, $"Add {kind} library")));
+            UpdateLayout();
+            var dialog = ActiveModDialog!;
+            dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = nickname;
+            ClickFixture(ButtonNamed(dialog, kind == "game" ? "Game library directory" : "Archive library directory"));
+            await PickFixtureDirectory(path);
+            ClickFixture(dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Add library")));
+            await WaitFor(() => !DialogHost.HasModal && _library.Libraries.Any(item => item.Path == path),
+                $"The {kind} library was not added.");
+        }
+    }
+
     private static void VerifyInterruptedOptimization(string reports, byte[] original)
     {
         var artwork = Path.Combine(reports, "optimizer-interruption", "artwork");
@@ -81,7 +336,10 @@ internal sealed partial class Launcher
         var previousSize = (Width, Height);
         var install = Directory.CreateDirectory(Path.Combine(reports, "storage-installed")).FullName;
         var executable = Path.Combine(install, "installed.exe");
-        var archive = Path.Combine(reports, "storage-fixture.tar.zst");
+        var archives = Directory.CreateDirectory(Path.Combine(reports, "Game Archives")).FullName;
+        var archive = Path.Combine(archives, "storage-fixture.tar.zst");
+        var previousLibraries = _library.Libraries;
+        _library.SetLibraries([new(install), new(archives, IsArchive: true)]);
         const int installedBytes = 1536;
         const int archiveBytes = 3072;
         File.WriteAllBytes(executable, new byte[installedBytes]);
@@ -96,7 +354,7 @@ internal sealed partial class Launcher
         _library.Games.AddRange([installedGame, archivedGame]);
         Navigate(Page.Storage);
         await WaitFor(() => PageBody.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Free space"),
-            "Storage did not finish measuring the profile volume.");
+            "Storage did not finish measuring the libraries.");
         var toggle = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(control => AutomationProperties.GetName(control) == "Optimize fetched artwork");
         Require(toggle.IsChecked == false && File.ReadAllBytes(path).SequenceEqual(original),
             "An older profile started artwork optimization without consent.");
@@ -146,6 +404,7 @@ internal sealed partial class Launcher
         await WaitFor(() => new FileInfo(path).Length < original.Length, "The optimizer did not accept artwork fetched after deletion.");
         _library.Games.Remove(installedGame);
         _library.Games.Remove(archivedGame);
+        _library.SetLibraries(previousLibraries);
         toggle.IsChecked = false;
         await _optimizationWorker.WaitAsync();
         try
@@ -162,52 +421,30 @@ internal sealed partial class Launcher
         Navigate(Page.Home);
     }
 
-    private void VerifyStorageVolumeBar(int installedBytes, int archiveBytes)
+    private void VerifyStorageBars(int installedBytes, int archiveBytes)
     {
-        var bar = PageBody.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "StorageVolumeBar");
-        var legend = AutomationProperties.GetName(bar).Split(", ");
-        string[] names = ["Installed games", "Game archives", "Game assets", "Other launcher data", "Other", "Free space"];
-        Require(bar.ColumnDefinitions.Count == names.Length && legend.Length == names.Length &&
-            names.Zip(legend).All(pair => pair.Second.StartsWith(pair.First + " ", StringComparison.Ordinal)) &&
-            legend[0] == $"Installed games {FormatWebTransferSize(installedBytes)}" &&
-            legend[1] == $"Game archives {FormatWebTransferSize(archiveBytes)}",
-            "The profile storage bar lost a segment or its accessible description.");
-    }
-
-    private void VerifyArchiveVolumeBar(Control archivePanel, string root, long bytes, long other, long free)
-    {
-        var bar = archivePanel.GetVisualDescendants().OfType<Grid>().Single(control => control.Name == "StorageArchiveVolumeBar");
-        Require(bar.ColumnDefinitions.Count == 3 && AutomationProperties.GetName(bar) ==
-            $"{root}, Game archives {FormatWebTransferSize(bytes)}, Other {FormatWebTransferSize(other)}, Free space {FormatWebTransferSize(free)}",
-            "The archive volume bar lost its drive label, archive usage, or capacity breakdown.");
+        var bars = PageBody.GetVisualDescendants().OfType<Grid>().ToArray();
+        var games = bars.Single(bar => bar.Name == "StorageVolumeBar");
+        var archives = bars.Single(bar => bar.Name == "StorageArchiveVolumeBar");
+        Require(games.ColumnDefinitions.Count == 6 && AutomationProperties.GetName(games).StartsWith(
+            $"{_library.Folder}, Installed games {FormatWebTransferSize(installedBytes)}, Game archives 0 B,", StringComparison.Ordinal),
+            "The game library breakdown included archives from a different directory.");
+        Require(archives.ColumnDefinitions.Count == 3 && AutomationProperties.GetName(archives).StartsWith(
+            $"{_library.Preferences.ArchiveDirectory}, Game archives {FormatWebTransferSize(archiveBytes)}, Other ", StringComparison.Ordinal),
+            "The archive library did not identify its full directory and tracked bytes.");
     }
 
     private async Task CaptureStorageLayouts(string reports, int installedBytes, int archiveBytes)
     {
-        var volume = (StackPanel)PageBody.GetVisualDescendants().OfType<HeaderedContentControl>()
-            .Single(section => Equals(section.Header, "Profile volume")).Content!;
-        Require(!volume.GetVisualDescendants().OfType<Grid>().Any(control => control.Name == "StorageArchiveVolumeBar"),
-            "An archive on the profile drive added a second bar.");
-        // The core fixture resolves two sample volumes through the storage scanner. The desktop fixture
-        // visualizes a sample breakdown so it can also run on Windows hosts with a single writable drive.
-        var archive = new ProfileStorage.ArchiveVolume(@"D:\", 80L << 30, 376L << 30, 512L << 30);
-        foreach (var size in new[] { (730, 645), (1230, 800), (1600, 900) })
-        {
-            (Width, Height) = size;
-            await Task.Delay(100);
-            // Refreshes can rebuild the panel between sizes. Add the sample only for this capture.
-            var external = BuildArchiveVolumeUsage(archive);
-            volume.Children.Add(external);
-            ContentScroll.Offset = new Vector(0, 0);
-            UpdateLayout();
-            VerifyStorageVolumeBar(installedBytes, archiveBytes);
-            VerifyArchiveVolumeBar(volume, archive.Root, archive.Archives, archive.Other, archive.Free);
-            Capture(Path.Combine(reports, $"storage-{size.Item1}.png"));
-            ContentScroll.Offset = new Vector(0, Math.Max(0, ContentScroll.Extent.Height - ContentScroll.Viewport.Height));
-            UpdateLayout();
-            Capture(Path.Combine(reports, $"storage-artwork-{size.Item1}.png"));
-            volume.Children.Remove(external);
-        }
+        (Width, Height) = (730, 645);
+        await Task.Delay(100);
+        ContentScroll.Offset = new Vector(0, 0);
+        UpdateLayout();
+        VerifyStorageBars(installedBytes, archiveBytes);
+        Capture(Path.Combine(reports, "storage-730.png"));
+        ContentScroll.Offset = new Vector(0, Math.Max(0, ContentScroll.Extent.Height - ContentScroll.Viewport.Height));
+        UpdateLayout();
+        Capture(Path.Combine(reports, "storage-artwork-730.png"));
     }
 
     private async Task VerifyLockedArtworkRetry(DirectoryInfo logos, byte[] original)

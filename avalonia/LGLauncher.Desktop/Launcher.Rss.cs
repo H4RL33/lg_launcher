@@ -695,8 +695,8 @@ internal sealed partial class Launcher
         _homeRssEmpty = null;
         var label = Heading(title);
         label.VerticalAlignment = VerticalAlignment.Center;
-        var settings = HeaderButton("RSS feed settings", "LG.Icon.Settings", () => Navigate(Page.RssSettings));
-        _homeRssRefresh = HeaderButton("Refresh RSS feeds", "LG.Icon.Refresh", RequestRssRefresh);
+        var settings = QuietIconButton("RSS feed settings", "LG.Icon.Settings", () => Navigate(Page.RssSettings));
+        _homeRssRefresh = QuietIconButton("Refresh RSS feeds", "LG.Icon.Refresh", RequestRssRefresh);
         _homeRssRefresh.IsEnabled = canRefresh;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { settings, _homeRssRefresh } };
         var heading = new WrapPanel { ItemSpacing = 8, Children = { label, buttons } };
@@ -709,18 +709,6 @@ internal sealed partial class Launcher
         }
         AddHomeShelf(title, "HomeRssRow", latest.Select((card, index) => BuildRssCard(card.Entry, card.Mention, index)),
             cardWidth: 240, host: _homeRssHost, scrollbar: ScrollBarVisibility.Hidden, headerContent: heading);
-
-        Button HeaderButton(string name, string icon, Action action)
-        {
-            var button = ActionButton(name, action, "quiet");
-            button.Content = Symbol(icon, 17);
-            button.MinHeight = 32;
-            button.Width = 32;
-            button.Padding = new Thickness(0);
-            AutomationProperties.SetName(button, name);
-            ToolTip.SetTip(button, name);
-            return button;
-        }
     }
 
     private Button BuildRssCard(ArticleView entry, string? mention, int index)

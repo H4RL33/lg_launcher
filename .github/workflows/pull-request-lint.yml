@@ -64,8 +64,8 @@ jobs:
           $tag = "v$version"
           if ($env:PR_BASE -ceq 'next') {
             if ($env:PR_TITLE -cnotmatch '^chore\(release\): prepare (?<tag>v(?<base>[0-9]+\.[0-9]+\.[0-9]+)-next\.(?<revision>[1-9][0-9]{0,4}))$' -or
-                $Matches.base -cne $version -or [int]$Matches.revision -gt 65534) {
-              throw 'Use chore(release): prepare vX.Y.Z-next.N with the Desktop project base version and a revision from 1 to 65534.'
+                $Matches.base -cne $version -or [int]$Matches.revision -gt 32767) {
+              throw 'Use chore(release): prepare vX.Y.Z-next.N with the Desktop project base version and a revision from 1 to 32767.'
             }
             $tag = $Matches.tag
           } elseif ($env:PR_TITLE -cne "chore(release): $tag") {

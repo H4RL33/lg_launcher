@@ -61,7 +61,26 @@ public sealed partial class MainWindow : Window
         examples.AddAction("Restore framing", RestoreArtwork, "LG.Icon.Refresh");
         MenuExample.ContextMenu = examples;
         MenuExample.Click += (_, _) => examples.Open(MenuExample);
-        TextSize.SelectionChanged += (_, _) => TextSample.FontSize = TextSize.SelectedIndex == 1 ? 20 : 12;
+        var sizes = LauncherMenus.CreateChoice(this);
+        foreach (var label in new[] { "Default", "Large" })
+        {
+            var option = sizes.AddAction(label, () =>
+            {
+                TextSizeLabel.Text = label;
+                TextSample.FontSize = label == "Large" ? 20 : 12;
+            });
+            option.ToggleType = MenuItemToggleType.Radio;
+            option.IsChecked = label == TextSizeLabel.Text;
+        }
+        TextSize.ContextMenu = sizes;
+        sizes.Opening += (_, _) => sizes.MinWidth = TextSize.Bounds.Width;
+        TextSize.Click += (_, _) => sizes.Open(TextSize);
+        TextSize.KeyDown += (_, args) =>
+        {
+            if (args.Key is not (Key.Down or Key.F4)) return;
+            sizes.Open(TextSize);
+            args.Handled = true;
+        };
         Editor.SaveCommand = new PreviewCommand(SaveArtwork);
         Editor.CancelCommand = new PreviewCommand(RestoreArtwork);
         ArtworkCanvas.PointerWheelChanged += (_, args) =>
@@ -208,6 +227,14 @@ public sealed partial class MainWindow : Window
         UpdateLayout();
         Require(PrimaryExample.IsVisible && ControlsPage.Bounds.Width > 0 && ControlsPage.Bounds.Height > 0,
             "The controls page did not render.");
+        Require(TextSize.ContextMenu is FrostedContextMenu { ItemCount: 2 } && TextSize.Classes.Contains("choice-picker"),
+            "The sample text size picker did not use the shared animated menu.");
+        var pickerPath = Path.ChangeExtension(previewPath, "picker.png");
+        using (var picker = new RenderTargetBitmap(PixelSize.FromSize(TextSize.Bounds.Size, 1)))
+        {
+            picker.Render(TextSize);
+            picker.Save(pickerPath, PngBitmapEncoderOptions.Default);
+        }
         ShowPage(ArtworkPage, ArtworkNav, "Artwork");
         UpdateLayout();
         var savedPan = new Vector(40, -28);

@@ -11,7 +11,8 @@ internal sealed partial class Launcher
         (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-    private static bool NeedsSteamGenres(Game game) => game.SteamId > 0 && !game.ManualGenres &&
+    private bool NeedsSteamGenres(Game game) => game.SteamId > 0 && !game.ManualGenres &&
+        !NeedsRawg(game) && !(game.UsesRawg && game.Rawg.Genres?.Count > 0) &&
         (game.SteamId != game.GenreSteamId || !game.SteamGenresComplete || game.Genres == null);
 
     private async Task QueueGenres()
@@ -63,6 +64,7 @@ internal sealed partial class Launcher
             chip.Classes.Add("genre");
             GenreChips.Children.Add(chip);
         }
+        if (game.UsesRawg) GenreChips.Children.Add(RawgLink());
         GenreChips.IsVisible = GenreChips.Children.Count > 0;
     }
 

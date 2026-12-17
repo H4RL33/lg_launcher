@@ -9,7 +9,6 @@ internal sealed class ArtworkDepth(string directory)
     private const int InputShortEdge = 518;
     private const int InputLongEdge = 1022;
     private const int ModelPatchSize = 14;
-    private const int MaximumMaps = 128;
     private const long ModelLength = 49_642_442;
     private const string ModelHash = "2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04";
     private static readonly Uri ModelUrl = new(
@@ -28,7 +27,8 @@ internal sealed class ArtworkDepth(string directory)
         finally { _gate.Release(); }
     }
 
-    internal async Task<ArtworkDepthFrame> LoadAsync(string path, CancellationToken token)
+    internal async Task<ArtworkDepthFrame> LoadAsync(string path, bool archived, CancellationToken token,
+        bool reconstruct = false)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -38,7 +38,8 @@ internal sealed class ArtworkDepth(string directory)
             var digest = Convert.ToHexString(await SHA256.HashDataAsync(source, token).ConfigureAwait(false));
             source.Position = 0;
             var mapPath = Path.Combine(_maps, digest + ".depth");
-            using var artwork = Decode(source);
+            using var avif = ArtworkOptimizer.DecodeAvif(source);
+            using var artwork = Decode(avif ?? (Stream)source);
             var size = InputDimensions(artwork.Width, artwork.Height);
             var map = ReadMap(mapPath, size.Width * size.Height);
             if (map == null)
@@ -48,7 +49,8 @@ internal sealed class ArtworkDepth(string directory)
                 SaveMap(mapPath, map, token);
             }
             token.ThrowIfCancellationRequested();
-            return new ArtworkDepthFrame(artwork, map, size);
+            var layers = reconstruct ? Path.ChangeExtension(mapPath, ArtworkDepthCache.Extension) : null;
+            return new ArtworkDepthFrame(artwork, map, size, archived, token, reconstruct, layers);
         }
         finally { _gate.Release(); }
     }
@@ -190,8 +192,6 @@ internal sealed class ArtworkDepth(string directory)
         if (new FileInfo(path) is not { Exists: true } info || info.Length != length) return null;
         var bytes = File.ReadAllBytes(path);
         if (bytes.Length != length) return null;
-        try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         return bytes;
     }
 
@@ -204,11 +204,6 @@ internal sealed class ArtworkDepth(string directory)
             File.WriteAllBytes(temporary, map);
             token.ThrowIfCancellationRequested();
             File.Move(temporary, path, overwrite: true);
-            foreach (var old in new DirectoryInfo(_maps).EnumerateFiles("*.depth").OrderByDescending(file => file.LastWriteTimeUtc)
-                .Skip(MaximumMaps))
-            {
-                DeleteTemporary(old.FullName);
-            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
