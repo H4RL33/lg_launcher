@@ -57,15 +57,38 @@ internal sealed partial class Launcher
         PressText("Save key");
         await WaitFor(() => !DialogHost.HasModal && Source().IsEnabled, "RAWG setup did not unlock the source picker.");
         var blob = _store.Load().Preferences.RawgKeyBlob;
-        Require(blob != key.Text && ReadProtectedKey(blob) == key.Text && RawgCredit.IsVisible, "Missing key protection or attribution.");
+        Require(blob != key.Text && ReadProtectedKey(blob) == key.Text &&
+            !StatusSurface.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Data by RAWG")),
+            "The key was unprotected or RAWG was still in the status bar.");
         var unmatched = _library.Games.Single(game => game.SteamId == 0);
         var matched = _library.Games.Single(game => game.SteamId > 0);
+        _library.Preferences.RawgKeyBlob = blob;
+        ApplyRawgSource();
+        handler.NextFailure = HttpStatusCode.TooManyRequests;
         await FetchRawg();
+        Require(_rawgError?.Contains("limit") == true && _rawgMode == RawgMode.Fallback,
+            "A rate limit was reported as bad credentials or a connection failure.");
+        UpdateLayout();
+        var retry = Setting("Retry RAWG");
+        Require(retry.Content is SymbolIcon icon && Equals(icon.Data, this.FindResource("LG.Icon.Refresh")) &&
+            Equals(ToolTip.GetTip(retry), "Retry RAWG"), "Missing RAWG refresh icon or tooltip.");
+        retry.BringIntoView();
+        await Task.Delay(250);
+        Capture(Path.Combine(root, "rawg-retry.png"));
+        Press(retry);
+        Require(_rawgError == null, "Manual retry left the queue blocked.");
+        handler.NextFailure = HttpStatusCode.ServiceUnavailable;
+        await FetchRawg();
+        Require(_rawgError == null && handler.NextFailure == null, "Startup did not recover from a temporary RAWG outage.");
         Require(unmatched.TagNames.Contains("Sandbox") && matched.Rawg == null && handler.Searches == 1 &&
             unmatched.MetadataReleaseDate?.Year == 2020 && unmatched.DeveloperNames.Contains("Fixture Studio") &&
             unmatched.PublisherNames.Contains("Fixture Publishing"),
             "Steam-first mode did not limit RAWG to unmatched games.");
         await ChoosePreference(Source(), "RAWG");
+        handler.NextFailure = HttpStatusCode.NotFound;
+        await FetchRawg();
+        Require(_rawgError == null && !NeedsRawg(matched), "One missing game disabled RAWG or kept retrying.");
+        ApplyRawgSource();
         await FetchRawg();
         await FetchRawg();
         Require(_store.Load().Preferences.PreferRawg && matched.TagNames.Contains("Sandbox") &&
@@ -90,7 +113,7 @@ internal sealed partial class Launcher
         await WaitFor(() => DialogHost.Children.OfType<ModalDialog>().Count() == 1 &&
             ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Other edition"),
             "RAWG selection was not staged.");
-        ActiveModDialog!.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == "Other edition").BringIntoView();
+        ActiveModDialog!.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Data by RAWG")).BringIntoView();
         await Task.Delay(200);
         Capture(Path.Combine(root, "rawg-staged.png"));
         PressText("Save changes");
@@ -98,6 +121,12 @@ internal sealed partial class Launcher
         var manual = _store.Load().Games.Single(game => game.SteamId == 0).Rawg;
         Require(manual?.Id == 2 && manual.Details?.Released?.Year == 2023 && handler.Details == 2 && matched.Rawg.Details == null,
             "Manual RAWG match or unmatched-only details were not saved.");
+        SelectGame(unmatched);
+        await Task.Delay(250);
+        Require(GenreChips.Children.OfType<Button>().Any(button => Equals(button.Content, "Data by RAWG")),
+            "Game details omitted the source of RAWG metadata.");
+        Capture(Path.Combine(root, "rawg-details.png"));
+        Navigate(Page.Storage);
         _library.Preferences.InterfaceScalePercent = 150;
         ApplyInterfaceScale();
         (Width, Height) = (1095, 810);
@@ -108,13 +137,14 @@ internal sealed partial class Launcher
         PressText("Remove saved key");
         await WaitFor(() => !DialogHost.HasModal && !Source().IsEnabled, "RAWG removal did not lock the source.");
         var saved = _store.Load().Preferences;
-        Require(!saved.PreferRawg && saved.RawgKeyBlob == null && !RawgCredit.IsVisible &&
+        Require(!saved.PreferRawg && saved.RawgKeyBlob == null && !unmatched.UsesRawg &&
             !unmatched.TagNames.Any() && AutomationProperties.GetHelpText(Source()) == "Current value Steam",
             "Removing a RAWG key left its data or default active.");
     }
 
     private sealed class RawgTransport : HttpMessageHandler
     {
+        internal HttpStatusCode? NextFailure { get; set; }
         internal int Searches { get; private set; }
         internal int Details { get; private set; }
 
@@ -122,6 +152,11 @@ internal sealed partial class Launcher
         {
             var query = request.RequestUri!.Query;
             if (!query.Contains("key=fixture-rawg-key")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            if (NextFailure is { } status)
+            {
+                NextFailure = null;
+                return Task.FromResult(new HttpResponseMessage(status));
+            }
             if (request.RequestUri.AbsolutePath is "/api/games/1" or "/api/games/2")
             {
                 Details++;

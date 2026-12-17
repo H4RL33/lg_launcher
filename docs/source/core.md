@@ -54,6 +54,8 @@ The optional `DisableSocialTools` preference records when the player turns off S
 
 ## `src/ProfileStorage.cs`
 
+Library pickers and move checks use the space available to the caller in the target directory. Volume comparisons use mount points for game moves. Callers tracking file changes can supply a complete cached breakdown. The capacity check updates Free and Other without scanning if the drive capacity is unchanged and measured categories still fit. Partial and potentially capacity-clamped results are measured again.
+
 Nested game libraries own their installations. A nested archive library accounts for its tracked archives without hiding installations from the surrounding game library.
 
 Measures each configured directory against its containing volume, including Windows mount points and UNC shares. A missing directory returns an unavailable result. Installed game estimates use the first folder below the watched library, or the executable's parent for other games. A game stored loose in the watched directory, at the volume root, or in a directory containing the profile contributes its executable only. Archived games and pending setups do not supply installed folders. Nested libraries have separate totals. Only distinct recorded archives and registered installations inside the selected directory contribute to its game totals.
@@ -173,7 +175,7 @@ Social entries store a recipient key derived from the signed-in account's sharea
 
 [Source](../../src/RawgClient.cs) · [RAWG API](https://rawg.io/apidocs)
 
-Uses an injected HTTP client for key checks and PC title searches. Requests have a 15-second timeout and a 4 MiB response limit. Automatic selection accepts a single case-insensitive full title match in the first 15 results. Results keep the RAWG ID and name, local title, genres and English or language-neutral tags. For games without a Steam ID, the details endpoint supplies developers, publishers and the full ISO release date. The ID must match. TBA and incomplete dates remain unknown. The client deduplicates labels and exposes the release date to distinguish editions in the picker.
+Uses an injected HTTP client for key checks and all-platform title searches. The first 40 results are ordered with exact titles first, retaining the service order within each group. Requests have a 15-second timeout and a 4 MiB response limit. Automatic selection accepts a single case-insensitive full title match in the first 40 results. Results keep the RAWG ID and name, local title, genres and English or language-neutral tags. For games without a Steam ID, the details endpoint supplies developers, publishers and the full ISO release date. The ID must match. TBA and incomplete dates remain unknown. The client deduplicates labels and exposes the release date to distinguish editions in the picker.
 
 `Game.Rawg` stores the last successful match separately from Steam fields. The desktop sets the in-memory mode after reading the protected key. Disabled mode ignores the cache, fallback uses it for titles without a Steam ID and preferred mode uses it for either. Renames invalidate the association. Manual fields take priority for display. Missing RAWG fields fall back to available Steam data. Existing Steam tag rules operate on the selected store tags.
 

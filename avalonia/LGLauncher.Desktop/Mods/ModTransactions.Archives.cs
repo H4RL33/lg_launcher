@@ -12,6 +12,68 @@ internal sealed partial class ModTransactions
         finally { _operations.Release(); }
     }
 
+    internal async Task MoveGameAsync(string source, string destination, Func<Task> publish, Func<bool> save, CancellationToken token)
+    {
+        if (!_operations.Wait(0)) throw new IOException("Wait for the mod file operation to finish.");
+        try
+        {
+            var state = await Task.Run(() => FindMovingInstallation(source, destination, token), token);
+            await publish();
+            if (state?.Installation is not { } record)
+            {
+                if (!save()) throw new IOException("The library could not be saved. The original game was kept.");
+                return;
+            }
+
+            var root = Path.GetFullPath(Path.Combine(destination, Path.GetRelativePath(source, record.Target.Root)));
+            var target = await Task.Run(() => CaptureArchiveTarget(record, root));
+            if (target.Build != record.Target.Build)
+                throw new InvalidDataException("The managed game executable changed during the move.");
+
+            // Only the root and its creation time move. Keep ownership, user edits and original backups intact.
+            var path = StatePath(Folder(record.Id));
+            var saved = false;
+            ModInstallState.Write(path, state with { Installation = record with { Target = target } });
+            try
+            {
+                saved = save();
+                if (!saved) throw new IOException("The library could not be saved. The original game was kept.");
+            }
+            finally
+            {
+                if (!saved) ModInstallState.Write(path, state);
+            }
+        }
+        finally { _operations.Release(); }
+    }
+
+    private State? FindMovingInstallation(string source, string destination, CancellationToken token)
+    {
+        State? moving = null;
+        foreach (var folder in Folders())
+        {
+            token.ThrowIfCancellationRequested();
+            if (ReadJournal(folder) is { } journal && (Overlaps(source, journal.Target.Root) || Overlaps(destination, journal.Target.Root)))
+                throw new InvalidDataException("Recover the pending mod operation before moving this game.");
+            var state = ReadState(folder);
+            if (state?.Installation is not { } record) continue;
+            if (Overlaps(destination, record.Target.Root))
+                throw new InvalidDataException("A managed mod installation already uses the destination.");
+            if (!Overlaps(source, record.Target.Root)) continue;
+            if (moving != null || Contains(record.Target.Root, source) ||
+                !String.Equals(folder, Folder(record.Id), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Managed mod ownership overlaps the game folder. Review the installation before moving.");
+            ReadArchiveRecord(record.Id, folder, record.Target.Root);
+            var live = CaptureArchiveTarget(record, record.Target.Root);
+            if (!record.Target.Matches(live))
+                throw new InvalidDataException("The managed game folder or build changed. Review its mods before moving.");
+            RequireIdle(live);
+            VerifyArchiveBackups(record, folder, token);
+            moving = state;
+        }
+        return moving;
+    }
+
     internal ModArchiveInstallation? FindArchiveInstallation(string gameRoot)
     {
         ModArchiveInstallation? installation = null;

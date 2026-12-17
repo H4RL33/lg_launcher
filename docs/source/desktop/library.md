@@ -86,6 +86,8 @@ The modal searches the bundled names, aliases, and keywords. Its virtualized row
 
 ## `avalonia/LGLauncher.Desktop/Launcher.CollectionRules.cs`
 
+The dynamic rule editor links to RAWG when the library has active RAWG matches that can supply suggestions.
+
 Rule value suggestions use the selected interface font and the same insets as the animated choice menus. They keep focus in the text field while users type or move through suggestions with the keyboard. Opening and updating the suggestion panel animates when motion is enabled.
 
 Builds the create and edit dialog for manual or dynamic collections and displays readable rule descriptions. Dynamic rules select a genre, Steam tag, developer, publisher, Modded status, Scale or Release year, a comparison operator, and a value, with match-all or match-any behaviour. When RAWG is configured, the existing Steam tag attribute is labelled Store tag and suggestions use the active provider. Modded values are Yes and No. Scale offers Unspecified, Indie, AA and AAA. Release year replaces suggestions with a year field for is, before or after. Between adds an end field after “to” and validates the inclusive range. Both fields move together onto the next line in the compact layout. The editor converts legacy genre filters into rule rows and restores the original model if the save fails.

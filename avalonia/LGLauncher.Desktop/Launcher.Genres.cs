@@ -64,6 +64,7 @@ internal sealed partial class Launcher
             chip.Classes.Add("genre");
             GenreChips.Children.Add(chip);
         }
+        if (game.UsesRawg) GenreChips.Children.Add(RawgLink());
         GenreChips.IsVisible = GenreChips.Children.Count > 0;
     }
 
