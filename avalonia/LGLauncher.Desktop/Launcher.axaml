@@ -206,7 +206,6 @@
                                 <Grid ClipToBounds="True" Margin="0,0,0,2" IsHitTestVisible="False">
                                     <ContentControl x:Name="ArtworkHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                                     RenderTransformOrigin="50%,50%"/>
-                                    <Border x:Name="ThemeMusicGlow" Background="White" Opacity="0" IsHitTestVisible="False"/>
                                 </Grid>
                                 <Border IsHitTestVisible="False" Background="{DynamicResource LG.DetailShade}"/>
                                 <Border x:Name="GameAccentShade" IsVisible="False" IsHitTestVisible="False"/>
@@ -342,8 +341,6 @@
                     <TextBlock x:Name="ReviewCount" Classes="lg-muted"/>
                 </Button>
                 <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                    <Button x:Name="RawgCredit" Classes="lg quiet" MinHeight="24" Padding="6,2" Content="Data by RAWG"
-                            HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" ToolTip.Tip="Open RAWG"/>
                     <ProgressBar x:Name="UpdateDownloadProgress" Grid.Column="1" Width="65" Height="5" IsVisible="False"
                                  AutomationProperties.Name="Update download progress" VerticalAlignment="Center"/>
                     <Button x:Name="UpdateAction" Grid.Column="2" Classes="lg" MinHeight="24" Padding="7,2" IsVisible="False"

@@ -72,8 +72,18 @@ internal sealed partial class Launcher
                 Require(PostMessage(window, 0x0200, IntPtr.Zero, sourcePoint) &&
                     PostMessage(window, 0x0201, new IntPtr(1), sourcePoint), "Could not press the archive queue grip.");
                 await WaitFor(() => _archiveQueueDragActive, "The archive queue grip did not capture the pointer.");
-                Require(PostMessage(window, 0x0200, new IntPtr(1), targetPoint) &&
-                    PostMessage(window, 0x0202, IntPtr.Zero, targetPoint), "Could not drop the queued archive.");
+                var lifted = _footerOperationRows[_archiveQueue[1].Operation].Surface;
+                var displaced = _footerOperationRows[changedOperation].Surface;
+                var previewPoint = new IntPtr((((from.Y + 9 * to.Y) / 10) << 16) | (to.X & 0xffff));
+                Require(PostMessage(window, 0x0200, new IntPtr(1), previewPoint), "Could not drag the archive.");
+                await WaitFor(() => lifted.ZIndex > 0 && lifted.RenderTransform?.Value.M32 > 0 &&
+                    displaced.RenderTransform?.Value.M32 < 0, "The queued rows did not preview the move.");
+                Require(_archiveQueue[1].Game == second && _archiveQueue[2].Game == changed,
+                    "The queue order changed before drop.");
+                await Task.Delay(170);
+                Require(_footerOperationRows[changedOperation].Stage.Text == "Queued · 2 of 3", "The drag preview kept old positions.");
+                Capture(Path.Combine(root, "archive-queue-drag.png"));
+                Require(PostMessage(window, 0x0202, IntPtr.Zero, targetPoint), "Could not drop the queued archive.");
                 await WaitFor(() => !_archiveQueueDragActive && _archiveQueue.Select(item => item.Game)
                     .SequenceEqual(new[] { priority, changed, second }), "Dragging the grip did not change queue priority.");
             }

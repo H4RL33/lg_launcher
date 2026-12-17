@@ -257,9 +257,13 @@ internal sealed partial class Launcher
     private Control BuildNotificationHistory()
     {
         var items = _notifications.Items.Where(item => item.IsVisibleTo(SocialNotificationRecipient)).ToArray();
-        if (items.Length == 0) return Label("No notifications yet.", muted: true);
-
-        var history = new StackPanel { Spacing = 6 };
+        // Never retain an outgoing notification across account changes.
+        var history = new StackPanel { Spacing = 6, Tag = (OpenNotifications, SocialNotificationRecipient) };
+        if (items.Length == 0)
+        {
+            history.Children.Add(Label("No notifications yet.", muted: true));
+            return history;
+        }
         var markRead = ActionButton("Mark all as read", () => MarkNotificationsRead(), "quiet");
         markRead.HorizontalAlignment = HorizontalAlignment.Left;
         markRead.IsEnabled = items.Any(item => !item.Read);

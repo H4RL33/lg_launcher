@@ -9,6 +9,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using LGLauncher.Components;
 
@@ -515,8 +516,78 @@ internal sealed partial class Launcher
         return new StackPanel
         {
             Spacing = 12,
-            Children = { BuildUpdateSettings(), BuildReleaseNotes(), disclosure }
+            Children =
+            {
+                BuildUpdateSettings(), BuildReleaseNotes(), BuildAttributions(),
+                Section("LLM usage", Label("Frontier large language models from OpenAI wrote portions of the Loosey Launcher codebase.")),
+                disclosure
+            }
         };
+    }
+
+    private Control BuildAttributions()
+    {
+        var credits = new StackPanel { Spacing = 14 };
+        AddGroup("Game data and artwork", "Steam supplies game information and artwork. SteamCMD.net helps locate logos. SteamGridDB provides additional artwork. RAWG supplies optional game metadata.");
+        credits.Children.Add(Actions(RawgLink(), Site("Steam", "https://store.steampowered.com/"), Site("SteamGridDB", "https://www.steamgriddb.com/")));
+        AddGroup("Interface and graphics", ".NET, Avalonia, SkiaSharp, HarfBuzzSharp, MicroCom.Runtime, Tmds.DBus.Protocol and System.Numerics.Tensors (MIT). Lucide icons (ISC) include work from Feather (MIT). ANGLE uses a BSD licence.");
+        AddGroup("Artwork processing", "Magick.NET and Depth Anything V2 Small (Apache 2.0), ImageMagick (ImageMagick License), ONNX Runtime (MIT) and Microsoft DirectML (Microsoft licence).");
+        AddGroup("Web and downloads", "Avalonia WebView, MonoTorrent, Mono.Nat and ReusableTasks (MIT), Markdig (BSD-2-Clause), Microsoft Edge WebView2 SDK (BSD) and uBlock Origin Lite (GPLv3).");
+        AddGroup("Audio and archives", "NAudio, NVorbis, Concentus.Oggfile and SharpCompress (MIT), Concentus and Opus (BSD), and Lzma.Net (0BSD). Optional audio imports use yt-dlp and FFmpeg.");
+        AddGroup("Services and integrations", "GitHub hosts releases, Inno Setup builds the installer and Supabase supports social features. Integrations include SteamDB, Ko-fi, qBittorrent, Google, DuckDuckGo and Startpage.");
+        AddGroup("Optional mods", "Loosey Launcher can manage OptiScaler, REFramework, ReShade, RenoDX and Special K. Each project sets its own licence terms.");
+        credits.Children.Add(Actions(ActionButton("Save licence notices", async () => await SaveLicenceNotices()),
+            Site("Depth model", "https://huggingface.co/onnx-community/depth-anything-v2-small"),
+            Site("uBlock Origin Lite", "https://github.com/uBlockOrigin/uBOL-home")));
+        return Section("Third-party licences and attributions", credits);
+
+        void AddGroup(string title, string text)
+        {
+            credits.Children.Add(new StackPanel { Spacing = 3, Children = { Label(title), Label(text, muted: true) } });
+        }
+
+        Button Site(string title, string url) => ActionButton(title, () => _ = OpenProjectPage(url, title), "quiet");
+    }
+
+    private static string LicenceNotices()
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var assembly in new[] { typeof(Launcher).Assembly, typeof(SymbolIcon).Assembly })
+        {
+            foreach (var name in assembly.GetManifestResourceNames().Order(StringComparer.Ordinal))
+            {
+                if (!name.EndsWith(".LICENSE.txt", StringComparison.OrdinalIgnoreCase) &&
+                    !name.EndsWith(".NOTICE.txt", StringComparison.OrdinalIgnoreCase) &&
+                    !name.EndsWith(".Notices.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+                text.AppendLine(name).AppendLine().AppendLine(reader.ReadToEnd()).AppendLine();
+            }
+        }
+        return text.ToString();
+    }
+
+    private async Task SaveLicenceNotices()
+    {
+        try
+        {
+            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save licence notices",
+                SuggestedFileName = "Loosey Launcher licences.txt",
+                DefaultExtension = "txt",
+                FileTypeChoices = [FilePickerFileTypes.TextPlain]
+            });
+            if (file == null) return;
+            var notices = LicenceNotices();
+            await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek) stream.SetLength(0);
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(notices);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            await Notice("Could not save licence notices", error.Message);
+        }
     }
 
     private static Grid PreferenceRow(string title, Control control, string? description = null)
@@ -741,7 +812,8 @@ internal sealed partial class Launcher
 
     private Button BuildChoicePicker<T>(string title, IEnumerable<T> choices, T current, Func<T, string> format, Func<T, bool> select,
         bool textSearch = false, bool wrapLabel = false, Action<T, Action<T>>? editCustom = null, bool textOnly = false,
-        Func<T, string>? currentLabel = null, Func<T, Control>? choiceIcon = null)
+        Func<T, string>? currentLabel = null, Func<T, Control>? choiceIcon = null, Action? addNew = null,
+        TextBlock? availableSpace = null)
     {
         var value = Label("");
         value.VerticalAlignment = VerticalAlignment.Center;
@@ -766,7 +838,7 @@ internal sealed partial class Launcher
         var picker = new Button
         {
             HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "lg", "choice-picker" },
-            Content = textOnly ? value : new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 8, Children = { value, chevron } },
+            Content = textOnly ? value : new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"), ColumnSpacing = 8, Children = { availableSpace == null ? value : WithLibrarySpace(value, availableSpace), chevron } },
             ContextMenu = menu
         };
         if (textOnly)
@@ -784,6 +856,11 @@ internal sealed partial class Launcher
             item.ToggleType = MenuItemToggleType.Radio;
             item.Icon = choiceIcon?.Invoke(choice);
             item.Tag = choice;
+        }
+        if (addNew != null)
+        {
+            if (menu.Items.Count > 0) menu.AddSeparator();
+            menu.AddAction("Add new", () => ApplyAfterClose(addNew), "LG.Icon.Plus");
         }
         if (editCustom != null)
         {
@@ -847,7 +924,7 @@ internal sealed partial class Launcher
         {
             value.Text = currentLabel?.Invoke(current) ?? format(current);
             AutomationProperties.SetHelpText(picker, $"Current value {format(current)}");
-            var items = menu.Items.OfType<MenuItem>();
+            var items = menu.Items.OfType<MenuItem>().Where(item => item.ToggleType == MenuItemToggleType.Radio);
             var selected = items.FirstOrDefault(item => item != customItem && Equals(item.Tag, current)) ?? customItem;
             foreach (var item in items) item.IsChecked = item == selected;
         }

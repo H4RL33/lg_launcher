@@ -45,8 +45,9 @@ internal sealed class RawgClient(HttpClient http)
     internal async Task<Match[]> SearchAsync(string title, string key, CancellationToken token)
     {
         if (String.IsNullOrWhiteSpace(title) || title.Length > 256) return [];
-        var games = await SearchPage("platforms=4&page_size=15&search=" + Uri.EscapeDataString(title.Trim()), key, token);
+        var games = await SearchPage("page_size=40&search=" + Uri.EscapeDataString(title.Trim()), key, token);
         return games.Where(game => game is { Id: > 0 } && !String.IsNullOrWhiteSpace(game.Name))
+            .OrderByDescending(game => String.Equals(game.Name!.Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase))
             .DistinctBy(game => game.Id)
             .Select(game => new Match(new RawgMetadata(game.Id, title, game.Name!, Names(game.Genres), Names(game.Tags)), game.Released))
             .ToArray();

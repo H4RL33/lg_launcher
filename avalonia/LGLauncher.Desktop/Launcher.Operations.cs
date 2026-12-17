@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -186,11 +188,10 @@ internal sealed partial class Launcher
     private Control BuildOperations()
     {
         _footerOperationRows.Clear();
-        var list = new StackPanel { Spacing = 8 };
+        var list = new StackPanel { Spacing = 8, Tag = OpenOperations };
         if (_footerOperations.Count == 0)
         {
             list.Children.Add(Label("No current operations.", muted: true));
-            return list;
         }
         var displayOrder = _footerOperations.Where(operation => !operation.Finished && !operation.QueuedForArchive)
             .Concat(_archiveQueue.Select(item => item.Operation))
@@ -238,7 +239,7 @@ internal sealed partial class Launcher
             Grid.SetColumn(title, 1);
             Grid.SetColumn(actions, 2);
             var row = new StackPanel { Spacing = 5, Children = { top, stage, progress, estimate } };
-            var box = new Border { Padding = new Thickness(10, 6), Child = row, BorderThickness = new Thickness(1) };
+            var box = new Border { Tag = operation, Padding = new Thickness(10, 6), Child = row, BorderThickness = new Thickness(1) };
             box.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
             box.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ControlRadius"));
             list.Children.Add(box);
@@ -271,12 +272,16 @@ internal sealed partial class Launcher
         AutomationProperties.SetHelpText(handle, instructions);
         ToolTip.SetTip(handle, instructions);
         IPointer? pointer = null;
-        Button? highlight = null;
         double startY = 0;
+        int source = -1, target = -1;
+        Border[] rows = [];
 
         handle.AddHandler(PointerPressedEvent, (_, args) =>
         {
-            if (!args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            if (_archiveQueueDragActive || !args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            source = _archiveQueue.FindIndex(item => item.Operation == operation);
+            if (source < 0 || _archiveQueue.Any(item => !_footerOperationRows.ContainsKey(item.Operation))) return;
+            rows = _archiveQueue.Select(item => _footerOperationRows[item.Operation].Surface).ToArray();
             pointer = args.Pointer;
             startY = args.GetPosition(list).Y;
             _archiveQueueDragActive = true;
@@ -287,32 +292,54 @@ internal sealed partial class Launcher
         handle.PointerMoved += (_, args) =>
         {
             if (args.Pointer != pointer) return;
-            var y = args.GetPosition(list).Y;
-            if (Math.Abs(y - startY) < 3) return;
-            var index = ClosestQueueRow(y);
-            if (index == -1) return;
-            highlight?.Classes.Remove("selected");
-            highlight = _footerOperationRows[_archiveQueue[index].Operation].QueueHandle;
-            highlight?.Classes.Add("selected");
+            Preview(args.GetPosition(list).Y - startY);
+            args.Handled = true;
         };
         handle.PointerReleased += (_, args) =>
         {
             if (args.Pointer != pointer || args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
-            var y = args.GetPosition(list).Y;
-            var index = Math.Abs(y - startY) >= 3 ? ClosestQueueRow(y) : -1;
+            Preview(args.GetPosition(list).Y - startY);
+            var index = target;
+            var position = rows[source].Bounds.Y + (rows[source].RenderTransform?.Value.M32 ?? 0);
             args.Pointer.Capture(null);
-            MoveQueuedArchive(operation, index);
+            if (index >= 0)
+            {
+                MoveQueuedArchive(operation, index);
+                UpdateLayout();
+                if (_footerOperationRows.TryGetValue(operation, out var dropped))
+                {
+                    var offset = new Vector(0, position - dropped.Surface.Bounds.Y);
+                    if (Math.Abs(offset.Y) > .5)
+                        AnimateMotion(dropped.Surface, token => ViewMotion.Move(dropped.Surface, offset, token));
+                }
+            }
             args.Handled = true;
         };
         handle.PointerCaptureLost += (_, _) =>
         {
-            highlight?.Classes.Remove("selected");
-            highlight = null;
+            if (pointer == null) return;
+            if (target >= 0)
+            {
+                var lifted = rows[source];
+                lifted.ZIndex = 0;
+                lifted.ClearValue(Border.BackgroundProperty);
+                handle.Classes.Remove("selected");
+                foreach (var row in rows) row.RenderTransform = null;
+            }
+            rows = [];
+            source = target = -1;
             pointer = null;
             _archiveQueueDragActive = false;
+            UpdateArchiveQueuePositions();
         };
         handle.KeyDown += (_, args) =>
         {
+            if (_archiveQueueDragActive)
+            {
+                if (args.Key == Key.Escape) pointer?.Capture(null);
+                args.Handled = true;
+                return;
+            }
             var current = _archiveQueue.FindIndex(item => item.Operation == operation);
             if (current < 0) return;
             var index = args.Key switch
@@ -327,20 +354,52 @@ internal sealed partial class Launcher
         };
         return handle;
 
-        int ClosestQueueRow(double y)
+        void Preview(double delta)
         {
-            var bestDistance = double.PositiveInfinity;
-            var bestIndex = -1;
-            for (var index = 0; index < _archiveQueue.Count; index++)
+            var lifted = rows[source];
+            if (target < 0)
             {
-                if (!_footerOperationRows.TryGetValue(_archiveQueue[index].Operation, out var row) ||
-                    row.Surface.TranslatePoint(default, list) is not { Y: var top }) continue;
-                var distance = Math.Abs(y - (top + row.Surface.Bounds.Height / 2));
-                if (distance >= bestDistance) continue;
-                bestIndex = index;
-                bestDistance = distance;
+                if (Math.Abs(delta) < 3) return;
+                lifted.ZIndex = 1;
+                lifted.Background = this.FindResource("LG.Canvas") as IBrush;
+                handle.Classes.Add("selected");
+                foreach (var row in rows)
+                {
+                    CancelMotion(row);
+                    var shift = new TranslateTransform();
+                    row.RenderTransform = shift;
+                    if (row != lifted && CanAnimate(row))
+                        shift.Transitions = new Transitions
+                        {
+                            new DoubleTransition
+                            {
+                                Property = TranslateTransform.YProperty,
+                                Duration = TimeSpan.FromMilliseconds(155),
+                                Easing = new CubicEaseOut()
+                            }
+                        };
+                }
             }
-            return bestIndex;
+
+            // Layout bounds stay fixed while transforms preview the gap, even when reversing direction.
+            var bounds = lifted.Bounds;
+            var offset = Math.Clamp(delta, rows[0].Bounds.Top - bounds.Top, rows[^1].Bounds.Bottom - bounds.Bottom);
+            ((TranslateTransform)lifted.RenderTransform!).Y = offset;
+            var center = bounds.Center.Y + offset;
+            var next = source;
+            while (next > 0 && center < (rows[next].Bounds.Center.Y + rows[next - 1].Bounds.Center.Y) / 2) next--;
+            while (next + 1 < rows.Length && center > (rows[next].Bounds.Center.Y + rows[next + 1].Bounds.Center.Y) / 2) next++;
+            if (target == next) return;
+            target = next;
+            var gap = bounds.Height + list.Spacing;
+            for (var index = 0; index < rows.Length; index++)
+            {
+                var step = index > source && index <= target ? -1 : index < source && index >= target ? 1 : 0;
+                var position = index == source ? target : index + step;
+                if (index < _archiveQueue.Count && _footerOperationRows.TryGetValue(_archiveQueue[index].Operation, out var row))
+                    row.Stage.Text = $"Queued · {position + 1} of {rows.Length}";
+                if (index != source) ((TranslateTransform)rows[index].RenderTransform!).Y = step * gap;
+            }
         }
     }
 
@@ -348,8 +407,9 @@ internal sealed partial class Launcher
     {
         if (!_footerOperationRows.TryGetValue(operation, out var row)) return;
         var paused = operation.IsPaused && operation.CanCancel;
-        row.Stage.Text = paused ? (operation.ManuallyPaused ? "Paused" : "Paused during gameplay")
-            : operation.ManuallyPaused && operation.CanCancel ? "Pausing…" : operation.Stage;
+        if (!_archiveQueueDragActive || !operation.QueuedForArchive)
+            row.Stage.Text = paused ? (operation.ManuallyPaused ? "Paused" : "Paused during gameplay")
+                : operation.ManuallyPaused && operation.CanCancel ? "Pausing…" : operation.Stage;
         row.Cancel.IsVisible = !operation.Finished;
         row.Cancel.IsEnabled = operation.CanCancel;
         row.Pause.IsVisible = !operation.Finished && operation.RequestPause != null;

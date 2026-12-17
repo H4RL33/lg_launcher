@@ -195,6 +195,8 @@ internal sealed partial class Launcher
                     _ = LoadSteamReviews((int)appId, steamReviews, token);
                 var release = game?.ReleaseDate ?? (location.LocalGame?.MetadataReleaseDate is { } date ? DateOnly.FromDateTime(date) : null);
                 if (release is { } released) details.Children.Add(Label(released.ToString("D", CultureInfo.CurrentCulture), muted: true));
+                if (game?.ReleaseDate == null && release != null && location.LocalGame is { UsesRawg: true, SteamId: <= 0 })
+                    details.Children.Add(RawgLink());
                 if (!string.IsNullOrWhiteSpace(game?.Description)) details.Children.Add(Label(game.Description));
                 details.Children.Add(steamReviews);
                 if (game != null) details.Children.Add(CommunityReviewSummaryView("Loosey reviews", summary));

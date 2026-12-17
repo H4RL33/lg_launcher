@@ -167,8 +167,30 @@ internal sealed class ArtworkDepthFrame : IDisposable
             Math.Abs(pixels[a + 2] - pixels[b + 2]);
     }
 
-    internal ICustomDrawOperation Draw(Rect bounds, Rect crop, Vector shift)
-        => new DepthDraw(bounds, CreateParallaxShader(bounds, crop, shift), Texture(_artwork, bounds, crop));
+    private static readonly Lazy<SKRuntimeEffect> Highlights = new(() => SKRuntimeEffect.CreateShader("""
+        uniform shader source;
+        uniform float strength;
+        half4 main(float2 position) {
+            half4 colour = source.eval(position);
+            float luma = dot(colour.rgb, half3(0.2126, 0.7152, 0.0722)) / max(colour.a, 0.0001);
+            float amount = strength * smoothstep(0.55, 0.85, luma);
+            return half4(mix(colour.rgb, colour.aaa, amount), colour.a);
+        }
+        """, out var error) ?? throw new InvalidOperationException(error));
+
+    internal static SKShader HighlightShader(SKShader source, double strength)
+    {
+        using var uniforms = new SKRuntimeEffectUniforms(Highlights.Value) { ["strength"] = (float)strength };
+        var children = new SKRuntimeEffectChildren(Highlights.Value) { ["source"] = source };
+        return Highlights.Value.ToShader(uniforms, children);
+    }
+
+    internal static ICustomDrawOperation DrawFlat(SKImage image, Rect bounds, Rect crop, double highlights)
+        => new DepthDraw(bounds, null, Texture(image, bounds, crop), highlights);
+
+    internal ICustomDrawOperation Draw(Rect bounds, Rect crop, Vector shift, double highlights = 0)
+        => new DepthDraw(bounds, shift == default ? null : CreateParallaxShader(bounds, crop, shift),
+            Texture(_artwork, bounds, crop), highlights);
 
     internal SKShader CreateParallaxShader(Rect bounds, Rect crop, Vector shift)
     {
@@ -209,7 +231,7 @@ internal sealed class ArtworkDepthFrame : IDisposable
         _artwork.Dispose();
     }
 
-    private sealed class DepthDraw(Rect bounds, SKShader parallax, SKShader flat) : ICustomDrawOperation
+    private sealed class DepthDraw(Rect bounds, SKShader? parallax, SKShader flat, double highlights) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public bool HitTest(Point point) => false;
@@ -220,13 +242,15 @@ internal sealed class ArtworkDepthFrame : IDisposable
             var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
             if (feature == null) return;
             using var lease = feature.Lease();
-            using var paint = new SKPaint { Shader = lease.GrContext != null ? parallax : flat };
+            var source = lease.GrContext != null && parallax != null ? parallax : flat;
+            using var glow = highlights > 0 ? HighlightShader(source, highlights) : null;
+            using var paint = new SKPaint { Shader = glow ?? source };
             lease.SkCanvas.DrawRect(0, 0, (float)bounds.Width, (float)bounds.Height, paint);
         }
 
         public void Dispose()
         {
-            parallax.Dispose();
+            parallax?.Dispose();
             flat.Dispose();
         }
     }

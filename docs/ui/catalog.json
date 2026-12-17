@@ -704,15 +704,20 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Settings.cs",
-      "summary": "Displays update status, version, and build information, followed by formatted notes for the installed release. Also shows the support action and the authorised-use disclosure.",
+      "summary": "Displays update status, version, and build information, followed by formatted notes for the installed release. Groups third-party licences and attributions, links to RAWG, exports bundled notices and discloses LLM usage separately from the authorised-use notice. Also shows the support action.",
       "symbols": [
         "BuildAbout",
+        "BuildAttributions",
+        "SaveLicenceNotices",
         "OpenSupportPage",
         "UsageDisclosure"
       ],
       "related": [
         "pattern.desktop.updates",
         "pattern.desktop.release-notes",
+        "pattern.desktop.rawg",
+        "style.section",
+        "style.button.quiet",
         "pattern.desktop.footer"
       ]
     },
@@ -810,7 +815,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Artwork.cs",
-      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Opt-in Windows GPU parallax refines cached depth edges against artwork colours and eases in motion while preserving the current artwork transform and archived grayscale. Optional Background Reconstruction caches texture matches and falls back to nearby colours behind moving subjects.",
+      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Opt-in Windows GPU parallax refines cached depth edges against artwork colours and eases in motion while preserving the current artwork transform and archived grayscale. The visualiser brightens only highlights on the flat or shifted image. Optional Background Reconstruction caches texture matches and falls back to nearby colours behind moving subjects.",
       "symbols": [
         "ArtworkLayer",
         "UpdateCrop",
@@ -916,6 +921,7 @@
         "Section",
         "Actions",
         "ActionButton",
+        "QuietIconButton",
         "LauncherCommand"
       ],
       "related": [
@@ -939,9 +945,9 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Rawg.cs",
-      "summary": "Pairs protected RAWG key setup with the default genre and tag provider picker and supplies developer, publisher and date details for unmatched titles. Steam stays locked until a valid key is available. Manage metadata opens a searchable PC game picker.",
-      "symbols": ["BuildRawgSettings", "ConfigureRawg", "FindRawgGame"],
-      "related": ["component.modal-dialog", "style.choice-picker", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
+      "summary": "Pairs protected RAWG key setup with the default genre and tag provider picker and supplies developer, publisher and date details for unmatched titles. Steam stays locked until a valid key is available. The RSS-style refresh icon retries interrupted lookups with the saved key. Manage metadata opens a searchable cross-platform game picker. About and views displaying RAWG metadata link to the provider.",
+      "symbols": ["BuildRawgSettings", "ConfigureRawg", "FindRawgGame", "RawgLink"],
+      "related": ["component.modal-dialog", "style.choice-picker", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage", "icon.refresh"]
     },
     {
       "id": "pattern.desktop.steamgriddb",
@@ -950,7 +956,7 @@
       "source": "avalonia/LGLauncher.Desktop/Launcher.SteamGridDb.cs",
       "summary": "Configures a protected key and opens an on-demand artwork chooser with large aspect-aware thumbnails, score and resolution sorting, and a fuzzy title field with a dropdown and keyboard navigation. Exact title matches can load immediately.",
       "symbols": ["BuildSteamGridDbSetting", "ShowSteamGridDbPicker", "SteamGridDbGrid", "SteamGridDbGameSuggestions"],
-      "related": ["component.modal-dialog", "style.choice-picker", "style.rule-suggestion", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage"]
+      "related": ["component.modal-dialog", "style.choice-picker", "style.rule-suggestion", "theme.button", "pattern.desktop.game-media", "pattern.desktop.storage", "icon.refresh"]
     },
     {
       "id": "pattern.desktop.dialogs",
@@ -1060,7 +1066,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Notifications.cs",
-      "summary": "Lists recent launcher events in the footer fly-out with unread emphasis, source-specific navigation, and Mark all as read. Account-scoped share notifications open the original community post or review.",
+      "summary": "Lists recent launcher events in the footer fly-out with unread emphasis, source-specific navigation, and Mark all as read. Row changes share the Operations slide and resize animation within the same account. Account-scoped share notifications open the original community post or review.",
       "symbols": ["BuildNotificationHistory", "MarkNotificationsRead", "OpenNotification"],
       "related": ["pattern.desktop.footer-flyout", "style.button.settings-row"]
     },
@@ -1070,7 +1076,7 @@
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.FooterFlyout.cs",
       "summary": "Anchors the active fly-out above the status bar with uninterrupted slide frames, motion-aware wheel scrolling, light dismissal, and focus restoration.",
-      "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout", "SlideFooterFlyout"],
+      "symbols": ["OpenFooterFlyout", "RefreshFooterFlyout", "CloseFooterFlyout", "SlideFooterFlyout", "AnimateFooterRows"],
       "related": ["component.footer-flyout", "pattern.desktop.footer", "helper.smooth-scroll"]
     },
     {
@@ -1078,8 +1084,8 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
-      "summary": "Shows library scans and archive jobs with progress, quiet symbolic Cancel and Pause or Resume actions where supported, and ETA where available. Archive compression estimates use recent frame throughput. Queued archive rows support drag and keyboard reordering. Successful, failed, and canceled rows expire after a short interval.",
-      "symbols": ["BeginFooterOperation", "BuildOperations", "TrackLibraryScan", "FinishFooterOperation", "PruneExpiredFooterOperations"],
+      "summary": "Shows library scans and archive jobs with progress, quiet symbolic Cancel and Pause or Resume actions where supported, and ETA where available. Archive compression estimates use recent frame throughput. Queued archive rows track the pointer, make space for the drop and support keyboard reordering. New rows slide in and expired results slide out as the list resizes. Reduce Motion makes these changes immediate.",
+      "symbols": ["BeginFooterOperation", "BuildOperations", "BuildArchiveQueueHandle", "TrackLibraryScan", "FinishFooterOperation", "PruneExpiredFooterOperations"],
       "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "helper.lucide-icon-catalog", "style.button.quiet", "style.progress-bar", "icon.operations"]
     },
     {
@@ -1202,7 +1208,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Dialogs.cs",
-      "summary": "Shares game actions across the three-dot menu, game cards, and the artwork menu’s separated More submenu. Cards create the actions and icons when their menu first opens. Offers Archive for eligible installations and Restore for archived games.",
+      "summary": "Shares game actions across the three-dot menu, game cards, and the artwork menu’s separated More submenu. Cards create the actions and icons when their menu first opens. Offers Move game for local installations, Move archive for archives, Archive for eligible installations and Restore for archived games.",
       "symbols": [
         "GameMenu",
         "BuildGameMenu",
@@ -1341,7 +1347,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Storage.cs",
-      "summary": "Lists game and archive libraries with nicknames, path buttons, per-directory usage, automatic discovery and Add and Manage dialogs. Artwork has a settings icon beside the optimization switch, a per-type format, quality and resolution modal, measured savings, a bordered delete action, and SteamGridDB setup. Game metadata provides RAWG configuration and the default source selector.",
+      "summary": "Lists game and archive libraries with nicknames, path buttons, cached per-directory usage with live free space checks, automatic discovery and Add and Manage dialogs. Artwork has a settings icon beside the optimization switch, a per-type format, quality and resolution modal, measured savings, a bordered delete action, and SteamGridDB setup. Game metadata provides RAWG configuration and the default source selector.",
       "symbols": ["BuildStorage", "BuildLibraryDirectorySettings", "AddVolumeUsage", "EditLibrary", "ChangeLibraryPath", "TrySaveLibrary", "ConfigureArtworkOptimization", "StorageVolumeBar", "StorageArchiveVolumeBar", "UpdateArtworkOptimization", "DeleteOptimizedArtwork"],
       "related": ["pattern.desktop.preference-controls", "pattern.desktop.dialogs", "pattern.desktop.mods", "component.modal-dialog", "style.choice-picker", "style.number-input", "icon.settings", "style.section", "style.toggle-switch", "style.button.destructive", "icon.delete", "token.neutral", "token.line"]
     },
@@ -1350,8 +1356,8 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move and accent Restore icon buttons with game-specific tooltips.",
-      "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
+      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. Game and archive moves share a nickname picker filtered by library type with a separate Add new action. The current library uses its nickname. Destination rows show available GiB at the right and submissions check capacity. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move and accent Restore icon buttons with game-specific tooltips.",
+      "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "LibraryDestination", "WithLibrarySpace", "ChooseMoveLibrary", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
       "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "style.game-icon", "style.button.primary", "icon.archive", "icon.move"]
     },
     {
@@ -1902,7 +1908,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.AudioSettings.cs",
-      "summary": "Shares the theme music switch between the title bar and Library settings. The title bar volume follows the artwork accent. Library settings offer loudness presets, playback timing fields, and controls for reverb and artwork response.",
+      "summary": "Shares the theme music switch between the title bar and Library settings. The title bar volume follows the artwork accent. Library settings offer loudness presets, playback timing fields, and controls for reverb and audio-reactive backdrop highlights.",
       "symbols": ["InitializeTitleAudio", "BuildAudioSettings", "BuildAudioSlider", "RefreshThemeVisualizer"],
       "related": ["pattern.desktop.window-caption", "pattern.desktop.preference-controls", "style.audio-slider", "style.number-input", "style.choice-picker"]
     },

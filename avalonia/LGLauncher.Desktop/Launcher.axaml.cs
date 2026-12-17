@@ -70,7 +70,6 @@ internal sealed partial class Launcher : Window
         WindowTitle.Text = Title = $"Loosey Launcher {UpdateFeed.ReleaseTag(UpdateFeed.CurrentVersion)}";
         _store = store;
         _library = library;
-        Click(RawgCredit, () => _ = OpenProjectPage("https://rawg.io/", "RAWG"));
         ApplyRawgSource();
         _steam = new SteamCatalog(store.ArtworkDirectory, CanDecodeSteamArtwork);
         _artworkOptimizer = new ArtworkOptimizer(store.ArtworkDirectory, _steam.ArtworkPublishLock);
@@ -259,6 +258,7 @@ internal sealed partial class Launcher : Window
             _updateInstall?.Cancel();
             _modLifetime.Cancel();
             StopWatchers();
+            StopStorageWatches();
             CancelMotion();
             _tray?.Dispose();
             _windowsNotifications?.Dispose();
@@ -280,6 +280,7 @@ internal sealed partial class Launcher : Window
 
     private void HandleKeys(object? sender, KeyEventArgs args)
     {
+        if (args.Key == Key.Escape && _archiveQueueDragActive) return;
         if (args.Key == Key.Escape && _footerPopup.IsOpen && !_footerFlyoutClosing) { CloseFooterFlyout(); args.Handled = true; return; }
         if (_updateHandoff) { args.Handled = true; return; }
         if (DialogHost.HasModal || _stoppingWebTransfers) return;
@@ -1105,6 +1106,18 @@ internal sealed partial class Launcher : Window
         var row = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
         foreach (var control in controls) row.Children.Add(control);
         return row;
+    }
+
+    private Button QuietIconButton(string name, string icon, Action action)
+    {
+        var button = ActionButton(name, action, "quiet");
+        button.Content = Symbol(icon, 17);
+        button.MinHeight = 32;
+        button.Width = 32;
+        button.Padding = new Thickness(0);
+        AutomationProperties.SetName(button, name);
+        ToolTip.SetTip(button, name);
+        return button;
     }
 
     private static Button ActionButton(string title, Action? action, string? variant = null)
