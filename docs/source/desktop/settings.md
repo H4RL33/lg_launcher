@@ -29,7 +29,7 @@ The main window reuses `RestoreWindow` to restore and activate the launcher when
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Settings.cs`
 
-Appearance → Motion offers **Depth Parallax** as a Windows x64 opt-in under Interactive Artwork Shift. Enabling it prepares the 50 MB depth model. It requires hardware rendering and follows Reduce Motion and Interactive Artwork Shift. Storage's **Optimize fetched artwork** can save disk space independently of the model's bounded input. [Depth artwork pipeline](steam.md#avalonialglauncherdesktopartworkdepthcs)
+Appearance → Motion offers **Depth Parallax** as a Windows x64 opt-in under Interactive Artwork Shift. Enabling it prepares the 50 MB depth model. **Background Reconstruction** defaults off and requires Depth Parallax. It retains the saved choice while overridden and caches the first reconstruction for reuse across restarts. It requires hardware rendering and follows Reduce Motion and Interactive Artwork Shift. Storage's **Optimize fetched artwork** can save disk space independently of the model's bounded input. [Depth artwork pipeline](steam.md#avalonialglauncherdesktopartworkdepthcs)
 
 Renders Appearance, Library, and About. About places release notes for the installed version below the release-channel picker and update controls. The settings code applies font size, interface scale, translucency, and motion to the live shell. Reusable preference rows disable overridden choices, expose the reason, and keep the underlying preference available for restoration. For example, Reduce Motion overrides Interactive Artwork Shift.
 

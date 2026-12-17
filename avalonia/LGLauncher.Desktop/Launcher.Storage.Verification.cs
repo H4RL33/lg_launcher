@@ -14,6 +14,7 @@ internal sealed partial class Launcher
     internal async Task VerifyArtworkOptimization(string preview)
     {
         var root = Path.GetDirectoryName(preview)!;
+        VerifyArtworkDepth(root);
         (Width, Height) = (730, 520);
         Navigate(Page.Storage);
         UpdateLayout();
@@ -92,16 +93,35 @@ internal sealed partial class Launcher
         Require(File.Exists(map) && !File.Exists(old), "Restart discarded a live map or kept an unused Steam download.");
         using (var cached = await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None))
             Require(!Directory.EnumerateFiles(depth, "*.onnx").Any(), "A saved map required a model download.");
+        var layers = Path.ChangeExtension(map, ArtworkDepthCache.Extension);
+        Require(!File.Exists(layers), "Reconstruction ran without opt-in.");
+        using (await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None, reconstruct: true))
+            Require(File.Exists(layers), "Reconstructed artwork was not cached.");
+        var saved = File.ReadAllBytes(layers);
+        var stamp = DateTime.UtcNow.Date.AddDays(-1);
+        File.SetLastWriteTimeUtc(layers, stamp);
+        using (await new ArtworkDepth(depth).LoadAsync(second, true, CancellationToken.None, reconstruct: true))
+            Require(File.GetLastWriteTimeUtc(layers) == stamp, "Archived artwork did not reuse the colour cache.");
+        File.WriteAllBytes(layers, saved[..^1]);
+        using (await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None, reconstruct: true))
+            Require(File.ReadAllBytes(layers).SequenceEqual(saved), "A truncated layer cache was not rebuilt.");
+        var changed = File.ReadAllBytes(map);
+        changed[0] = 1;
+        File.WriteAllBytes(map, changed);
+        using (await new ArtworkDepth(depth).LoadAsync(first, false, CancellationToken.None, reconstruct: true))
+            Require(!File.ReadAllBytes(layers).SequenceEqual(saved), "Reconstruction ignored a changed depth map.");
         game.CustomArtworkId = null;
         game.ThemeMusicFile = null;
         store.Save(library);
         await cleanup.Saved(library);
-        Require(File.Exists(music) && File.Exists(first) && File.Exists(map), "Cleanup broke shared or recovery media.");
+        Require(File.Exists(music) && File.Exists(first) && File.Exists(map) && File.Exists(layers),
+            "Cleanup broke shared or recovery media.");
         shared.CustomLogoId = null;
         shared.CustomArtworkId = null;
         store.Save(library);
         await cleanup.Saved(library);
-        Require(!File.Exists(music) && !File.Exists(map) && File.Exists(first), "Cleanup missed retired audio or depth.");
+        Require(!File.Exists(music) && !File.Exists(map) && !File.Exists(layers) && File.Exists(first),
+            "Cleanup missed retired audio or depth.");
         store.Save(library);
         await cleanup.Saved(library);
         Require(!File.Exists(first) && !File.Exists(second) && File.Exists(unknown), "Cleanup crossed managed filename boundaries.");

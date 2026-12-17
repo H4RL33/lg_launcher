@@ -71,28 +71,7 @@ internal sealed partial class Launcher
         var reduceMotion = Setting<ToggleSwitch>("Reduce Motion");
         var artworkShift = Setting<ToggleSwitch>("Interactive Artwork Shift");
         var artworkDepth = Setting<ToggleSwitch>("Depth Parallax");
-        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
-            "Depth Parallax was enabled without opt-in.");
-        if (ArtworkDepthOverride() == null)
-        {
-            artworkDepth.IsChecked = true;
-            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
-            var artworkDepthSize = (Width, Height);
-            var depthCaptures = Path.GetDirectoryName(preview)!;
-            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
-            {
-                (Width, Height) = (width, height);
-                await Task.Delay(35);
-                ((Control)artworkDepth.Parent!).BringIntoView();
-                UpdateLayout();
-                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
-                UpdateLayout();
-                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
-            }
-            (Width, Height) = artworkDepthSize;
-            await Task.Delay(35);
-            artworkDepth.IsChecked = false;
-        }
+        await VerifyDepthPreferences(artworkDepth, preview);
         var artworkShiftRow = (Grid)artworkShift.Parent!;
         var artworkShiftTrack = artworkShift.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "SwitchKnobBounds");
         var enabledTrack = artworkShiftTrack.Background;
@@ -741,6 +720,47 @@ internal sealed partial class Launcher
         }
     }
 
+    private async Task VerifyDepthPreferences(ToggleSwitch artworkDepth, string preview)
+    {
+        var reconstruction = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Background Reconstruction");
+        Require(!reconstruction.IsEffectivelyEnabled && reconstruction.IsChecked != true &&
+            !_store.Load().Preferences.ReconstructArtworkBackground, "Background reconstruction was not opt-in.");
+        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
+            "Depth Parallax was enabled without opt-in.");
+        if (ArtworkDepthOverride() == null)
+        {
+            artworkDepth.IsChecked = true;
+            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
+            Require(reconstruction.IsEffectivelyEnabled, "Depth Parallax did not enable reconstruction.");
+            reconstruction.IsChecked = true;
+            Require(_store.Load().Preferences.ReconstructArtworkBackground, "Reconstruction was not saved.");
+            var artworkDepthSize = (Width, Height);
+            var depthCaptures = Path.GetDirectoryName(preview)!;
+            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = (width, height);
+                await Task.Delay(200);
+                ((Control)artworkDepth.Parent!).BringIntoView();
+                UpdateLayout();
+                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+                UpdateLayout();
+                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
+            }
+            (Width, Height) = artworkDepthSize;
+            await Task.Delay(200);
+            artworkDepth.IsChecked = false;
+            Require(!reconstruction.IsEffectivelyEnabled && _store.Load().Preferences.ReconstructArtworkBackground,
+                "Disabling Depth Parallax lost the reconstruction preference.");
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+            await Task.Delay(250);
+            Capture(Path.Combine(depthCaptures, "appearance-depth-disabled.png"));
+            artworkDepth.IsChecked = true;
+            reconstruction.IsChecked = false;
+            artworkDepth.IsChecked = false;
+        }
+    }
+
     internal async Task VerifyAppearanceOptions(string preview)
     {
         var folder = Path.GetDirectoryName(preview)!;
@@ -750,6 +770,9 @@ internal sealed partial class Launcher
         ApplyWidgetTheme();
         Navigate(Page.Appearance);
         UpdateLayout();
+        var artworkDepth = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Depth Parallax");
+        await VerifyDepthPreferences(artworkDepth, preview);
         Button Picker(string name) => PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
             AutomationProperties.GetName(button) == name);
         async Task ShowPicker(string name, string file)
