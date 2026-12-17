@@ -41,7 +41,7 @@ internal sealed partial class Launcher
         _library.Games.Add(game);
         Require(BuildGameMenu(game, PlacementMode.Pointer).Items.OfType<MenuItem>().Any(item =>
             Equals(item.Header, "Archive") && item.IsEnabled), "Archive did not support choosing a destination per game.");
-        _library.Preferences.ArchiveDirectory = archives;
+        _library.SetLibraries([new(games, "Installed"), new(archives, "Cold storage", true)]);
         _library.Preferences.ArchiveAlgorithm = ArchiveAlgorithm.ZStandard;
         _library.Preferences.ArchiveEffort = ArchiveEffort.Fast;
         _library.Preferences.ArchiveInPlace = true;
@@ -49,9 +49,9 @@ internal sealed partial class Launcher
         UpdateLayout();
         var outsideDialog = ActiveModDialog!;
         var outsideToggle = ArchiveToggle(outsideDialog);
-        var outsideFolder = ArchiveButton(outsideDialog, "Choose archive folder");
+        var outsideFolder = ArchiveButton(outsideDialog, "Archive in-place folder");
         Require(outsideToggle.IsChecked == true && outsideFolder.IsVisible && !outsideFolder.IsEnabled &&
-            outsideFolder.Content is TextBlock { Text: var fullPath } && fullPath == games &&
+            outsideFolder.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == games) &&
             Equals(ToolTip.GetTip(outsideFolder), games) && ToolTip.GetShowOnDisabled(outsideFolder) &&
             outsideDialog.Body.Children.OfType<CheckBox>().All(choice => choice.IsChecked != true),
             "The options did not show the full in-place path or default to keeping existing mods.");
@@ -59,13 +59,34 @@ internal sealed partial class Launcher
         var dialogHeight = outsideDialog.Bounds.Height;
         outsideToggle.IsChecked = false;
         UpdateLayout();
-        Require(outsideFolder.IsVisible && outsideFolder.IsEnabled && Equals(ToolTip.GetTip(outsideFolder), archives),
-            "Turning off in-place archiving did not return to the configured folder.");
-        Require(outsideFolder.Bounds.Height == destinationHeight && outsideDialog.Bounds.Height == dialogHeight,
+        var library = ArchiveButton(outsideDialog, "Archive library");
+        Require(library.IsEffectivelyVisible && AutomationProperties.GetHelpText(library) == "Current value Cold storage",
+            "Turning off in-place archiving did not return to the named library.");
+        Require(library.Bounds.Height == destinationHeight && outsideDialog.Bounds.Height == dialogHeight,
             "Changing the archive destination shifted the dialog layout.");
-        outsideFolder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await AcceptArchivePicker("Choose where to store the archive");
-        await WaitFor(() => ActiveModDialog == outsideDialog, "The destination picker did not return to Archive.");
+        await WaitFor(() => library.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text?.EndsWith("GiB free") == true),
+            "The archive selector did not show available space.");
+        var libraryMenu = PreferenceMenu(library);
+        library.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => libraryMenu.RevealProgress == 1 && libraryMenu.GetVisualDescendants().OfType<TextBlock>()
+            .Any(label => label.Text?.EndsWith("GiB free") == true), "The dropdown omitted available space.");
+        VerifyMenuTheme(libraryMenu, Path.Combine(root, "library-destinations.png"));
+        libraryMenu.Close();
+        await WaitFor(() => !libraryMenu.IsOpen, "The library menu did not close.");
+        await ChoosePreference(library, "Cold storage");
+        RequireMoveSpace(4096, 4096);
+        try
+        {
+            RequireMoveSpace(4095, 4096);
+            throw new InvalidOperationException("A destination short by one byte was accepted.");
+        }
+        catch (IOException exception) when (exception.Message.Contains("Not enough space")) { }
+        Require(await ConfirmArchiveSpace(4096, 4096), "An exact fit warned unnecessarily.");
+        var lowSpace = ConfirmArchiveSpace(2L << 30, 3L << 30);
+        UpdateLayout();
+        Capture(Path.Combine(root, "archive-space-warning.png"));
+        ArchiveSubmit(ActiveModDialog!, "Archive anyway");
+        Require(await lowSpace, "Low free space blocked archiving after confirmation.");
         ArchiveSubmit(outsideDialog, "Archive");
         Require(await outside == new ArchiveOptions(archives, ArchiveAlgorithm.ZStandard, ArchiveEffort.Fast, false, false) &&
             _library.Preferences.ArchiveInPlace, "The destination override changed the global archive defaults.");
@@ -138,7 +159,7 @@ internal sealed partial class Launcher
         await WaitFor(() => ActiveModDialog == options && AutomationProperties.GetHelpText(memory) == "Current value 1536 MiB",
             "The Archive dialog did not apply the per-game custom budget.");
         var inPlace = ArchiveToggle(options);
-        var destination = ArchiveButton(options, "Choose archive folder");
+        var destination = ArchiveButton(options, "Archive library");
         foreach (var requested in new[] { (730, 645), (1230, 800), (1600, 900) })
         {
             var size = FitVerificationWindow(requested.Item1, requested.Item2);
@@ -151,7 +172,7 @@ internal sealed partial class Launcher
             Capture(Path.Combine(root, $"archive-options-custom-{size.Width}.png"));
             inPlace.IsChecked = true;
             UpdateLayout();
-            Require(destination.Bounds.Height == chooserHeight,
+            Require(ArchiveButton(options, "Archive in-place folder").Bounds.Height == chooserHeight,
                 $"The in-place folder control changed height at width {size.Width}.");
             Capture(Path.Combine(root, $"archive-options-{size.Width}.png"));
         }
@@ -270,15 +291,15 @@ internal sealed partial class Launcher
         var previousArchive = record;
         var archiveBytes = File.ReadAllBytes(previousArchive.File);
         ArchiveButton(PageBody, $"Move archive for {game.Title}").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitFor(() => ActiveModDialog is { } picker && AutomationProperties.GetName(picker) == "Move archive to folder",
-            "Move archive did not open the file picker.");
-        var movePicker = ActiveModDialog!;
-        movePicker.GetVisualDescendants().OfType<TextBox>().Single(field => field.Name == "WebFilesPath").Text = archives;
-        movePicker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "WebFilesGo")
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitFor(() => movePicker.GetVisualDescendants().OfType<TextBox>().Any(field =>
-            field.Name == "LocalPickerPath" && field.Text == archives), "The archive move destination did not load.");
-        await AcceptArchivePicker("Move archive to folder");
+        UpdateLayout();
+        var archiveMove = ActiveModDialog!;
+        var archivePicker = ArchiveButton(archiveMove, "Archive library");
+        Require(archivePicker.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header).SequenceEqual(["Cold storage", "Add new"]),
+            "The archive picker included game destinations or omitted Add new.");
+        await WaitFor(() => archivePicker.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text?.EndsWith("GiB free") == true),
+            "The archive move did not show available space.");
+        Capture(Path.Combine(root, "move-archive.png"));
+        ArchiveSubmit(archiveMove, "Move");
         await WaitFor(() => game.Archive != previousArchive && !_archiveOperation, "The archive did not move.");
         record = previousArchive with { File = Path.Combine(archives, Path.GetFileName(previousArchive.File)) };
         Require(game.Archive == record && !File.Exists(previousArchive.File) && File.ReadAllBytes(record.File).SequenceEqual(archiveBytes) &&
@@ -371,20 +392,62 @@ internal sealed partial class Launcher
         restoreTransaction.Reconcile(committed: true);
 
         await VerifyArchiveMoveRecovery(archives, install, game);
+        var other = Directory.CreateDirectory(Path.Combine(root, "second-games")).FullName;
+        var renderer = Directory.CreateDirectory(Path.Combine(install, "bin")).FullName;
+        var renderExe = Path.Combine(renderer, "render.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), renderExe);
+        var original = Path.Combine(install, "bin", "loader.dll");
+        File.WriteAllText(original, "original");
+        var package = ModPackageStore.Approved(ModProviderId.OptiScaler).Key;
+        var token = CancellationToken.None;
+        await _modTransactions.InstallAsync(new(GameInstallTarget.Capture(install, renderExe),
+            [new("bin/loader.dll", ModFileSnapshot.Read(original)?.Hash, "managed"u8.ToArray(), package.Provider)], [package]), token);
+        var installed = _modTransactions.FindForGame(executable).Single();
+        RefreshManagedGameStatus();
+        var moving = ManageInstalledMove(game);
+        UpdateLayout();
+        var moveGame = ActiveModDialog!;
+        var gamePicker = ArchiveButton(moveGame, "Game library");
+        Require(gamePicker.ContextMenu!.Items.OfType<MenuItem>().Single().Header is "Add new",
+            "Game moves offered the current library or an archive destination.");
+        await SelectPreferenceOption(gamePicker, "Add new");
+        await WaitFor(() => ActiveModDialog != moveGame, "Add new did not open the directory picker.");
+        await PickFixtureDirectory(other);
+        await WaitFor(() => ActiveModDialog is { } add && AutomationProperties.GetName(add) == "Add game library",
+            "The new game library was not offered for naming.");
+        UpdateLayout();
+        var addLibrary = ActiveModDialog!;
+        addLibrary.GetVisualDescendants().OfType<TextBox>().Single().Text = "Second drive";
+        ArchiveSubmit(addLibrary, "Add library");
+        await WaitFor(() => ActiveModDialog == moveGame && moveGame.GetVisualDescendants().OfType<Button>()
+            .Any(button => AutomationProperties.GetHelpText(button) == "Current value Second drive"), "New library not selected.");
+        await WaitFor(() => moveGame.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text?.EndsWith("GiB free") == true),
+            "The destination game library omitted available space.");
+        Require(moveGame.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Installed"),
+            "Move game did not show the current library nickname.");
+        Capture(Path.Combine(root, "move-game.png"));
+        ArchiveSubmit(moveGame, "Move");
+        await moving;
+        var movedPath = Path.Combine(other, "Fixture", "fixture.exe");
+        Require(game.Path == movedPath && !Directory.Exists(install) && File.ReadAllBytes(movedPath).SequenceEqual(payload) &&
+            _store.Load().Games.Single(entry => entry.Id == game.Id).Path == movedPath, "Game move did not preserve the installation.");
+        var moved = _modTransactions.FindForGame(movedPath).Single();
+        Require(game.IsModded && moved.Id == installed.Id && moved.Target.ExePath == Path.Combine(other, "Fixture", "bin", "render.exe") &&
+            !_modTransactions.FindForGame(executable).Any(), "The move lost the managed renderer or left stale ownership.");
+        await _modTransactions.InstallAsync(new(moved.Target,
+            [new("bin/loader.dll", moved.Files.Single().DeployedHash, "updated"u8.ToArray(), package.Provider)],
+            [package], ExistingInstallation: moved.Id, ReplacingPackage: package), token);
+        await MoveInstalledGame(game, Path.GetDirectoryName(movedPath)!, install, copy: true);
+        Require(game.Path == executable && File.ReadAllBytes(executable).SequenceEqual(payload) && !File.Exists(movedPath) &&
+            _store.Load().Games.Single(item => item.Id == game.Id).Path == executable,
+            "Staged installation move failed to verify and retire its source.");
+        var inspection = await _modTransactions.InspectAsync(installed.Id, token);
+        Require(inspection.Installation?.Target.ExePath == renderExe && !inspection.BuildChanged &&
+            inspection.Missing.Length == 0 && inspection.Changed.Length == 0 && File.ReadAllText(original) == "updated",
+            "The copied installation lost its managed update.");
+        await _modTransactions.UninstallAsync(installed.Id, false, token);
+        Require(File.ReadAllText(original) == "original", "Uninstall after moving did not restore the original game file.");
         await GameArchiveVerification.RunAsync(Path.Combine(root, "codecs"), CancellationToken.None);
-
-        async Task AcceptArchivePicker(string name)
-        {
-            Button? choose = null;
-            await WaitFor(() =>
-            {
-                var dialog = ActiveModDialog;
-                if (dialog == null || AutomationProperties.GetName(dialog) != name) return false;
-                choose = dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Use this folder"));
-                return choose.IsEnabled;
-            }, "The archive folder picker did not load the selected folder.");
-            choose!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        }
 
         async Task<ToggleSwitch> ArchiveOwnerToggle()
         {

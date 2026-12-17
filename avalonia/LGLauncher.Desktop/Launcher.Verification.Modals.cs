@@ -69,7 +69,7 @@ internal sealed partial class Launcher
             PressBell();
             Require(IsFooterFlyoutOpen(OpenNotifications) && _page == originalPage,
                 "Opening notification history changed the current page.");
-            Require(StatusFlyout.Content is TextBlock { Text: "No notifications yet." },
+            Require(History().Children.Single() is TextBlock { Text: "No notifications yet." },
                 "An empty notification history did not show its empty state.");
             PressBell();
             Require(!IsFooterFlyoutOpen(OpenNotifications), "The bell did not toggle the empty flyout closed.");
@@ -95,12 +95,20 @@ internal sealed partial class Launcher
         Require(Row("notification-update").Focus(), "The update notification could not receive keyboard focus.");
         var newEntry = new LauncherNotification(LauncherNotificationKind.Rss, "notification-live", "A new Steam Community article",
             "The extended article title and detail wrap inside the launcher notification history when they reach the edge of the card.");
+        var priorMotion = _motion;
+        _motion = true;
         Require(RecordNotifications([newEntry]) && NotificationCount.Text == "5" &&
             IsFooterFlyoutOpen(OpenNotifications) && History().Children.OfType<Button>().Any(row =>
                 AutomationProperties.GetAutomationId(row) == "NotificationHistory.notification-live"),
             "New events did not refresh the open notification flyout and bell.");
         await WaitFor(() => Row("notification-update").IsFocused,
             "The focused notification lost keyboard focus when a new event arrived.");
+        var incoming = Row("notification-live");
+        await WaitFor(() => incoming.Opacity is > 0 and < 1 && incoming.Bounds.Height > 0,
+            "The new notification did not slide into history.");
+        CaptureControl(StatusFlyout, Path.Combine(captures, "notification-row-in.png"));
+        await WaitFor(() => incoming.Opacity == 1, "The new notification did not settle.");
+        _motion = priorMotion;
 
         try
         {

@@ -473,6 +473,7 @@ internal sealed partial class Launcher
         var steamTags = new Button { Content = "Use Steam tags", Classes = { "lg" } };
         steamTags.Click += (_, _) => _ = LoadSteamTags();
         Field(body, "Tags", Beside(tagsField, steamTags));
+        if (game.UsesRawg) body.Children.Add(RawgLink());
         body.Children.Add(tagsStatus);
         var accent = game.CustomAccentColour;
         if (!adding) Field(body, "Accent colour", BuildGameAccentEditor(game, colour => accent = colour));
@@ -858,6 +859,10 @@ internal sealed partial class Launcher
         items.AddAction("Manage metadata", () => _ = ShowGameMetadata(game), "LG.Icon.Artwork");
         var refresh = items.AddAction("Refresh from Steam", () => _ = RefreshGameFromSteam(game), "LG.Icon.Refresh");
         items.AddAction("Add to collection", async () => await ShowCollectionPicker(game), "LG.Icon.Plus");
+        var move = game.WindowsAppId == null && game.SetupTransferId == null
+            ? items.AddAction(game.Archive == null ? "Move game" : "Move archive",
+                () => _ = game.Archive == null ? ManageInstalledMove(game) : ManageArchiveMove(game), "LG.Icon.Move")
+            : null;
         var archive = items.AddAction(game.Archive == null ? "Archive" : "Restore",
             () => _ = ManageGameArchive(game), "LG.Icon.Archive");
         items.AddSeparator();
@@ -870,6 +875,7 @@ internal sealed partial class Launcher
             if (edit != null) edit.IsEnabled = !ArchiveOwnsGame(game);
             refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
             archive.IsEnabled = CanRequestGameArchive(game);
+            if (move != null) move.IsEnabled = ArchiveAvailable(game) && !IsGameArchiveQueued(game);
         }
     }
 

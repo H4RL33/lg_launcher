@@ -190,6 +190,17 @@ internal sealed partial class Launcher
         await AddDirectory("archive", archives, "Cold storage");
         await WaitFor(() => Bars("StorageArchiveVolumeBar") == 1, "Missing archive breakdown.");
         VerifyStorageBars(1536, 3072);
+        Navigate(Page.Settings);
+        Navigate(Page.Storage);
+        UpdateLayout();
+        Require(Bars("StorageVolumeBar") == 1 && Bars("StorageArchiveVolumeBar") == 1,
+            "Reopening Storage waited for a new disk measurement.");
+        VerifyStorageBars(1536, 3072);
+        File.WriteAllBytes(archive, new byte[4096]);
+        await WaitFor(() => _storageBars?.Volumes.Last()?.Archives == 4096,
+            "A resized archive did not invalidate its cached breakdown.");
+        UpdateLayout();
+        VerifyStorageBars(1536, 4096);
         ContentScroll.Offset = default;
         UpdateLayout();
         Capture(preview);

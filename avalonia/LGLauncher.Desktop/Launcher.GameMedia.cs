@@ -52,15 +52,18 @@ internal sealed partial class Launcher
         if (game.WantsRawg)
         {
             var current = Label(game.UsesRawg ? game.Rawg.Name : "No match selected", muted: true);
+            var credit = RawgLink();
+            credit.IsVisible = game.UsesRawg;
             var find = ActionButton("Find on RAWG", async () =>
             {
                 if (await FindRawgGame(game, token) is not { } match || token.IsCancellationRequested) return;
                 selectedRawg = match;
                 current.Text = match.Name;
+                credit.IsVisible = true;
             });
             fields.Children.Add(SettingsActionRow(new StackPanel
             {
-                Spacing = 3, Children = { Label("RAWG genres and tags"), current }
+                Spacing = 3, Children = { Label("RAWG genres and tags"), current, credit }
             }, find));
         }
         dialog.Body.Children.Add(fields);

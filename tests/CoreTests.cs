@@ -22,8 +22,12 @@ internal static class CoreTests
     {
         using var transport = new HttpClient(new RawgFixture());
         var rawg = new RawgClient(transport);
+        var console = await rawg.SearchAsync("Bloodborne", "test-key", CancellationToken.None);
+        Check(console.Length == 2 && console[0].Metadata.Name == "Bloodborne" &&
+            RawgClient.ExactMatch(console, "Bloodborne")?.Id == 10, "RAWG ranks a console game above its expansion");
         var matches = await rawg.SearchAsync("First & Last", "test-key", CancellationToken.None);
         var match = RawgClient.ExactMatch(matches, "FIRST & LAST");
+        Check(matches.First().Metadata.Id == 7, "RAWG ranks the exact title ahead of sequels");
         Check(match?.Id == 7 && match.Genres.SequenceEqual(["Racing"]) && match.Tags.SequenceEqual(["Arcade"]),
             "RAWG picks the unique full title, deduplicates names and filters translated tags");
         Check(RawgClient.ExactMatch(matches.Concat(matches), "First & Last") == null &&
@@ -67,6 +71,13 @@ internal static class CoreTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri!.Query.Contains("search=Bloodborne") && !request.RequestUri.Query.Contains("platforms="))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {"results":[{"id":11,"name":"Bloodborne: The Old Hunters"},{"id":10,"name":"Bloodborne","platforms":[{"platform":{"name":"PlayStation 4"}}]}]}
+                        """)
+                });
             if (request.RequestUri!.AbsolutePath == "/api/games/7")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -76,8 +87,8 @@ internal static class CoreTests
                         """)
                 });
             Check(request.RequestUri is { Scheme: "https", Host: "api.rawg.io", AbsolutePath: "/api/games" } url &&
-                url.Query.Contains("search=First%20%26%20Last") && url.Query.Contains("key=test-key") && url.Query.Contains("platforms=4"),
-                "RAWG scopes title requests to PC and encodes the search term");
+                url.Query.Contains("search=First%20%26%20Last") && url.Query.Contains("key=test-key") && !url.Query.Contains("platforms="),
+                "RAWG searches across platforms and encodes the search term");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""
@@ -605,6 +616,11 @@ internal static class CoreTests
             Check(usage.Launcher == 80 && usage.Assets == 50 && usage.Installed == 55 && usage.Archives == 40 &&
                 usage.Other == 475 && usage.Free == 300,
                 "Volume categories count nested installations and tracked archives once while excluding pending games and unrelated folders");
+            var capacityOnly = ProfileStorage.Measure(profileRoot, gamesDirectory, storageGames,
+                resolveVolume: path => path == storageWatch ? Path.GetPathRoot(path)! : throw new Exception("Unexpected rescan"),
+                measureVolume: _ => (1000, 200), cached: usage);
+            Check(capacityOnly == (usage with { Free = 200, Other = 575 }),
+                "Cached storage refreshes free space without traversing installations again");
             var nestedArchive = new LibraryDirectory(installed, IsArchive: true);
             var parent = ProfileStorage.Measure(profileRoot, gamesDirectory, storageGames, libraries: [gamesDirectory, nestedArchive])!;
             Check(parent.Installed == 55 && parent.Archives == 0 &&

@@ -129,6 +129,8 @@ Library maintenance retires matching active manifests under the mod operation lo
 
 ## `avalonia/LGLauncher.Desktop/Mods/ModTransactions.Archives.cs`
 
+For a [game move](archives.md#avalonialglauncherdesktoplaunchergamemovescs), the service locks out mod writes, rejects pending recovery or conflicting ownership and checks the source folder, renderer build and original backups. It captures the destination folder identity and keeps the same installation ID, relative file paths, dependencies and profile backups. Edited files retain their recorded hashes so inspection can still flag changes. A failed library save restores the previous record.
+
 Serializes game archive operations with mod installation, uninstall, and recovery. A pending mod journal, an overlapping target, or conflicting file ownership blocks archiving. **Keep managed mods** copies the per-game record, rollback files, and saved configurations with the installed game. Restore checks that the record belongs to the original install root, the staged game includes its rendering executable, and the rollback files match their stored hashes. The existing mod verification flow checks the restored build and shared Vulkan layer.
 
 Copying managed mod data into archive staging cooperates with the gameplay pause between chunks. [Game archives](archives.md)
@@ -139,7 +141,7 @@ Copying managed mod data into archive staging cooperates with the gameplay pause
 
 Exercises package validation, catalog refresh and offline fallback, install and removal recovery, and guided eligibility using disposable data. The guided fixture checks stale replacement previews and recovery of a missing game library. The RenoDX fixture verifies Steam and alias matching, rejected index changes, package identity, variant requirements, direct setup and update with an empty RenoDX cache, and selective uninstall. The optional `-Archives` argument supplies the official release files for offline validation, including standard and full add-on ReShade installers. The ReShade fixtures check the extracted payload, API choices, original file restoration, coexistence, selective uninstall, and recovery from an interrupted upgrade. Vulkan fixtures inject a registry substitute to check registration failure, reuse, shared upgrades, external layer protection, and archived settings. [Test harness](../../../tests/Verify-AvaloniaMods.ps1) · [UI verification](verification.md)
 
-The game archive fixture checks that staging preserves edited INIs and verified rollback data, that staged uninstall restores originals and keeps unmanaged files, and that ambiguous changes block removal while the live mod installation stays intact. It also checks that the retired record keeps its saved settings and no longer claims the game's files.
+The game archive fixture checks ownership rollback after a failed move save. It checks that staging preserves edited INIs and verified rollback data, that staged uninstall restores originals and keeps unmanaged files, and that ambiguous changes block removal while the live mod installation stays intact. It also checks that the retired record keeps its saved settings and no longer claims the game's files.
 
 ## `avalonia/LGLauncher.Desktop/Mods/ModRenoDxCatalog.cs`
 

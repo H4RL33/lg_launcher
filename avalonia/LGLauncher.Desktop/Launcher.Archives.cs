@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.Threading;
 using LGLauncher.Components;
@@ -235,12 +236,187 @@ internal sealed partial class Launcher
             Path.GetFileName(path).StartsWith(".loosey-archive-", StringComparison.OrdinalIgnoreCase));
     }
 
+    private static bool SameDirectory(string? first, string? second) =>
+        first != null && second != null && String.Equals(Path.TrimEndingDirectorySeparator(first),
+            Path.TrimEndingDirectorySeparator(second), StringComparison.OrdinalIgnoreCase);
+
+    private static void RequireMoveSpace(long available, long required)
+    {
+        if (required > available)
+            throw new IOException($"Not enough space. This move needs {required / 1073741824d:N2} GiB. " +
+                $"The library has {available / 1073741824d:N2} GiB available.");
+    }
+
+    private Task<bool> ConfirmArchiveSpace(long available, long uncompressed) =>
+        available >= uncompressed ? Task.FromResult(true) : Confirm("Limited archive space",
+            $"The game uses {uncompressed / 1073741824d:N2} GiB before compression. The destination has {available / 1073741824d:N2} GiB free. " +
+            "The archive may still fit. If space runs out, the game will stay installed.", "Archive anyway");
+
+    private static long InstallationBytes(string source, CancellationToken token)
+    {
+        long bytes = 0;
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(source));
+        while (pending.TryPop(out var folder))
+        {
+            token.ThrowIfCancellationRequested();
+            if ((folder.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Folder links are unsupported: " + folder.FullName);
+            foreach (var item in folder.EnumerateFileSystemInfos())
+            {
+                token.ThrowIfCancellationRequested();
+                if (item is DirectoryInfo child) pending.Push(child);
+                else if (item is FileInfo file) bytes = checked(bytes + file.Length);
+            }
+        }
+        return bytes;
+    }
+
+    private static async Task ShowAvailableSpace(TextBlock label, string path)
+    {
+        label.Tag = path;
+        label.Text = "…";
+        try
+        {
+            var bytes = await Task.Run(() => ProfileStorage.AvailableBytes(path));
+            if (Equals(label.Tag, path)) label.Text = $"{bytes / 1073741824d:N1} GiB free";
+        }
+        catch (Exception error) when (IsArchiveError(error))
+        {
+            if (Equals(label.Tag, path)) label.Text = "Unavailable";
+        }
+    }
+
+    private static Grid WithLibrarySpace(Control title, TextBlock space)
+    {
+        space.VerticalAlignment = VerticalAlignment.Center;
+        space.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(space, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12, Children = { title, space } };
+    }
+
+    private Control LibraryDestination(bool archive, string? current, string? preferred, Action<string?> selected)
+    {
+        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var name = archive ? "Archive library" : "Game library";
+        Rebuild(preferred);
+        return host;
+
+        void Rebuild(string? path)
+        {
+            var libraries = _library.Libraries.Where(entry => entry.IsArchive == archive && !SameDirectory(entry.Path, current)).ToArray();
+            var choice = libraries.FirstOrDefault(entry => SameDirectory(entry.Path, path)) ?? libraries.FirstOrDefault();
+            string Title(LibraryDirectory? entry)
+            {
+                if (entry == null) return "Choose library";
+                if (entry.Nickname == null) return entry.Path;
+                return libraries.Count(other => string.Equals(entry.Nickname, other.Nickname, StringComparison.OrdinalIgnoreCase)) == 1
+                    ? entry.Nickname : $"{entry.Nickname} · {entry.Path}";
+            }
+
+            var space = Label("", muted: true);
+            var picker = BuildChoicePicker<LibraryDirectory?>(name, libraries, choice, Title, entry =>
+            {
+                if (entry != null) _ = ShowAvailableSpace(space, entry.Path);
+                ToolTip.SetTip(host, entry?.Path);
+                selected(entry?.Path);
+                return true;
+            }, addNew: () => _ = AddLibrary(), availableSpace: space);
+            foreach (var item in picker.ContextMenu!.Items.OfType<MenuItem>())
+            {
+                if (item.Tag is not LibraryDirectory library) continue;
+                ToolTip.SetTip(item, library.Path);
+                item.HeaderTemplate = new FuncDataTemplate<string>((text, scope) =>
+                {
+                    var label = Label(text ?? "");
+                    label.TextWrapping = TextWrapping.NoWrap;
+                    label.TextTrimming = TextTrimming.CharacterEllipsis;
+                    var free = Label("", muted: true);
+                    _ = ShowAvailableSpace(free, library.Path);
+                    var row = WithLibrarySpace(label, free);
+                    row.Width = Math.Max(190, picker.Bounds.Width - 62);
+                    return row;
+                });
+            }
+            if (choice != null) _ = ShowAvailableSpace(space, choice.Path);
+            host.Content = picker;
+            ToolTip.SetTip(host, choice?.Path);
+            selected(choice?.Path);
+        }
+
+        async Task AddLibrary()
+        {
+            var title = archive ? "Choose archive library directory" : "Choose game library directory";
+            if (await PickLocalPath(title, current ?? preferred) is not { } folder) return;
+            if (_library.Libraries.Any(item => item.IsArchive == archive && SameDirectory(item.Path, folder)))
+            {
+                await Notice("Library already configured", "Select a different folder or choose the library from the list.");
+                return;
+            }
+            await EditLibrary(archive, initialPath: folder);
+            if (_library.Libraries.Any(item => item.IsArchive == archive && SameDirectory(item.Path, folder)))
+                Rebuild(folder);
+        }
+    }
+
+    private async Task<string?> ChooseMoveLibrary(Game game, string source, bool archive)
+    {
+        var dialog = new ModalDialog(archive ? "Move archive" : "Move game", 490);
+        using var lifetime = new CancellationTokenSource();
+        dialog.Closed += (_, _) => lifetime.Cancel();
+        var current = Path.GetDirectoryName(source)!;
+        var location = _library.Libraries.FirstOrDefault(item => item.IsArchive == archive && SameDirectory(current, item.Path))
+            ?? _library.Libraries.FirstOrDefault(item => SameDirectory(current, item.Path));
+        var from = Label(location?.Nickname ?? current);
+        ToolTip.SetTip(from, source);
+        Field(dialog.Body, "Current library", from);
+        var warning = Label("");
+        warning.IsVisible = false;
+        warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
+        string? selected = null;
+        var move = DialogActions(dialog, "Move", null, defaultAction: false);
+        var picker = LibraryDestination(archive, current, null, path =>
+        {
+            selected = path;
+            move.IsEnabled = path != null;
+            warning.IsVisible = false;
+        });
+        Click(move, () => _ = Accept());
+        Field(dialog.Body, archive ? "Archive library" : "Game library", picker);
+        dialog.Body.Children.Add(warning);
+        return await ShowModal(dialog) ? selected : null;
+
+        async Task Accept()
+        {
+            if (selected is not { } directory || !move.IsEnabled) return;
+            move.IsEnabled = picker.IsEnabled = false;
+            var token = lifetime.Token;
+            try
+            {
+                await Task.Run(() =>
+                {
+                    if (archive) RequireMoveSpace(ProfileStorage.AvailableBytes(directory), new FileInfo(source).Length);
+                    else if (!ProfileStorage.SameVolume(source, directory)) RequireMoveSpace(ProfileStorage.AvailableBytes(directory), InstallationBytes(source, token));
+                    else _ = ProfileStorage.AvailableBytes(directory);
+                }, token);
+                if (!token.IsCancellationRequested) dialog.Close(true);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (IsArchiveError(error))
+            {
+                warning.Text = error.Message;
+                warning.IsVisible = true;
+                move.IsEnabled = picker.IsEnabled = true;
+            }
+        }
+    }
+
     private async Task ManageArchiveMove(Game game)
     {
         if (game.Archive is not { } original || !ArchiveAvailable(game)) return;
         try
         {
-            if (await PickLocalPath("Move archive to folder", Path.GetDirectoryName(original.File)) is not { } directory ||
+            if (await ChooseMoveLibrary(game, original.File, archive: true) is not { } directory ||
                 !ArchiveAvailable(game) || game.Archive != original || !_library.Games.Contains(game))
                 return;
             ValidateArchiveDestination(original.InstallRoot, directory);
@@ -281,7 +457,12 @@ internal sealed partial class Launcher
             var journal = new GameArchiveJournal(Guid.NewGuid(), game.Id, destination, false, null, MoveSource: original.File);
             transaction = GameArchiveTransaction.Begin(ArchiveProfile, journal, _modTransactions.GetArchiveInstallationPath);
             var move = transaction;
-            await Task.Run(() => move.CopyMoveAsync(progress, token, pause.CheckpointAsync), token);
+            await Task.Run(async () =>
+            {
+                RequireMoveSpace(ProfileStorage.AvailableBytes(Path.GetDirectoryName(destination.File)!),
+                    new FileInfo(original.File).Length);
+                await move.CopyMoveAsync(progress, token, pause.CheckpointAsync);
+            }, token);
             await pause.CheckpointAsync(token);
             token.ThrowIfCancellationRequested();
             if (!_library.Games.Contains(game) || game.Archive != original)
@@ -400,10 +581,18 @@ internal sealed partial class Launcher
         var effort = DefaultArchiveEffort;
         var memoryMiB = DefaultArchiveMemoryMiB;
         var dialog = new ModalDialog("Archive game", 490);
+        using var lifetime = new CancellationTokenSource();
+        dialog.Closed += (_, _) => lifetime.Cancel();
         var inPlace = CompactToggle(prefs.ArchiveInPlace);
         AutomationProperties.SetName(inPlace, "Archive in place");
-        var chooseFolder = ActionButton("Choose folder", null);
-        ToolTip.SetShowOnDisabled(chooseFolder, true);
+        var beside = ActionButton("", null, "choice-picker");
+        SetArchiveFolderLabel(beside, siblingFolder, "Archive in-place folder");
+        var available = Label("", muted: true);
+        _ = ShowAvailableSpace(available, siblingFolder);
+        beside.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        beside.Content = WithLibrarySpace((TextBlock)beside.Content!, available);
+        beside.IsEnabled = false;
+        ToolTip.SetShowOnDisabled(beside, true);
         var removeMods = new CheckBox { Content = "Remove launcher-managed mods before archiving" };
         var retainRulesWithNewOwner = new CheckBox
         {
@@ -427,7 +616,8 @@ internal sealed partial class Launcher
             BuildArchiveMemoryPicker("Archive memory budget", memoryMiB,
                 selected => { memoryMiB = selected; return true; })));
         dialog.Body.Children.Add(PreferenceRow("Archive in place", inPlace, "Store the archive beside the game folder."));
-        dialog.Body.Children.Add(PreferenceRow("Archive folder", chooseFolder));
+        var folderRow = new Grid { Children = { beside } };
+        Field(dialog.Body, "Archive library", folderRow);
         if (OperatingSystem.IsWindows())
         {
             if (!GameArchiveAccessControl.HasReproducibleOwner(root, directory: true))
@@ -436,8 +626,15 @@ internal sealed partial class Launcher
         }
         if (hasManagedMods) dialog.Body.Children.Add(removeMods);
         dialog.Body.Children.Add(error);
-        var submit = DialogActions(dialog, "Archive", Accept, defaultAction: false);
-        Click(chooseFolder, () => _ = PickArchiveFolder());
+        var submit = DialogActions(dialog, "Archive", null, defaultAction: false);
+        Click(submit, () => _ = Accept());
+        var picker = LibraryDestination(true, null, chosenFolder, path =>
+        {
+            chosenFolder = path;
+            submit.IsEnabled = inPlace.IsChecked == true || path != null;
+            error.IsVisible = false;
+        });
+        folderRow.Children.Add(picker);
         inPlace.IsCheckedChanged += (_, _) => UpdateFolder();
         UpdateFolder();
         return await ShowModal(dialog) ? options : null;
@@ -445,34 +642,38 @@ internal sealed partial class Launcher
         void UpdateFolder()
         {
             var storeBesideGame = inPlace.IsChecked == true;
-            var destination = storeBesideGame ? siblingFolder : chosenFolder;
-            SetArchiveFolderLabel(chooseFolder, destination, "Choose archive folder");
-            AutomationProperties.SetHelpText(chooseFolder, destination ?? "");
-            chooseFolder.IsEnabled = !storeBesideGame;
+            beside.IsVisible = storeBesideGame;
+            picker.IsVisible = !storeBesideGame;
             submit.IsEnabled = storeBesideGame || chosenFolder != null;
             error.IsVisible = false;
         }
 
-        async Task PickArchiveFolder()
-        {
-            if (await PickLocalPath("Choose where to store the archive", chosenFolder ?? siblingFolder) is not { } selected) return;
-            chosenFolder = selected;
-            UpdateFolder();
-        }
-
-        void Accept()
+        async Task Accept()
         {
             var destination = inPlace.IsChecked == true ? siblingFolder : chosenFolder;
-            if (destination == null) return;
+            if (destination == null || !submit.IsEnabled) return;
+            var token = lifetime.Token;
+            submit.IsEnabled = dialog.Body.IsEnabled = false;
             try
             {
                 ValidateArchiveDestination(root, destination);
                 _ = GameArchiveCompression.WorkerCount(algorithm, effort, memoryMiB);
+                var size = await Task.Run(() => InstallationBytes(root, token), token);
+                var free = await Task.Run(() => ProfileStorage.AvailableBytes(destination), token);
+                if (token.IsCancellationRequested) return;
+                if (!await ConfirmArchiveSpace(free, size))
+                {
+                    submit.IsEnabled = dialog.Body.IsEnabled = true;
+                    return;
+                }
+                if (token.IsCancellationRequested) return;
                 options = new(destination, algorithm, effort, removeMods.IsChecked == true, retainRulesWithNewOwner.IsChecked == true, memoryMiB);
                 dialog.Close(true);
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception exception) when (IsArchiveError(exception))
             {
+                submit.IsEnabled = dialog.Body.IsEnabled = true;
                 error.Text = exception.Message;
                 error.IsVisible = true;
             }

@@ -20,7 +20,8 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
     internal readonly record struct GamePaths(string? Executable, string? Archive, bool IsInstalled);
     internal static ProfileStorage? Measure(string profile, LibraryDirectory library, IReadOnlyList<GamePaths> games,
         CancellationToken token = default, Func<string, string>? resolveVolume = null,
-        Func<string, (long Capacity, long Free)>? measureVolume = null, IReadOnlyList<LibraryDirectory>? libraries = null)
+        Func<string, (long Capacity, long Free)>? measureVolume = null, IReadOnlyList<LibraryDirectory>? libraries = null,
+        ProfileStorage? cached = null)
     {
         token.ThrowIfCancellationRequested();
         var watched = Normalize(library.Path);
@@ -32,6 +33,13 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
         try
         {
             var (capacity, free) = measureVolume(volume);
+            // The caller tracks directory changes. Space used by unrelated files can still change between visits.
+            if (cached is { IsPartial: false, Other: > 0 } && free >= 0 && free <= capacity)
+            {
+                var measured = cached.Installed + cached.Archives + cached.Assets + cached.Launcher;
+                if (capacity == measured + cached.Other + cached.Free && capacity - free >= measured)
+                    return cached with { Other = capacity - free - measured, Free = free };
+            }
             var scanner = new StorageScan(volume, mountPoints, resolveVolume, token);
             var nested = new HashSet<string>(PathComparer);
             var nestedGames = new HashSet<string>(PathComparer);
@@ -177,6 +185,22 @@ internal sealed record ProfileStorage(long Installed, long Archives, long Assets
 
     private static string[] MountPoints() =>
         OperatingSystem.IsWindows() ? [] : DriveInfo.GetDrives().Select(drive => drive.Name).ToArray();
+
+    internal static long AvailableBytes(string directory)
+    {
+        if (!Directory.Exists(directory)) throw new IOException("The destination library is unavailable.");
+        if (!OperatingSystem.IsWindows()) return new DriveInfo(VolumeRoot(directory, MountPoints())).AvailableFreeSpace;
+        var path = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+        if (!GetDiskFreeSpaceEx(path, out var available, out _, out _))
+            throw new IOException("Could not check available space in the library.", new Win32Exception(Marshal.GetLastWin32Error()));
+        return available;
+    }
+
+    internal static bool SameVolume(string source, string destination)
+    {
+        var mounts = MountPoints();
+        return PathComparer.Equals(VolumeRoot(source, mounts), VolumeRoot(destination, mounts));
+    }
 
     private static (long Capacity, long Free) ReadCapacity(string volume)
     {

@@ -20,6 +20,108 @@ internal sealed partial class Launcher
     private bool _deletingOptimizedArtwork;
     private event Action? StorageChanged;
 
+    private readonly Dictionary<string, StorageWatch> _storageWatches = new(StringComparer.OrdinalIgnoreCase);
+    private StorageBars? _storageBars;
+    private int _storageRefreshPending;
+
+    private sealed record StorageBars(LibraryDirectory[] Libraries, ProfileStorage.GamePaths[] Games,
+        ProfileStorage?[] Volumes, long[] Versions, long ProfileVersion);
+
+    private sealed class StorageWatch : IDisposable
+    {
+        private readonly FileSystemWatcher _watcher;
+        private long _version;
+        public long Version => Interlocked.Read(ref _version);
+        public bool Failed { get; private set; }
+
+        public StorageWatch(string path, Action changed)
+        {
+            _watcher = new FileSystemWatcher(path)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.Attributes
+            };
+            _watcher.Created += Invalidate;
+            _watcher.Deleted += Invalidate;
+            _watcher.Changed += Invalidate;
+            _watcher.Renamed += Invalidate;
+            _watcher.Error += (_, _) =>
+            {
+                Failed = true;
+                Interlocked.Increment(ref _version);
+                changed();
+            };
+            try { _watcher.EnableRaisingEvents = true; }
+            catch
+            {
+                _watcher.Dispose();
+                throw;
+            }
+
+            void Invalidate(object sender, FileSystemEventArgs args)
+            {
+                Interlocked.Increment(ref _version);
+                changed();
+            }
+        }
+
+        public void Dispose() => _watcher.Dispose();
+    }
+
+    private void StorageFilesChanged()
+    {
+        if (Interlocked.Exchange(ref _storageRefreshPending, 1) != 0) return;
+        Dispatcher.UIThread.Post(() => DispatcherTimer.RunOnce(() =>
+        {
+            Interlocked.Exchange(ref _storageRefreshPending, 0);
+            if (!_closed && _page == Page.Storage) StorageChanged?.Invoke();
+        }, TimeSpan.FromMilliseconds(750)));
+    }
+
+    private void StopStorageWatches()
+    {
+        foreach (var watch in _storageWatches.Values) watch.Dispose();
+        _storageWatches.Clear();
+        _storageBars = null;
+    }
+
+    private async Task WatchStorage(string profile, LibraryDirectory[] libraries, CancellationToken token)
+    {
+        var paths = libraries.Select(entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (libraries.Any(entry => !entry.IsArchive)) paths.Add(profile);
+        foreach (var (path, watch) in _storageWatches.ToArray())
+        {
+            if (paths.Contains(path) && !watch.Failed) continue;
+            watch.Dispose();
+            _storageWatches.Remove(path);
+            _storageBars = null;
+        }
+        foreach (var path in paths)
+        {
+            if (_storageWatches.ContainsKey(path)) continue;
+            try
+            {
+                var watch = await Task.Run(() => new StorageWatch(path, StorageFilesChanged), token);
+                if (token.IsCancellationRequested || _closed)
+                {
+                    watch.Dispose();
+                    token.ThrowIfCancellationRequested();
+                    return;
+                }
+                _storageWatches.Add(path, watch);
+                _storageBars = null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
+                NotSupportedException or System.ComponentModel.Win32Exception)
+            {
+                // Offline or unwatched directories always use a fresh measurement.
+            }
+        }
+    }
+
+    private long StorageVersion(string path) =>
+        _storageWatches.TryGetValue(path, out var watch) && !watch.Failed ? watch.Version : -1;
+
     private void OnFetchedArtwork(string path)
     {
         OnDepthSourceChanged(path);
@@ -275,13 +377,13 @@ internal sealed partial class Launcher
         return SaveLibraries(entries) ? null : "The library could not be saved.";
     }
 
-    private async Task EditLibrary(bool archive, LibraryDirectory? entry = null)
+    private async Task EditLibrary(bool archive, LibraryDirectory? entry = null, string? initialPath = null)
     {
         var type = archive ? "archive library" : "game library";
         var dialog = new ModalDialog((entry == null ? "Add " : "Manage ") + type, 480);
         var nickname = ModalTextField(entry?.Nickname, "Library nickname");
         nickname.MaxLength = 64;
-        var selected = entry?.Path;
+        var selected = entry?.Path ?? initialPath;
         var choose = ActionButton("", null);
         choose.HorizontalAlignment = HorizontalAlignment.Stretch;
         var field = archive ? "Archive library directory" : "Game library directory";
@@ -303,7 +405,7 @@ internal sealed partial class Launcher
         var save = DialogActions(dialog, entry == null ? "Add library" : "Save changes", Accept);
         Click(choose, () => _ = Choose());
         save.IsEnabled = selected != null;
-        dialog.InitialFocus = entry == null ? choose : nickname;
+        dialog.InitialFocus = selected == null ? choose : nickname;
         await ShowModal(dialog);
 
         async Task Choose()
@@ -463,6 +565,23 @@ internal sealed partial class Launcher
             }
         };
 
+        void ShowBars(LibraryDirectory[] libraries, ProfileStorage?[] volumes)
+        {
+            usage.Children.Clear();
+            if (libraries.Length == 0)
+                usage.Children.Add(Label("Add a game library to discover games or an archive library to store them.", muted: true));
+            for (var i = 0; i < libraries.Length; i++)
+            {
+                if (i > 0)
+                {
+                    var divider = new Border { Height = 1 };
+                    divider.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.Line"));
+                    usage.Children.Add(divider);
+                }
+                usage.Children.Add(BuildLibraryDirectorySettings(libraries[i], volumes[i]));
+            }
+        }
+
         bool attached = false, requested = false;
         CancellationTokenSource? measurement = null;
         void RequestMeasurement()
@@ -485,24 +604,29 @@ internal sealed partial class Launcher
                     var gamePaths = _library.Games.Select(game => new ProfileStorage.GamePaths(game.Path, game.Archive?.File,
                         game.Archive == null && game.SetupTransferId == null)).ToArray();
                     var libraries = _library.Libraries.OrderBy(item => item.IsArchive).ToArray();
-                    var result = await Task.Run(() => (Volumes: libraries.Select(entry =>
-                        ProfileStorage.Measure(profile, entry, gamePaths, token, libraries: libraries)).ToArray(),
-                        Savings: _artworkOptimizer.Savings()), token);
+                    var previous = _storageBars;
+                    if (previous != null && (!libraries.SequenceEqual(previous.Libraries) || !gamePaths.SequenceEqual(previous.Games)))
+                        previous = null;
+                    if (previous != null && usage.Children.Count == 1 && usage.Children[0] is TextBlock)
+                        ShowBars(libraries, previous.Volumes);
+
+                    await WatchStorage(profile, libraries, token);
                     if (!attached || token.IsCancellationRequested || requested) continue;
-                    usage.Children.Clear();
-                    if (libraries.Length == 0)
-                        usage.Children.Add(Label("Add a game library to discover games or an archive library to store them.", muted: true));
-                    for (var i = 0; i < libraries.Length; i++)
+                    if (_storageBars != previous) previous = null;
+                    var versions = libraries.Select(entry => StorageVersion(entry.Path)).ToArray();
+                    var profileVersion = StorageVersion(profile);
+                    var volumes = await Task.Run(() => libraries.Select((entry, index) =>
                     {
-                        if (i > 0)
-                        {
-                            var divider = new Border { Height = 1 };
-                            divider.Bind(Border.BackgroundProperty, this.GetResourceObservable("LG.Line"));
-                            usage.Children.Add(divider);
-                        }
-                        usage.Children.Add(BuildLibraryDirectorySettings(libraries[i], result.Volumes[i]));
-                    }
-                    var reduction = result.Savings;
+                        var unchanged = previous != null && versions[index] >= 0 && previous.Versions[index] == versions[index] &&
+                            (entry.IsArchive || profileVersion >= 0 && previous.ProfileVersion == profileVersion);
+                        return ProfileStorage.Measure(profile, entry, gamePaths, token, libraries: libraries,
+                            cached: unchanged ? previous!.Volumes[index] : null);
+                    }).ToArray(), token);
+                    if (!attached || token.IsCancellationRequested || requested) continue;
+                    _storageBars = new StorageBars(libraries, gamePaths, volumes, versions, profileVersion);
+                    ShowBars(libraries, volumes);
+                    var reduction = await Task.Run(() => _artworkOptimizer.Savings(), token);
+                    if (!attached || token.IsCancellationRequested || requested) continue;
                     savings.Text = $"{FormatWebTransferSize(reduction.Reclaimed)} reclaimed · {reduction.Percent:0.#}% reduction";
                     ToolTip.SetTip(savings, $"{reduction.Reclaimed:N0} bytes saved across processed artwork currently in the cache.");
                     delete.IsEnabled = reduction.Reclaimed > 0 && !_deletingOptimizedArtwork;

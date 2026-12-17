@@ -655,6 +655,21 @@ internal static class ModVerification
         File.WriteAllText(ini, "edited INI");
         var installation = service.FindArchiveInstallation(game) ?? throw new InvalidOperationException("No archive mod record found.");
         var keepGame = CopyGame("archive-mod-keep-game");
+        var attemptedSave = false;
+        try
+        {
+            await service.MoveGameAsync(game, keepGame, () => Task.CompletedTask, () =>
+            {
+                attemptedSave = service.FindArchiveInstallation(keepGame) == installation;
+                return false;
+            }, token);
+            throw new InvalidOperationException("A failed library save committed the managed game move.");
+        }
+        catch (IOException) when (attemptedSave)
+        {
+            Require(service.FindArchiveInstallation(game) == installation && service.FindArchiveInstallation(keepGame) == null,
+                "A failed library save left managed ownership at the new location.");
+        }
         var keepRecord = Path.Combine(root, "archive-mod-keep-record");
         await service.WithArchiveLockAsync(() =>
         {

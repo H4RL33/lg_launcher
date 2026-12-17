@@ -194,20 +194,41 @@ internal sealed partial class Launcher
         FinishFooterOperation(operation, "Game archiving canceled.");
         var succeeded = BeginFooterOperation("Successful fixture", "Test", "Working", () => { }, openFlyout: false);
         var failed = BeginFooterOperation("Failed fixture", "Test", "Working", () => { }, openFlyout: false);
+        var previousMotion = _motion;
+        _motion = true;
         var active = BeginFooterOperation("Active fixture", "Test", "Working", () => { }, openFlyout: false);
+        var incoming = _footerOperationRows[active].Surface;
+        await WaitFor(() => incoming.Opacity is > 0 and < 1 && incoming.Bounds.Height > 0,
+            "The new operation did not slide into the list.");
+        Capture(Path.Combine(root, "operations-row-in.png"));
+        await WaitFor(() => incoming.Opacity == 1, "The incoming operation did not settle.");
         FinishFooterOperation(succeeded, "Done", succeeded: true);
         FinishFooterOperation(failed, "Failed");
         var now = Stopwatch.GetTimestamp();
         PruneExpiredFooterOperations(now);
         Require(_footerOperations.Contains(operation) && _footerOperations.Contains(succeeded) && _footerOperations.Contains(failed),
             "Terminal operations did not remain visible briefly.");
+        UpdateLayout();
+        var outgoing = _footerOperationRows[succeeded].Surface;
+        var fullHeight = ((Control)StatusFlyout.Content!).Bounds.Height;
         PruneExpiredFooterOperations(now + (long)(Stopwatch.Frequency * OperationResultLifetime.TotalSeconds));
+        var shrinking = (Control)StatusFlyout.Content!;
+        await WaitFor(() => outgoing.Opacity is > 0 and < 1 && !outgoing.IsEnabled &&
+            shrinking.Bounds.Height < fullHeight && shrinking.Bounds.Height > incoming.Bounds.Height,
+            "The list did not shrink while completed rows slid out.");
+        Capture(Path.Combine(root, "operations-row-out.png"));
+        await WaitFor(() => outgoing.Parent == null, "Cleared operations remained in the list.");
         Require(!_footerOperations.Contains(operation) && !_footerOperations.Contains(succeeded) &&
             !_footerOperations.Contains(failed) && _footerOperations.Contains(active),
             "Expiring finished operations removed an active operation or left a terminal row behind.");
-        CloseFooterFlyout();
+        _motion = false;
         _footerOperations.Remove(active);
         RefreshOperationCount();
+        RefreshFooterFlyout(OpenOperations);
+        Require(StatusFlyout.Content is StackPanel { Children.Count: 1 } empty && empty.Children[0] is TextBlock { Opacity: 1 },
+            "Reduce Motion delayed the empty state.");
+        CloseFooterFlyout();
+        _motion = previousMotion;
     }
 
     private async Task VerifyFooterSlide(string root)
