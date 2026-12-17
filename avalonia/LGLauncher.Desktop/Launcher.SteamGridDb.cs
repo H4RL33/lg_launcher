@@ -38,9 +38,10 @@ internal sealed partial class Launcher
         void RefreshState() => state.Text = ReadSteamGridDbKey() == null ? "API key required" : "API key saved";
     }
 
-    private string? ReadSteamGridDbKey()
+    private string? ReadSteamGridDbKey() => ReadProtectedKey(_library.Preferences.SteamGridDbKeyBlob);
+
+    private static string? ReadProtectedKey(string? blob)
     {
-        var blob = _library.Preferences.SteamGridDbKeyBlob;
         if (!OperatingSystem.IsWindows() || String.IsNullOrEmpty(blob)) return null;
         try
         {

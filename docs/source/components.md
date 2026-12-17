@@ -80,7 +80,7 @@ An artwork or music field can include a labelled second source action and a disp
 
 [Source](../../avalonia/LGLauncher.Components/LauncherMenus.cs)
 
-- **Purpose** — Provides the standard construction path for context menus, actions, destructive styling, separators, and editable text menus. Text editing delegates to the field’s clipboard commands and keeps platform shortcuts and enabled states.
+- **Purpose** — Provides the standard construction path for context menus, actions, destructive styling, separators, and editable text menus. CreateChoice aligns the menu with its trigger and uses the available client space to choose left or right alignment and opening direction. Text editing delegates to the field’s clipboard commands and keeps platform shortcuts and enabled states.
 - **Depends on** — `FrostedContextMenu.cs`, `SymbolIcon.cs`, Avalonia menu/clipboard APIs, and classes defined in `Theme/Inputs.axaml`.
 - **Used by** — Desktop artwork, game, collection, mod cache, and RSS URL menus. Gallery demonstrates button-driven menu use.
 
@@ -88,7 +88,7 @@ An artwork or music field can include a labelled second source action and a disp
 
 [Source](../../avalonia/LGLauncher.Components/FrostedContextMenu.cs)
 
-- **Purpose** — Owns backdrop sampling and the reveal/collapse lifecycle for the launcher menu. Captures a small image of the owning window for frosted glass and releases its snapshot on close. Clips the presenter from the bottom when the popup is placed above its pointer or trigger, and from the top otherwise.
+- **Purpose** — Owns backdrop sampling and the reveal/collapse lifecycle for the launcher menu. The inner viewport subtracts the padding and stroke from the outer radius to keep the curves concentric. Menu highlights use the configured control radius up to half the shorter edge of the rendered row. The menu mirrors the host motion class for 140 ms hover and selection fades. Captures a small image of the owning window for frosted glass and releases its snapshot on close. Checks the native placement and the launcher client bounds before sampling the backdrop. Bottom and pointer menus that would cross the lower edge open above their trigger. The reveal and collapse use the same edge, and the original placement is restored on close. IsPointerPlacement preserves the input source for Home focus handling.
 - **Depends on** — Avalonia popup and bitmap APIs and the shared easing in `ViewMotion.cs`. Its theme in `Inputs.axaml` supplies named template parts. `lg-motion` controls reveal motion. The host's `lg-opaque` or `lg-opaque-context-menus` class turns off the sampled backdrop.
 - **Used by** — `LauncherMenus.Create`, Desktop artwork pointer handling, and menu smoke checks. Hosts should construct it through the shared factory.
 
@@ -96,7 +96,7 @@ An artwork or music field can include a labelled second source action and a disp
 
 [Source](../../avalonia/LGLauncher.Components/FrostedSubmenuItem.cs)
 
-- **Purpose** — Uses the native menu item's nested popup and keyboard navigation. It applies the launcher menu surface, padding and corners, and samples the same blurred window backdrop when context-menu translucency is available.
+- **Purpose** — Uses the native menu item's nested popup and keyboard navigation. It removes the extra Fluent presenter margin and applies the shared menu inset and blurred backdrop. The submenu shares the parent menu's inset radius calculation. The submenu uses the same reveal clip and easing as the parent, aligns its bottom edge with the trigger on overflow, and follows the parent collapse. Reduced motion skips the reveal.
 - **Depends on** — Avalonia's Fluent menu item popup template and the shared backdrop sampler in `FrostedContextMenu.cs`.
 - **Used by** — The More submenu in the Desktop artwork menu.
 
@@ -160,7 +160,7 @@ The `lg-card-progress` variant keeps the shared `lg-progress` sizing and motion 
 
 The `lg-audio-slider` style uses Fluent's Slider interaction and the launcher accent and line brushes for the track and thumb. Desktop uses it for audio effect strength. The `caption-audio` variant matches the speaker button's 26 DIP height so their centres align, and uses a 10 DIP thumb.
 
-- **Purpose** — Defines themed text fields, combo boxes, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. Progress and search result transitions run when the host enables motion.
+- **Purpose** — Defines themed text fields, number spinners, preference rows and picker buttons, colour swatches, toggle motion, tooltips, context menus, and the shared `lg-progress` track. Number step buttons stretch inside a uniform inset on either side of the field. Appearance's list pickers and collection rule picker buttons open the shared context menu. The default accent uses the same trigger styling and opens a modal colour picker. Game search and collection rule suggestions share frame, row, and height transition styles. List items, navigation buttons and menu options fade their backgrounds over 140 ms with motion enabled. Progress and search result transitions run when the host enables motion.
 - **Depends on** — Fluent control templates and named parts, `FrostedContextMenu.cs`, `SymbolIcon.cs`, and the sibling tokens and icons. Desktop supplies runtime font and motion values.
 - **Used by** — Both theme hosts through `Components.axaml`. Consumer views opt in via control classes or the shared factories. When changing a Fluent template selector, verify it against the configured Avalonia version.
 
@@ -170,7 +170,7 @@ Tooltips fit short labels and multiline text independently. Long text wraps with
 
 ## `avalonia/LGLauncher.Components/Theme/Tokens.axaml`
 
-Classic provides the directional gradient through `LG.MainBackground`. Other Desktop colourways replace that brush and the artwork fallback with solid palette colours. `LG.DetailShade` fades the game artwork vertically to the active colourway's solid canvas. The shared small, popup, and modal shadow resources and corner-radius tokens support live overrides from Desktop Appearance settings.
+Classic provides the directional gradient through `LG.MainBackground`. Other Desktop colourways supply palette brushes. Fluent can overlay a tinted canvas on Windows Mica. `LG.SelectionClear` is the transparent endpoint of selection fades and carries the selection hue. `LG.DetailShade` fades the game artwork vertically to the active colourway's solid canvas. The shared small, popup, and modal shadow resources and corner-radius tokens support live overrides from Desktop Appearance settings.
 
 [Source](../../avalonia/LGLauncher.Components/Theme/Tokens.axaml)
 

@@ -81,7 +81,10 @@ internal sealed partial class Launcher
         ShellSurface.LayoutUpdated += (_, _) => UpdateGlassCrop();
         ArtworkHost.PropertyChanged += (_, args) =>
         {
-            if (args.Property == RenderTransformProperty) UpdateGlassCrop();
+            if (args.Property != RenderTransformProperty) return;
+            var transform = ArtworkHost.RenderTransform?.Value ?? Matrix.Identity;
+            _artwork.ShiftDepth(new Vector(transform.M31 / transform.M11, transform.M32 / transform.M22));
+            UpdateGlassCrop();
         };
         ArtworkTools.SaveCommand = new LauncherCommand(() => FinishArtworkMove(true));
         ArtworkTools.CancelCommand = new LauncherCommand(() => FinishArtworkMove(false));
@@ -178,22 +181,13 @@ internal sealed partial class Launcher
         var motion = TransformOperations.CreateBuilder(2);
         motion.AppendScale(scale, scale);
         var shift = new Vector(-x * maxShiftX, -y * maxShiftY);
-        if (_artwork.HasDepth)
-        {
-            _artwork.ShiftDepth(shift);
-            ArtworkHost.Transitions = null;
-        }
-        else
-        {
-            motion.AppendTranslate(shift.X, shift.Y);
-            ArtworkHost.Transitions ??= _artworkParallaxMotion;
-        }
+        motion.AppendTranslate(shift.X, shift.Y);
+        ArtworkHost.Transitions ??= _artworkParallaxMotion;
         ArtworkHost.RenderTransform = motion.Build();
     }
 
     private void ResetArtworkParallax(bool immediate = false)
     {
-        _artwork.ShiftDepth(default);
         if (immediate || !_motion) ArtworkHost.Transitions = null;
         ArtworkHost.RenderTransform = TransformOperations.Identity;
     }
@@ -389,9 +383,14 @@ internal sealed partial class Launcher
         while (ArtworkAccent.Contrast(hover, text) < 4.5)
             hover = ArtworkAccent.Mix(hover, surface, .1);
         var selection = accent.HasValue ? ArtworkAccent.Mix(surface, hover, .85) : Color.Parse(ActiveColourway.Selection);
-        var indicator = ArtworkAccent.ForDarkSurface(color);
+        var indicator = ActiveColourway.Light ? color : ArtworkAccent.ForDarkSurface(color);
+        if (ActiveColourway.Light)
+            while (ArtworkAccent.Contrast(indicator, surface) < 4.5)
+                indicator = ArtworkAccent.Mix(indicator, Colors.Black, .12);
         SetBrush("LG.Accent", indicator);
+        _volumeRail.Color = indicator;
         SetBrush("LG.Selection", selection);
+        SetBrush("LG.SelectionClear", Color.FromArgb(0, selection.R, selection.G, selection.B));
         SetBrush("LG.WebRowContextTint", Color.FromArgb(0x40, indicator.R, indicator.G, indicator.B));
         SetBrush(listSelection, selection);
         SetBrush(listHover, hover);
@@ -672,30 +671,35 @@ internal sealed partial class Launcher
 
     private static Bitmap DesaturateArtwork(Bitmap source) => DesaturateArtwork(source, dim: true);
 
-    private static unsafe WriteableBitmap DesaturateArtwork(Bitmap source, bool dim)
+    private static WriteableBitmap DesaturateArtwork(Bitmap source, bool dim)
     {
         var result = new WriteableBitmap(source.PixelSize, source.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
         try
         {
             using var pixels = result.Lock();
             source.CopyPixels(pixels);
-            for (var y = 0; y < pixels.Size.Height; y++)
-            {
-                var row = (byte*)pixels.Address + y * pixels.RowBytes;
-                for (var x = 0; x < pixels.Size.Width * 4; x += 4)
-                {
-                    var gray = dim
-                        ? (byte)((20 * row[x] + 130 * row[x + 1] + 39 * row[x + 2]) / 256)
-                        : (byte)((18 * row[x] + 183 * row[x + 1] + 55 * row[x + 2]) / 256);
-                    row[x] = row[x + 1] = row[x + 2] = gray;
-                }
-            }
+            DesaturatePixels(pixels.Address, pixels.RowBytes, pixels.Size.Width, pixels.Size.Height, dim);
             return result;
         }
         catch
         {
             result.Dispose();
             throw;
+        }
+    }
+
+    internal static unsafe void DesaturatePixels(IntPtr address, int rowBytes, int width, int height, bool dim)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = (byte*)address + y * rowBytes;
+            for (var x = 0; x < width * 4; x += 4)
+            {
+                var gray = dim
+                    ? (byte)((20 * row[x] + 130 * row[x + 1] + 39 * row[x + 2]) / 256)
+                    : (byte)((18 * row[x] + 183 * row[x + 1] + 55 * row[x + 2]) / 256);
+                row[x] = row[x + 1] = row[x + 2] = gray;
+            }
         }
     }
 
@@ -814,7 +818,9 @@ internal sealed partial class Launcher
     {
         try
         {
-            using var codec = SKCodec.Create(path);
+            using var file = File.OpenRead(path);
+            using var avif = ArtworkOptimizer.DecodeAvif(file);
+            using var codec = SKCodec.Create(avif ?? (Stream)file);
             if (codec == null) return false;
             var source = ReadArtworkDimensions(codec);
             var dimensions = codec.GetScaledDimensions(Math.Min(1f, 420f / Math.Max(source.Width, source.Height)));
@@ -828,7 +834,9 @@ internal sealed partial class Launcher
 
     private static Bitmap ReadBitmap(string path, int maximumWidth, int? maximumHeight = null)
     {
-        using var stream = File.OpenRead(path);
+        using var file = File.OpenRead(path);
+        using var avif = ArtworkOptimizer.DecodeAvif(file);
+        var stream = avif ?? (Stream)file;
         SKImageInfo pixels;
         using (var source = new SKManagedStream(stream, disposeManagedStream: false))
         using (var codec = SKCodec.Create(source))
@@ -865,7 +873,9 @@ internal sealed partial class Launcher
     {
         try
         {
-            using var codec = SKCodec.Create(path);
+            using var file = File.OpenRead(path);
+            using var avif = ArtworkOptimizer.DecodeAvif(file);
+            using var codec = SKCodec.Create(avif ?? (Stream)file);
             if (codec == null) return default;
             var pixels = ReadArtworkDimensions(codec);
             var scale = Math.Min(1f, (float)ArtworkFraming.SampleSize / Math.Max(pixels.Width, pixels.Height));
@@ -1066,6 +1076,14 @@ internal sealed partial class Launcher
         public double Radius { get; init; }
         public Bitmap? Picture { get; private set; }
         public Rect Crop { get; private set; } = new(0, 0, 1, 1);
+        private static readonly StyledProperty<double> DepthStrengthProperty =
+            AvaloniaProperty.Register<ArtworkLayer, double>("DepthStrength");
+
+        static ArtworkLayer()
+        {
+            AffectsRender<ArtworkLayer>(DepthStrengthProperty);
+        }
+
         private ArtworkDepthFrame? _depth;
         private Vector _depthShift;
         public bool HasDepth => _depth != null;
@@ -1075,14 +1093,24 @@ internal sealed partial class Launcher
             var old = _depth;
             _depth = frame;
             old?.Dispose();
-            ShiftDepth(default);
+            Transitions = frame == null ? null : new Transitions
+            {
+                new DoubleTransition
+                {
+                    Property = DepthStrengthProperty,
+                    Duration = TimeSpan.FromMilliseconds(145),
+                    Easing = new CubicEaseOut()
+                }
+            };
+            SetValue(DepthStrengthProperty, frame == null ? 0.0 : 1.0);
+            InvalidateVisual();
         }
 
         public void ShiftDepth(Vector shift)
         {
             if (_depthShift == shift) return;
             _depthShift = shift;
-            InvalidateVisual();
+            if (HasDepth) InvalidateVisual();
         }
 
         public void SetPicture(Bitmap? picture)
@@ -1103,7 +1131,7 @@ internal sealed partial class Launcher
             if (Picture == null || Bounds.Width <= 0 || Bounds.Height <= 0) return;
             if (_depth is { } depth && _depthShift != default)
             {
-                context.Custom(depth.Draw(new Rect(Bounds.Size), Crop, _depthShift));
+                context.Custom(depth.Draw(new Rect(Bounds.Size), Crop, _depthShift * GetValue(DepthStrengthProperty)));
                 return;
             }
             var size = Picture.Size;

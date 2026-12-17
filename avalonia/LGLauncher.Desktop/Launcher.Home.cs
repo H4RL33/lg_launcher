@@ -433,7 +433,7 @@ internal sealed partial class Launcher
         menu.Opened += (_, _) =>
         {
             // Avalonia anchors keyboard-invoked context menus below the control, even when the menu's default is Pointer.
-            if (menu.Parent is not Popup { Placement: PlacementMode.Pointer } || !_homePointerMenus.Add(menu) ||
+            if (menu is not FrostedContextMenu { IsPointerPlacement: true } || !_homePointerMenus.Add(menu) ||
                 _homePointerMenus.Count != 1) return;
             _homeMenuFocusScroll = ContentScroll.BringIntoViewOnFocusChange;
             ContentScroll.SetCurrentValue(ScrollViewer.BringIntoViewOnFocusChangeProperty, false);

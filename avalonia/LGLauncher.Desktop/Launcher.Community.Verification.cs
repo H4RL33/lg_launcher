@@ -18,6 +18,49 @@ namespace LGLauncher;
 
 internal sealed partial class Launcher
 {
+    internal async Task VerifyProfileLinks(string preview)
+    {
+        var game = _library.Games.First(item => item.SteamId > 0);
+        var media = new CommunityMedia("image/png", Convert.ToBase64String(FixtureScreenshot()));
+        using var fixture = new CommunityFixture((uint)game.SteamId) { FullPageMedia = media, FullPageLogo = media };
+        using var client = new SocialAccountsClient(new Uri("https://community.fixture/"), fixture);
+        var previous = _socialAccounts;
+        _socialAccounts = client;
+        try
+        {
+            SetSocialSession(new SocialSession { AccessToken = new string('a', 64), ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) });
+            SetSocialProfile(new SocialProfile("Local Player", "", "794835217", new EntityTagHeaderValue("\"fixture\"")), null);
+            OpenCommunityProfile(Guid.NewGuid());
+            const string title = "Active in these communities";
+            await WaitFor(() => PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Any(section => Equals(section.Header, title)), "The fixture profile did not show community links.");
+            var activity = PageBody.GetVisualDescendants().OfType<HeaderedContentControl>().Single(section => Equals(section.Header, title));
+            foreach (var width in new[] { 730, 1080 })
+            {
+                (Width, Height) = (width, 610);
+                await Task.Delay(200);
+                activity.BringIntoView();
+                await Task.Delay(200);
+                UpdateLayout();
+                var heading = activity.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == title);
+                var links = activity.GetVisualDescendants().OfType<Button>().ToArray();
+                Require(links.Length == 3, "Missing community links.");
+                foreach (var link in links)
+                {
+                    var icon = link.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("lg-game-icon"));
+                    var caption = link.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == AutomationProperties.GetName(link));
+                    Require(icon.TranslatePoint(default, heading) is { } origin && Math.Abs(origin.X) < 1 &&
+                        Equals(caption.Foreground, heading.Foreground), "Community link inset or text colour differs from the heading.");
+                }
+                Capture(width == 730 ? preview : Path.Combine(Path.GetDirectoryName(preview)!, "profile-links-columns.png"));
+            }
+        }
+        finally
+        {
+            SetSocialSession(null);
+            _socialAccounts = previous;
+        }
+    }
+
     private async Task VerifyCommunityHub(string captures, (int Width, int Height)[] sizes)
     {
         if (!OperatingSystem.IsWindows()) return;
