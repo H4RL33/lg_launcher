@@ -784,9 +784,84 @@ internal sealed partial class Launcher
             VerifyDepthSilhouette(width, captures, archived: false);
             VerifyDepthSilhouette(width, captures, archived: true);
         }
+        VerifyDepthSilhouette(320, captures, archived: false, offset: 1);
+        VerifyDepthSilhouette(320, captures, archived: false, offset: -1);
+        VerifyDepthSilhouette(320, captures, archived: false, offset: 1, reconstruct: true);
+        VerifyDepthSilhouette(320, captures, archived: true, offset: -1, reconstruct: true);
+        VerifyReconstructedOutline();
+        VerifyTextureMatching();
     }
 
-    private static void VerifyDepthSilhouette(int width, string captures, bool archived)
+    private static void VerifyTextureMatching()
+    {
+        const int width = 128;
+        const int height = 96;
+        var map = new byte[width * height];
+        var distance = new byte[map.Length];
+        using var plate = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var i = y * width + x;
+                map[i] = x >= 64 ? byte.MaxValue : (byte)0;
+                distance[i] = (byte)(x >= 64 ? x - 63 : 64 - x);
+                plate.SetPixel(x, y, x >= 64 ? SKColors.Magenta : SKColors.Teal);
+            }
+        }
+        var original = plate.GetPixelSpan().ToArray();
+        ArtworkTextureFill.Apply(plate, map, distance, CancellationToken.None);
+        Require(plate.GetPixelSpan().SequenceEqual(original), "A flat region lost its neighbour fill.");
+        for (var y = 0; y < height; y++)
+        {
+            var stripe = y % 12 < 6 ? SKColors.Black : SKColors.White;
+            for (var x = 0; x < 64; x++) plate.SetPixel(x, y, stripe);
+        }
+        ArtworkTextureFill.Apply(plate, map, distance, CancellationToken.None);
+        Require(plate.GetPixel(66, 49).Red < 20 && plate.GetPixel(66, 55).Green > 235 &&
+            plate.GetPixel(90, 49) == SKColors.Magenta, "Texture matching did not respect the pattern or fill radius.");
+    }
+
+    private static void VerifyReconstructedOutline()
+    {
+        const int width = 96;
+        const int height = 48;
+        using var artwork = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var scene = new SKCanvas(artwork);
+        using var paint = new SKPaint();
+        for (var x = 0; x < width; x++)
+        {
+            paint.Color = new SKColor(40, 90, (byte)(x * 2));
+            scene.DrawRect(x, 0, 1, height, paint);
+        }
+        // The depth estimate misses a thin projection on the subject's left edge.
+        paint.Color = SKColors.Orange;
+        scene.DrawRect(40, 0, 56, height, paint);
+        scene.DrawRect(36, 22, 4, 4, paint);
+        var map = new byte[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            Array.Fill(map, byte.MaxValue, y * width + 40, 56);
+        }
+        using var frame = new ArtworkDepthFrame(artwork, map, new SKSizeI(width, height), reconstruct: true);
+        using var result = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(result);
+        foreach (var shift in new[] { -8, 8 })
+        {
+            using var shader = frame.CreateParallaxShader(new Rect(0, 0, width, height),
+                new Rect(0, 0, 1, 1), new Vector(shift, 0));
+            using var brush = new SKPaint { Shader = shader };
+            canvas.DrawPaint(brush);
+            Require(result.GetPixel(36, 23) == SKColors.Orange, "Reconstruction clipped a thin outline.");
+            Require(result.GetPixel(35, 23).Red == 40, "The fill copied subject colour into the background.");
+            if (shift < 0)
+                Require(Math.Abs(result.GetPixel(39, 10).Blue - 65) <= 1,
+                    "The foreground dragged the adjacent background along with it.");
+        }
+    }
+
+    private static void VerifyDepthSilhouette(int width, string captures, bool archived, int offset = 0,
+        bool reconstruct = false)
     {
         const int height = 64;
         var left = width / 4 * 2 - 32;
@@ -804,8 +879,9 @@ internal sealed partial class Launcher
             scene.DrawRect(left, 0, right - left, height, paint);
         }
         var map = new byte[width / 2];
-        Array.Fill(map, byte.MaxValue, left / 2, (right - left) / 2);
-        using var depth = new ArtworkDepthFrame(artwork, map, new SKSizeI(map.Length, 1), archived);
+        Array.Fill(map, byte.MaxValue, left / 2 + offset, (right - left) / 2);
+        using var depth = new ArtworkDepthFrame(artwork, map, new SKSizeI(map.Length, 1), archived,
+            reconstruct: reconstruct);
         using var result = new SKBitmap(width, height);
         using var canvas = new SKCanvas(result);
         foreach (var shift in new[] { -8, 0, 8 })
@@ -819,15 +895,20 @@ internal sealed partial class Launcher
             canvas.Restore();
             using var png = result.Encode(SKEncodedImageFormat.Png, 100);
             var name = archived ? "depth-archived" : "depth";
+            if (reconstruct) name += "-reconstructed";
+            if (offset != 0) name += $"-offset-{offset}";
             File.WriteAllBytes(Path.Combine(captures, $"{name}-{width}-{shift}.png"), png.ToArray());
             var center = result.GetPixel(width / 2, height / 2);
             Require(center == (archived ? new SKColor(120, 120, 120) : new SKColor(240, 155, 70)),
                 "Depth rendering changed the archive treatment.");
+            if (shift == 0)
+            {
+                Require(result.GetPixelSpan().SequenceEqual(artwork.GetPixelSpan()),
+                    "Parallax changed stationary artwork.");
+            }
             for (var x = left - 16; x < right + 16; x++)
             {
                 var foreground = x >= left + shift && x < right + shift;
-                // Linear filtering at half resolution can trim one leading pixel.
-                if ((shift < 0 && x == left + shift) || (shift > 0 && x == right + shift - 1)) continue;
                 Require((result.GetPixel(x, height / 2).Red > 100) == foreground,
                     $"Depth silhouette distorted at x={x} with width {width} and shift {shift}.");
             }

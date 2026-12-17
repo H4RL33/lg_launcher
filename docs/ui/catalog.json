@@ -810,7 +810,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Artwork.cs",
-      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Opt-in Windows GPU parallax eases in cached depth maps while preserving the current artwork transform and archived grayscale.",
+      "summary": "Draws the visible crop from size-bounded artwork and supplies glass samples to the shell, search field, and results panel. Opt-in Windows GPU parallax refines cached depth edges against artwork colours and eases in motion while preserving the current artwork transform and archived grayscale. Optional Background Reconstruction caches texture matches and falls back to nearby colours behind moving subjects.",
       "symbols": [
         "ArtworkLayer",
         "UpdateCrop",
