@@ -47,15 +47,41 @@ The profile's `artwork/depth/` directory holds the model and full-image depth ma
 
 ## `avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs`
 
-Uses a Skia shader to sample the display artwork and depth map with the same crop. The host supplies the same eased scale and translation as flat artwork. The shader offsets distant pixels against that translation by up to 80%. It searches from near to far in eight steps to find the visible source pixel, then reflects adjacent background into gaps at steep receding edges. This approximates hidden artwork and depends on the accuracy of the depth boundary. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
+On the background loader, resize the cached map to the decoded artwork dimensions and use the original colours to align steep depth transitions before applying archived grayscale. With Background Reconstruction off, a horizontal and vertical pass limits the depth drop away from near objects to seven byte values per artwork pixel. This lets the adjacent background move with fine outlines and gradually restores relative motion. Only the in-memory texture changes. The model, saved maps and cache keys stay the same.
+
+The audio visualiser applies a luminance mask to the final colour from flat or parallax artwork before the detail shades and controls. It preserves alpha, leaves luma through 0.55 unchanged and smoothly reaches full effect at 0.85. Flat artwork uses a single Skia copy while the effect is active. Replacing the picture, installing depth or stopping the visualiser releases that copy.
+
+Uses a Skia shader to sample the display artwork and depth map with the same crop. The host supplies the same eased scale and translation as flat artwork. The shader offsets distant pixels against that translation by up to 80%. It searches front to back at one eighth of the travel per step. It looks up to twice the travel ahead (16 steps total) to ease the displacement near receding edges when the artwork is scaled down. This avoids reflecting foreground details into gaps, though straight background lines can still bend near silhouettes. The shader draws on the GPU compositor and uses a flat artwork draw on a software surface. Pending draw operations own their shader references so the window can release the frame on navigation.
+
+With Background Reconstruction enabled, the frame builds [two layers](#avalonialglauncherdesktopartworkdepthlayerscs) from the same refined map. The frame owns the additional background texture and the draw operation holds its shader reference. The optional path shares the existing cancellation, archived colours, flat fallback and map cache.
 
 [Depth renderer](../../../avalonia/LGLauncher.Desktop/ArtworkDepthFrame.cs)
+
+## `avalonia/LGLauncher.Desktop/ArtworkDepthLayers.cs`
+
+Builds foreground coverage and separate depth fields for the [parallax frame](#avalonialglauncherdesktopartworkdepthframecs). A split at 110 of 255 identifies near and far regions. The foreground initially expands by seven pixels. In a narrow band at steep depth changes, four alternating sweeps propagate depth from nearby regions along paths of similar colour. A penalty on background spread protects thin details. This uses original colours before any archived grayscale conversion.
+
+The visible outline stays separate from a two-pixel margin that keeps mixed edge colours out of the background fill. Four-connected rings extend the depth of each layer up to 24 pixels across the boundary. The background fill also averages completed diagonal neighbours to reduce streaks. The shader samples the visible outline with linear filtering and caps relative travel at small display sizes to stay inside the fill. The original artwork is unchanged at rest.
+
+After the neighbour fill, [texture matching](#avalonialglauncherdesktopartworktexturefillcs) improves repeated patterns. The [layer cache](#avalonialglauncherdesktopartworkdepthcachecs) skips both stages on a hit. Thin details and textured backgrounds can still show seams because the hidden colour is estimated.
+
+[Layer preparation and shader](../../../avalonia/LGLauncher.Desktop/ArtworkDepthLayers.cs)
+
+## `avalonia/LGLauncher.Desktop/ArtworkTextureFill.cs`
+
+[Texture matching](../../../avalonia/LGLauncher.Desktop/ArtworkTextureFill.cs) runs during layer preparation on a cache miss. Up to three CPU workers search a six-pixel grid along the silhouette for patches with similar visible background. Overlapping matches vote on colour within the existing fill radius. Low contrast, insufficient evidence, poor scores and transparency leave the original neighbour fill in place. The shader and model stay unchanged.
+
+## `avalonia/LGLauncher.Desktop/ArtworkDepthCache.cs`
+
+[Layer cache](../../../avalonia/LGLauncher.Desktop/ArtworkDepthCache.cs) stores a versioned `.layers` file beside each reconstructed `.depth` map in `artwork/depth/maps-v1/`. The source SHA-256 names both files. A compressed payload contains the coverage and depth channels plus the bytewise XOR between the background and decoded artwork. Reads validate the version, dimensions, map hash, compressed size and payload checksum before using fixed-size output buffers. A miss rebuilds only the layers if the map is available. Temporary writes are published by replacement. A read-only cache can still display a generated frame.
+
+The frame uses the colour cache for both archived and active games, applying grayscale after loading. Switching reconstruction off bypasses the cache. [Asset cleanup](#avalonialglauncherdesktopgameassetcleanupcs) retires a background when its last artwork reference disappears. Bump the format version if layer generation changes.
 
 ## `avalonia/LGLauncher.Desktop/GameAssetCleanup.cs`
 
 [Asset cleanup](../../../avalonia/LGLauncher.Desktop/GameAssetCleanup.cs) snapshots managed custom images and theme music at startup. Successful saves add committed imports. Staged imports and original files outside the managed folders are excluded. Removal checks every game, including archived games, and the recovery copy before deleting an unused import. A subsequent save rotates the backup and triggers another check. Inaccessible files can be retried on restart.
 
-The background worker pauses during gameplay. It uses the optimizer's Steam publication lock to retire obsolete numeric downloads and their receipts, preserving fresh community downloads for the session. It checks full SHA-256 filenames in `depth/maps-v1` against custom backdrops, Steam backdrops and fallback headers. A size and modification time cache avoids repeated hashing within a session. Only the current library protects regenerable maps. The shared model stays installed. The worker skips reparse points and leaves unknown filenames alone.
+The background worker pauses during gameplay. It uses the optimizer's Steam publication lock to retire obsolete numeric downloads and their receipts, preserving fresh community downloads for the session. It checks full SHA-256 filenames in `depth/maps-v1` against custom backdrops, Steam backdrops and fallback headers. A size and modification time cache avoids repeated hashing within a session. Only the current library protects regenerable maps and reconstructed layers. The shared model stays installed. The worker skips reparse points and leaves unknown filenames alone.
 
 ## `avalonia/LGLauncher.Desktop/ArtworkOptimizer.cs`
 
@@ -99,7 +125,7 @@ Builds the Manage metadata dialog. It uses the internal file picker for local ba
 
 Artwork imports use the same dimension limits as the desktop artwork decoder and report validation errors in the dialog.
 
-When RAWG applies to the game, Find on RAWG offers a title search. The selected match is staged with the media choices. Save changes commits it with the other edits and restores the previous match if the write fails.
+When RAWG applies to the game, Find on RAWG offers a title search. The current or staged match includes a RAWG link. The selected match is staged with the media choices. Save changes commits it with the other edits and restores the previous match if the write fails.
 
 The four image fields also offer on-demand SteamGridDB browsing. Choosing a result stages its address and attribution in the dialog. Saving downloads the complete image into the same launcher-managed artwork store as a local import and validates it before committing the metadata. Cancelling the dialog discards the pending choices.
 
@@ -116,7 +142,9 @@ The game title sits at the right of the dialog heading and shows the full name o
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Rawg.cs`
 
-Storage → Game metadata validates a personal key against RAWG before storing a Windows DPAPI blob. The desktop disables cookies and redirects. Key entry is masked, errors omit credentials and request URLs, and the launcher links to RAWG in its footer. Removing the key resets the default to Steam. An absent, unreadable or rejected key disables the source selector. Cached matches remain in the profile.
+Storage → Game metadata validates a personal key against RAWG before storing a Windows DPAPI blob. The desktop disables cookies and redirects. Key entry is masked, errors omit credentials and request URLs, and `RawgLink` provides a browser link in About and alongside RAWG metadata on game details, in editors, in search results within Find on RAWG, and on community pages using a local RAWG release date. Removing the key resets the default to Steam. An absent, unreadable or rejected key disables the source selector. Cached matches remain in the profile.
+
+The automatic queue retries timeouts, transport failures and HTTP 5xx responses after two and ten seconds. Detail retries keep a successful title lookup. Cancellation stops pending retries. Bad requests, missing games, unprocessable titles and malformed records skip that title for the current source session. Other failures show a credential-free message. The refresh icon next to Configure uses the Home RSS button style. Its Retry RAWG action resumes the queue with the saved key, except when RAWG has rejected the key and requires configuration.
 
 For non-Steam matches, the queue and manual picker load details by RAWG ID. Cached matches from older profiles can fetch missing details without searching by title again.
 
@@ -193,7 +221,7 @@ Processes the decoded track in streaming buffers. The optional normalization gra
 
 ## `avalonia/LGLauncher.Desktop/Launcher.Genres.cs`
 
-Coordinates automatic Steam genre backfill, parses commas in genre entry fields, and builds the clickable genre chips on game details. Each pass plans one request per eligible Steam App ID. It saves completed results in batches of up to eight IDs and checks the current library before each write so manual edits, rematches, and removed games take precedence. Already-collected results are flushed when a pass pauses or the window closes with a clean profile. A successful batch refreshes the relevant view once, and an unsuccessful save restores the profile fields in memory.
+Coordinates automatic Steam genre backfill, parses commas in genre entry fields, and adds attribution for RAWG matches and builds the clickable genre chips on game details. Each pass plans one request per eligible Steam App ID. It saves completed results in batches of up to eight IDs and checks the current library before each write so manual edits, rematches, and removed games take precedence. Already-collected results are flushed when a pass pauses or the window closes with a clean profile. A successful batch refreshes the relevant view once, and an unsuccessful save restores the profile fields in memory.
 
 - **Depends on** the `Game` genre fields and completeness marker, `SteamCatalog.GetGenres`, the background fetch gates and save methods, and named genre and search controls.
 - **Used by** the Steam metadata queue, the game editor and manual Steam refresh, library search, game detail rendering, and metadata verification.

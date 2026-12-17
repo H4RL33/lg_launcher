@@ -1084,12 +1084,44 @@ internal sealed partial class Launcher
             AffectsRender<ArtworkLayer>(DepthStrengthProperty);
         }
 
+        private SKImage? _flatArtwork;
+        private double _highlightStrength;
+        public double HighlightStrength
+        {
+            get => _highlightStrength;
+            set
+            {
+                if (_highlightStrength == value) return;
+                _highlightStrength = value;
+                if (value == 0) ReleaseFlatArtwork();
+                InvalidateVisual();
+            }
+        }
+
+        private void ReleaseFlatArtwork()
+        {
+            _flatArtwork?.Dispose();
+            _flatArtwork = null;
+        }
+
+        private static SKImage CopyArtwork(Bitmap picture)
+        {
+            var size = picture.PixelSize;
+            using var bitmap = new SKBitmap(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var buffer = new LockedFramebuffer(bitmap.GetPixels(), size, bitmap.RowBytes, picture.Dpi,
+                PixelFormat.Bgra8888, AlphaFormat.Premul, () => { });
+            picture.CopyPixels(buffer);
+            bitmap.SetImmutable();
+            return SKImage.FromBitmap(bitmap);
+        }
+
         private ArtworkDepthFrame? _depth;
         private Vector _depthShift;
         public bool HasDepth => _depth != null;
 
         public void SetDepth(ArtworkDepthFrame? frame)
         {
+            ReleaseFlatArtwork();
             var old = _depth;
             _depth = frame;
             old?.Dispose();
@@ -1115,6 +1147,7 @@ internal sealed partial class Launcher
 
         public void SetPicture(Bitmap? picture)
         {
+            ReleaseFlatArtwork();
             Picture = picture;
             InvalidateVisual();
         }
@@ -1129,9 +1162,15 @@ internal sealed partial class Launcher
         public override void Render(DrawingContext context)
         {
             if (Picture == null || Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            if (_depth is { } depth && _depthShift != default)
+            if (_depth is { } depth && (_depthShift != default || HighlightStrength > 0))
             {
-                context.Custom(depth.Draw(new Rect(Bounds.Size), Crop, _depthShift * GetValue(DepthStrengthProperty)));
+                context.Custom(depth.Draw(new Rect(Bounds.Size), Crop, _depthShift * GetValue(DepthStrengthProperty), HighlightStrength));
+                return;
+            }
+            if (HighlightStrength > 0)
+            {
+                _flatArtwork ??= CopyArtwork(Picture);
+                context.Custom(ArtworkDepthFrame.DrawFlat(_flatArtwork, new Rect(Bounds.Size), Crop, HighlightStrength));
                 return;
             }
             var size = Picture.Size;

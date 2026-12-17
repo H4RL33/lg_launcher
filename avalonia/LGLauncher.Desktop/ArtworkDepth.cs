@@ -27,7 +27,8 @@ internal sealed class ArtworkDepth(string directory)
         finally { _gate.Release(); }
     }
 
-    internal async Task<ArtworkDepthFrame> LoadAsync(string path, bool archived, CancellationToken token)
+    internal async Task<ArtworkDepthFrame> LoadAsync(string path, bool archived, CancellationToken token,
+        bool reconstruct = false)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -48,7 +49,8 @@ internal sealed class ArtworkDepth(string directory)
                 SaveMap(mapPath, map, token);
             }
             token.ThrowIfCancellationRequested();
-            return new ArtworkDepthFrame(artwork, map, size, archived);
+            var layers = reconstruct ? Path.ChangeExtension(mapPath, ArtworkDepthCache.Extension) : null;
+            return new ArtworkDepthFrame(artwork, map, size, archived, token, reconstruct, layers);
         }
         finally { _gate.Release(); }
     }

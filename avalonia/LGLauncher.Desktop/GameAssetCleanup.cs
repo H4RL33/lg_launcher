@@ -139,7 +139,9 @@ internal sealed class GameAssetCleanup
         var maps = Path.Combine(directory, "maps-v1");
         if (!ArtworkOptimizer.RegularDirectory(_store.ArtworkDirectory) ||
             !ArtworkOptimizer.RegularDirectory(directory) || !ArtworkOptimizer.RegularDirectory(maps)) return;
-        var unused = Directory.EnumerateFiles(maps, "*.depth").Where(path =>
+        var unused = Directory.EnumerateFiles(maps).Where(path =>
+            (path.EndsWith(".depth", StringComparison.OrdinalIgnoreCase) ||
+             path.EndsWith(ArtworkDepthCache.Extension, StringComparison.OrdinalIgnoreCase)) &&
             Path.GetFileNameWithoutExtension(path) is { Length: 64 } name && name.All(Uri.IsHexDigit))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var sources = new HashSet<string>(backdrops, StringComparer.OrdinalIgnoreCase);
@@ -162,6 +164,7 @@ internal sealed class GameAssetCleanup
                 _digests[path] = entry;
             }
             unused.Remove(Path.Combine(maps, entry.Hash + ".depth"));
+            unused.Remove(Path.Combine(maps, entry.Hash + ArtworkDepthCache.Extension));
         }
         foreach (var path in unused)
         {

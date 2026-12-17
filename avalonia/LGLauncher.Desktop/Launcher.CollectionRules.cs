@@ -98,6 +98,7 @@ internal sealed partial class Launcher
             foreach (var rule in entry.EffectiveRules().OfType<CollectionRule>()) AddRule(rule);
             if (rows.Count == 0) AddRule(null);
             dialog.Body.Children.Add(addRule);
+            if (_library.Games.Any(game => game.UsesRawg)) dialog.Body.Children.Add(RawgLink());
         }
 
         dialog.Body.Children.Add(error);

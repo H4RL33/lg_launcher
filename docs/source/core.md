@@ -14,6 +14,8 @@ These files are linked into the .NET 10 Desktop project. The Windows core fixtur
 
 A packaged Windows game saves the optional `WindowsAppId` (AppUserModelID) and an empty executable path. Existing executable games omit the app ID.
 
+The optional `ReconstructArtworkBackground` preference defaults to false for existing profiles and is omitted when off. It takes effect only during Depth Parallax.
+
 The optional `ArtworkEncodings` preference stores format, quality and resolution preset by Steam artwork folder. The Desktop optimizer supplies defaults for absent or unsupported values.
 
 The optional `Libraries` list stores each directory path, nickname and archive flag. The first folder of each kind supplies the legacy `Folder` and `Preferences.ArchiveDirectory` fields. On first load of an older library, the store imports both paths and distinct external destinations from recorded archives. In-place archives stay with their games. A saved empty list prevents deleted destinations from returning.
@@ -51,6 +53,8 @@ An omitted `Colourway`, `WidgetRadius`, or `WidgetShadowStrength` uses Tokyo Nig
 The optional `DisableSocialTools` preference records when the player turns off Social in Settings. `DisableSocialActivitySharing` records when they turn off presence and per-game activity sharing from Friends. Fresh and existing profiles start with Social enabled and share activity with accepted friends after sign-in. The optional `SocialGameOutbox` stores unsent game milestones scoped to the signed-in account. [Social presence](desktop/social.md#avalonialglauncherdesktoplaunchersocialpresencecs) · [Game activity publisher](desktop/social.md#avalonialglauncherdesktoplaunchersocialgameactivitycs)
 
 ## `src/ProfileStorage.cs`
+
+Library pickers and move checks use the space available to the caller in the target directory. Volume comparisons use mount points for game moves. Callers tracking file changes can supply a complete cached breakdown. The capacity check updates Free and Other without scanning if the drive capacity is unchanged and measured categories still fit. Partial and potentially capacity-clamped results are measured again.
 
 Nested game libraries own their installations. A nested archive library accounts for its tracked archives without hiding installations from the surrounding game library.
 
@@ -171,7 +175,7 @@ Social entries store a recipient key derived from the signed-in account's sharea
 
 [Source](../../src/RawgClient.cs) · [RAWG API](https://rawg.io/apidocs)
 
-Uses an injected HTTP client for key checks and PC title searches. Requests have a 15-second timeout and a 4 MiB response limit. Automatic selection accepts a single case-insensitive full title match in the first 15 results. Results keep the RAWG ID and name, local title, genres and English or language-neutral tags. For games without a Steam ID, the details endpoint supplies developers, publishers and the full ISO release date. The ID must match. TBA and incomplete dates remain unknown. The client deduplicates labels and exposes the release date to distinguish editions in the picker.
+Uses an injected HTTP client for key checks and all-platform title searches. The first 40 results are ordered with exact titles first, retaining the service order within each group. Requests have a 15-second timeout and a 4 MiB response limit. Automatic selection accepts a single case-insensitive full title match in the first 40 results. Results keep the RAWG ID and name, local title, genres and English or language-neutral tags. For games without a Steam ID, the details endpoint supplies developers, publishers and the full ISO release date. The ID must match. TBA and incomplete dates remain unknown. The client deduplicates labels and exposes the release date to distinguish editions in the picker.
 
 `Game.Rawg` stores the last successful match separately from Steam fields. The desktop sets the in-memory mode after reading the protected key. Disabled mode ignores the cache, fallback uses it for titles without a Steam ID and preferred mode uses it for either. Renames invalidate the association. Manual fields take priority for display. Missing RAWG fields fall back to available Steam data. Existing Steam tag rules operate on the selected store tags.
 

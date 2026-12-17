@@ -108,7 +108,7 @@ internal sealed partial class Launcher
                 PreferenceToggle("Reverberation", "Give theme music a sense of space.", prefs.EnableThemeMusicReverb,
                     value => prefs.EnableThemeMusicReverb = value, ApplyThemeAudio, overrideReason: AudioPlatformReason),
                 reverbStrength,
-                PreferenceToggle("Backdrop visualiser", "Brighten the game backdrop in response to the music.",
+                PreferenceToggle("Backdrop visualiser", "Brighten highlights in the game backdrop to the music.",
                     prefs.EnableThemeMusicVisualizer, value => prefs.EnableThemeMusicVisualizer = value, ApplyThemeAudio,
                     overrideReason: VisualizerAvailability),
                 visualizerStrength
@@ -284,9 +284,9 @@ internal sealed partial class Launcher
         {
             var strength = Math.Clamp(prefs.ThemeMusicVisualizerStrength ?? DefaultThemeVisualizerStrength, 0, 100) / 100d;
             var brightness = VisualizerBrightness(_themeMusic.Level, strength);
-            ThemeMusicGlow.Opacity += (brightness - ThemeMusicGlow.Opacity) * .30;
+            _artwork.HighlightStrength += (brightness - _artwork.HighlightStrength) * .30;
         }
-        else ThemeMusicGlow.Opacity = 0;
+        else _artwork.HighlightStrength = 0;
 
         if (_themeMusic.IsPlaying && prefs.EnableThemeMusicVisualizer && !prefs.ReduceMotion)
             _themeVisualizerTimer.Start();

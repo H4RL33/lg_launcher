@@ -16,6 +16,7 @@ internal sealed partial class Launcher
     private CancellationTokenSource? _rawgWork;
     private readonly HashSet<string> _rawgAttempts = new(StringComparer.OrdinalIgnoreCase);
     private string? _rawgError;
+    private event Action? RawgStatusChanged;
 
     private void ApplyRawgSource(bool rejected = false)
     {
@@ -27,14 +28,23 @@ internal sealed partial class Launcher
         var configured = !rejected && !String.IsNullOrWhiteSpace(ReadProtectedKey(prefs.RawgKeyBlob));
         if (!configured) prefs.PreferRawg = false;
         _rawgMode = !configured ? RawgMode.Disabled : prefs.PreferRawg ? RawgMode.Preferred : RawgMode.Fallback;
-        RawgCredit.IsVisible = configured;
         foreach (var game in _library.Games) game.RawgMode = _rawgMode;
+    }
+
+    private Button RawgLink()
+    {
+        var link = ActionButton("Data by RAWG", () => _ = OpenProjectPage("https://rawg.io/", "RAWG"), "quiet");
+        link.HorizontalAlignment = HorizontalAlignment.Left;
+        ToolTip.SetTip(link, "Open rawg.io");
+        return link;
     }
 
     private Control BuildRawgSettings()
     {
         var prefs = _library.Preferences;
         var rows = new StackPanel { Spacing = 12 };
+        rows.AttachedToVisualTree += (_, _) => RawgStatusChanged += Refresh;
+        rows.DetachedFromVisualTree += (_, _) => RawgStatusChanged -= Refresh;
         Refresh();
         return Section("Game metadata", rows);
 
@@ -42,16 +52,25 @@ internal sealed partial class Launcher
         {
             rows.Children.Clear();
             var enabled = _rawgMode != RawgMode.Disabled;
-            var setup = ActionButton("Configure", async () =>
-            {
-                if (await ConfigureRawg()) Refresh();
-            });
+            var setup = ActionButton("Configure", async () => await ConfigureRawg());
             AutomationProperties.SetName(setup, "Configure RAWG");
             var state = _rawgError ?? (enabled ? "API key saved" : "API key required");
+            Control actions = setup;
+            if (enabled && _rawgError != null)
+            {
+                var retry = QuietIconButton("Retry RAWG", "LG.Icon.Refresh", () =>
+                {
+                    _rawgError = null;
+                    Refresh();
+                    _ = QueueRawg();
+                });
+                retry.VerticalAlignment = VerticalAlignment.Center;
+                actions = Actions(retry, setup);
+            }
             rows.Children.Add(SettingsActionRow(new StackPanel
             {
                 Spacing = 3, Children = { Label("RAWG"), Label(state, muted: true) }
-            }, setup));
+            }, actions));
             const string title = "Default metadata source";
             var picker = BuildChoicePicker(title, new[] { false, true }, enabled && prefs.PreferRawg,
                 rawg => rawg ? "RAWG" : "Steam", rawg => enabled &&
@@ -70,6 +89,7 @@ internal sealed partial class Launcher
     private void SourceChanged()
     {
         ApplyRawgSource();
+        RawgStatusChanged?.Invoke();
         RenderSidebar();
         QueueSteamMetadata();
     }
@@ -160,6 +180,7 @@ internal sealed partial class Launcher
         dialog.Body.Children.Add(query);
         dialog.Body.Children.Add(status);
         dialog.Body.Children.Add(results);
+        dialog.Body.Children.Add(RawgLink());
         RawgMetadata? selection = null;
         var search = DialogActions(dialog, "Search", null);
         search.Click += async (_, _) => await Search();
@@ -179,7 +200,7 @@ internal sealed partial class Launcher
             {
                 var matches = await _rawg.SearchAsync(title, key, work.Token);
                 if (work.IsCancellationRequested) return;
-                status.Text = matches.Length == 0 ? "No PC games found. Try another title." : "Choose a game to use its genres and tags.";
+                status.Text = matches.Length == 0 ? "No games found. Try another title." : "Choose a game to use its genres and tags.";
                 foreach (var match in matches)
                 {
                     var name = match.Metadata.Name + (String.IsNullOrWhiteSpace(match.Released) ? "" : $" · {match.Released}");
@@ -222,15 +243,52 @@ internal sealed partial class Launcher
         HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } =>
             "RAWG rejected the API key. Check the key and try again.",
         HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "RAWG request limit reached. Try again later.",
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => "RAWG could not find this game.",
+        HttpRequestException { StatusCode: { } status } => $"RAWG returned HTTP {(int)status}. Try again later.",
+        OperationCanceledException => "RAWG took too long to respond. Try again later.",
+        InvalidDataException or JsonException => "RAWG returned unexpected data.",
         _ => "Could not reach RAWG. Try again later."
     };
 
     private Task QueueRawg() => CanFetch ? FetchRawg() : Task.CompletedTask;
 
     private bool NeedsRawg(Game game) => game.WantsRawg && !String.IsNullOrWhiteSpace(game.Title) &&
-        (game.UsesRawg ? game.SteamId <= 0 && game.Rawg.Details == null :
-            !_rawgAttempts.Contains(game.Title) && (game.SteamId <= 0 || !game.ManualGenres || game.ManualTags == null)) &&
+        !_rawgAttempts.Contains(game.Title) && (game.UsesRawg ? game.SteamId <= 0 && game.Rawg.Details == null :
+            game.SteamId <= 0 || !game.ManualGenres || game.ManualTags == null) &&
         (_rawgMode == RawgMode.Preferred || !_matching.Contains(game)) && _rawgError == null;
+
+    private static bool TemporaryRawgFailure(Exception error) => error is IOException or OperationCanceledException or
+        HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError };
+
+    private async Task<RawgMetadata?> LookupRawg(string title, RawgMetadata? cached, bool details, string key, CancellationToken token)
+    {
+        var match = cached;
+        for (var retry = 0; ; retry++)
+        {
+            try
+            {
+                if (match == null)
+                {
+                    match = RawgClient.ExactMatch(await _rawg.SearchAsync(title, key, token), title);
+                    token.ThrowIfCancellationRequested();
+                    if (match == null) return null;
+                    if (details) await Task.Delay(500, token);
+                }
+                return details ? await _rawg.WithDetailsAsync(match, key, token) : match;
+            }
+            catch (Exception error) when (!token.IsCancellationRequested && retry < 2 && TemporaryRawgFailure(error))
+            {
+                // The network may still be coming online at sign-in. Keep a successful search across detail retries.
+                await Task.Delay(TimeSpan.FromSeconds(retry == 0 ? 2 : 10), token);
+            }
+            catch (Exception error) when (error is JsonException or InvalidDataException or
+                HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity })
+            {
+                // A missing game or malformed record must not disable the provider for the entire library.
+                return null;
+            }
+        }
+    }
 
     private async Task FetchRawg()
     {
@@ -249,31 +307,17 @@ internal sealed partial class Launcher
                 if (next == null) break;
                 var title = next.Title;
                 var cached = next.UsesRawg ? next.Rawg : null;
-                var match = cached;
-                if (match == null)
+                var match = await LookupRawg(title, cached, next.SteamId <= 0, key, token);
+                token.ThrowIfCancellationRequested();
+                if (match == null) _rawgAttempts.Add(title);
+                else
                 {
-                    match = RawgClient.ExactMatch(await _rawg.SearchAsync(title, key, token), title);
-                    token.ThrowIfCancellationRequested();
-                    _rawgAttempts.Add(title);
-                }
-                if (match != null)
-                {
-                    if (next.SteamId <= 0)
-                    {
-                        if (cached == null) await Task.Delay(500, token);
-                        match = await _rawg.WithDetailsAsync(match, key, token);
-                        token.ThrowIfCancellationRequested();
-                    }
                     var entries = _library.Games.Where(game => game.WantsRawg &&
                         (cached == null ? !game.UsesRawg : ReferenceEquals(game.Rawg, cached)) &&
                         String.Equals(game.Title, title, StringComparison.OrdinalIgnoreCase)).ToArray();
                     if (entries.Length > 0)
                     {
-                        if (!SaveRawg(entries, match))
-                        {
-                            _rawgAttempts.Remove(title);
-                            break;
-                        }
+                        if (!SaveRawg(entries, match)) break;
                         changed = true;
                         if (_game != null && entries.Contains(_game) && _page == Page.Game)
                         {
@@ -299,7 +343,8 @@ internal sealed partial class Launcher
                     ApplyRawgSource(rejected: true);
                 _rawgError = RawgMessage(error);
                 Status(_rawgError);
-                if (_page == Page.Storage || _rawgMode == RawgMode.Disabled) Render();
+                RawgStatusChanged?.Invoke();
+                if (_rawgMode == RawgMode.Disabled) Render();
             }
         }
         finally

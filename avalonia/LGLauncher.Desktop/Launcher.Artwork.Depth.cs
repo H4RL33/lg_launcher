@@ -68,7 +68,8 @@ internal sealed partial class Launcher
         try
         {
             var archived = _artworkArchived;
-            var frame = await Task.Run(() => service.LoadAsync(path, archived, request.Token), request.Token);
+            var reconstruct = _library.Preferences.ReconstructArtworkBackground;
+            var frame = await Task.Run(() => service.LoadAsync(path, archived, request.Token, reconstruct), request.Token);
             if (request.IsCancellationRequested || !ReferenceEquals(_artworkDepthRequest, request) ||
                 _closed || _page != Page.Game || ArtworkDepthOverride() != null)
             {

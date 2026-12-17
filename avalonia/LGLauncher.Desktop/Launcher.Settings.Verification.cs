@@ -71,28 +71,7 @@ internal sealed partial class Launcher
         var reduceMotion = Setting<ToggleSwitch>("Reduce Motion");
         var artworkShift = Setting<ToggleSwitch>("Interactive Artwork Shift");
         var artworkDepth = Setting<ToggleSwitch>("Depth Parallax");
-        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
-            "Depth Parallax was enabled without opt-in.");
-        if (ArtworkDepthOverride() == null)
-        {
-            artworkDepth.IsChecked = true;
-            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
-            var artworkDepthSize = (Width, Height);
-            var depthCaptures = Path.GetDirectoryName(preview)!;
-            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
-            {
-                (Width, Height) = (width, height);
-                await Task.Delay(35);
-                ((Control)artworkDepth.Parent!).BringIntoView();
-                UpdateLayout();
-                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
-                UpdateLayout();
-                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
-            }
-            (Width, Height) = artworkDepthSize;
-            await Task.Delay(35);
-            artworkDepth.IsChecked = false;
-        }
+        await VerifyDepthPreferences(artworkDepth, preview);
         var artworkShiftRow = (Grid)artworkShift.Parent!;
         var artworkShiftTrack = artworkShift.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "SwitchKnobBounds");
         var enabledTrack = artworkShiftTrack.Background;
@@ -374,9 +353,19 @@ internal sealed partial class Launcher
                 !text.GetVisualAncestors().OfType<HeaderedContentControl>().Any()) &&
             Grid.GetColumn(SupportButton) > Grid.GetColumn(GameCount), "About or the status line was missing a requested detail.");
         var aboutSections = about.OfType<HeaderedContentControl>().ToArray();
-        Require(aboutSections.Length == 2 && Equals(aboutSections[0].Header, "Version & Updates") &&
+        Require(aboutSections.Length == 4 && Equals(aboutSections[0].Header, "Version & Updates") &&
             aboutSections[1].Header is Grid && AboutText($"Release notes · {releaseTag}") && !about.OfType<TabControl>().Any(),
             "About did not show the installed version's release notes beneath the update controls.");
+        Require(Equals(aboutSections[2].Header, "Third-party licences and attributions") &&
+            Equals(aboutSections[3].Header, "LLM usage") &&
+            about.OfType<Button>().Any(button => Equals(button.Content, "Data by RAWG")) &&
+            about.OfType<TextBlock>().Any(label => label.Text?.Contains("OpenAI") == true),
+            "About did not credit RAWG and disclose LLM usage without an API key.");
+        var notices = LicenceNotices();
+        Require(notices.Contains("Lucide.LICENSE.txt") && notices.Contains("Web.LICENSE.txt") &&
+            notices.Contains("Markdig.LICENSE.txt") && notices.Contains("DirectML.Notices.txt") &&
+            notices.Contains("SharpCompress.LICENSE.txt") && notices.Contains("ThemeAudio.LICENSE.txt"),
+            "The notice export omitted embedded licences.");
         Require(HasReleaseLink(releaseTag) &&
             UpdateFeed.ReleasePage(version).AbsoluteUri == $"https://github.com/H4RL33/lg_launcher/releases/tag/{releaseTag}" &&
             AboutRuns().Any(run => run.FontWeight == FontWeight.Bold && run.Text == "Refresh from Steam") &&
@@ -444,6 +433,16 @@ internal sealed partial class Launcher
                 HasReleaseLink(newerTag) && AboutRuns().Any(run => run.Text == "Managed mods"),
                 "The selected release tab showed notes or a GitHub link for the wrong version.");
             Capture(Path.Combine(reports, $"about-release-notes-{size.Width}.png"));
+            if (size.Width != 1230)
+            {
+                aboutSections[2].BringIntoView();
+                await Task.Delay(250);
+                Capture(Path.Combine(reports, $"about-credits-{size.Width}.png"));
+                ContentScroll.ScrollToEnd();
+                await Task.Delay(250);
+                Capture(Path.Combine(reports, $"about-disclosure-{size.Width}.png"));
+                ContentScroll.Offset = default;
+            }
         }
         _updateResult = earlierResult;
         RefreshReleaseNotes();
@@ -494,10 +493,27 @@ internal sealed partial class Launcher
         Require(VisualizerBrightness(0, 1) == 0 && VisualizerBrightness(.2, 0) == 0 &&
             Math.Abs(VisualizerBrightness(.1, 1) - .28) < .001 && VisualizerBrightness(1, 1) == .70,
             "The visualiser lost its volume response or intensity cap.");
-        ThemeMusicGlow.Opacity = VisualizerBrightness(.1, 1);
+        using var ramp = new SKBitmap(4, 1);
+        ramp.SetPixel(0, 0, SKColors.Black);
+        ramp.SetPixel(1, 0, SKColors.Gray);
+        ramp.SetPixel(2, 0, SKColors.LightGray);
+        ramp.SetPixel(3, 0, SKColors.Transparent);
+        using var source = ramp.ToShader();
+        using var shader = ArtworkDepthFrame.HighlightShader(source, .70);
+        using var output = new SKBitmap(4, 1);
+        output.Erase(SKColors.Transparent);
+        using var canvas = new SKCanvas(output);
+        using var paint = new SKPaint { Shader = shader };
+        canvas.DrawPaint(paint);
+        Require(output.GetPixel(0, 0) == SKColors.Black && output.GetPixel(1, 0) == SKColors.Gray &&
+            output.GetPixel(2, 0).Red > 230 && output.GetPixel(3, 0).Alpha == 0,
+            "The visualiser must lift highlights while preserving shadows, midtones and transparency.");
+        Capture(Path.Combine(root, "visualiser-idle.png"));
+        _artwork.HighlightStrength = VisualizerBrightness(.1, 1);
+        await Task.Delay(100);
         Capture(Path.Combine(root, "visualiser.png"));
         RefreshThemeVisualizer();
-        Require(ThemeMusicGlow.Opacity == 0, "An idle visualiser left the artwork brightened.");
+        Require(_artwork.HighlightStrength == 0, "An idle visualiser left the artwork brightened.");
 
         void CheckAccent(string path)
         {
@@ -560,7 +576,7 @@ internal sealed partial class Launcher
             _themeMusic.Configure(.12f, false, 0, fadeInMilliseconds: 0);
             var sample = Path.Combine(Program.DataDirectory, "theme-audio-samples", "tone.mp3");
             Require(PlayThemeMusic(sample), "The fixture could not play the visualiser sample.");
-            await WaitFor(() => ThemeMusicGlow.Opacity > .003, "The backdrop did not respond to theme audio.");
+            await WaitFor(() => _artwork.HighlightStrength > .003, "The backdrop did not respond to theme audio.");
             foreach (var width in new[] { 730, 1230, 1600 })
             {
                 Width = width;
@@ -569,7 +585,7 @@ internal sealed partial class Launcher
             }
             prefs.ReduceMotion = true;
             RefreshThemeVisualizer();
-            Require(ThemeMusicGlow.Opacity == 0, "Reduce Motion did not suppress the backdrop visualiser.");
+            Require(_artwork.HighlightStrength == 0, "Reduce Motion did not suppress the backdrop visualiser.");
         }
         finally
         {
@@ -741,6 +757,47 @@ internal sealed partial class Launcher
         }
     }
 
+    private async Task VerifyDepthPreferences(ToggleSwitch artworkDepth, string preview)
+    {
+        var reconstruction = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Background Reconstruction");
+        Require(!reconstruction.IsEffectivelyEnabled && reconstruction.IsChecked != true &&
+            !_store.Load().Preferences.ReconstructArtworkBackground, "Background reconstruction was not opt-in.");
+        Require(artworkDepth.IsChecked != true && !_store.Load().Preferences.EnableArtworkDepth,
+            "Depth Parallax was enabled without opt-in.");
+        if (ArtworkDepthOverride() == null)
+        {
+            artworkDepth.IsChecked = true;
+            Require(_store.Load().Preferences.EnableArtworkDepth, "The Depth Parallax opt-in was not saved.");
+            Require(reconstruction.IsEffectivelyEnabled, "Depth Parallax did not enable reconstruction.");
+            reconstruction.IsChecked = true;
+            Require(_store.Load().Preferences.ReconstructArtworkBackground, "Reconstruction was not saved.");
+            var artworkDepthSize = (Width, Height);
+            var depthCaptures = Path.GetDirectoryName(preview)!;
+            foreach (var (width, height) in new[] { (730, 540), (1230, 805), (1600, 900) })
+            {
+                (Width, Height) = (width, height);
+                await Task.Delay(200);
+                ((Control)artworkDepth.Parent!).BringIntoView();
+                UpdateLayout();
+                ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+                UpdateLayout();
+                Capture(Path.Combine(depthCaptures, $"appearance-depth-{width}.png"));
+            }
+            (Width, Height) = artworkDepthSize;
+            await Task.Delay(200);
+            artworkDepth.IsChecked = false;
+            Require(!reconstruction.IsEffectivelyEnabled && _store.Load().Preferences.ReconstructArtworkBackground,
+                "Disabling Depth Parallax lost the reconstruction preference.");
+            ContentScroll.Offset = new Vector(0, ContentScroll.ScrollBarMaximum.Y);
+            await Task.Delay(250);
+            Capture(Path.Combine(depthCaptures, "appearance-depth-disabled.png"));
+            artworkDepth.IsChecked = true;
+            reconstruction.IsChecked = false;
+            artworkDepth.IsChecked = false;
+        }
+    }
+
     internal async Task VerifyAppearanceOptions(string preview)
     {
         var folder = Path.GetDirectoryName(preview)!;
@@ -750,6 +807,9 @@ internal sealed partial class Launcher
         ApplyWidgetTheme();
         Navigate(Page.Appearance);
         UpdateLayout();
+        var artworkDepth = PageBody.GetVisualDescendants().OfType<ToggleSwitch>().Single(toggle =>
+            AutomationProperties.GetName(toggle) == "Depth Parallax");
+        await VerifyDepthPreferences(artworkDepth, preview);
         Button Picker(string name) => PageBody.GetVisualDescendants().OfType<Button>().Single(button =>
             AutomationProperties.GetName(button) == name);
         async Task ShowPicker(string name, string file)
