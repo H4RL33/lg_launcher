@@ -22,7 +22,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="$(SkiaSharpVersion)" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.AI.DirectML" Version="1.15.4" GeneratePathProperty="true" />
-    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" GeneratePathProperty="true" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.2" GeneratePathProperty="true" />
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <!-- The Avalonia host only needs the Core wrapper. Skip the SDK's WPF and WinForms references. -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"
