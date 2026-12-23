@@ -72,7 +72,7 @@ internal static class GameArchiveFiles
                     File.SetCreationTimeUtc(path, item.CreationTimeUtc);
                     File.SetLastWriteTimeUtc(path, item.LastWriteTimeUtc);
                     File.SetLastAccessTimeUtc(path, item.LastAccessTimeUtc);
-                    File.SetAttributes(path, item.Attributes);
+                    File.SetAttributes(path, GameArchiveFileSystem.PortableAttributes(item.Attributes));
                 }
             }
             if (directoryZone != null)
@@ -80,7 +80,7 @@ internal static class GameArchiveFiles
             Directory.SetCreationTimeUtc(target, directory.CreationTimeUtc);
             Directory.SetLastWriteTimeUtc(target, directory.LastWriteTimeUtc);
             Directory.SetLastAccessTimeUtc(target, directory.LastAccessTimeUtc);
-            File.SetAttributes(target, directory.Attributes);
+            File.SetAttributes(target, GameArchiveFileSystem.PortableAttributes(directory.Attributes));
         }
 
         void CollectPermissions(string sourcePath, string targetPath, bool directory)
@@ -157,7 +157,7 @@ internal static class GameArchiveFiles
             fingerprint.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 Path = Path.GetRelativePath(root, item.FullName),
-                item.Attributes,
+                Attributes = GameArchiveFileSystem.PortableAttributes(item.Attributes),
                 item.CreationTimeUtc,
                 item.LastWriteTimeUtc,
                 AccessControl = GameArchiveAccessControl.ReadSource(item.FullName, item is DirectoryInfo, allowGameOwnerReplacement)

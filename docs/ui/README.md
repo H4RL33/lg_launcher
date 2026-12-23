@@ -67,6 +67,8 @@ rg -n -i -C 4 'frosted|lg-menu|lg\.icon\.refresh' docs/ui/catalog.json
 | About release notes | `pattern.desktop.release-notes`, `style.tabs` |
 | Friends and per-game activity beneath the artwork | `pattern.desktop.game-friend-activity`, `pattern.desktop.game-details`, `component.social-avatar` |
 
+Use the compact toggle pill for binary choices. In desktop dialogs, use `DialogToggle` to pair the switch with a named preference row. The launcher has retired checkbox controls.
+
 ## Record format and maintenance
 
 The catalog is UTF-8 JSON with `schemaVersion: 1` and an `entries` array. Each record has an ID, kind, scope, repository-relative source path, and summary. Additional fields identify selectors, classes, resource keys, type names, code symbols, and consumers. Symbols can include associated named controls and helpers from the view or its code-behind. `related` contains IDs in this same catalog.

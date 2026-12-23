@@ -11,6 +11,14 @@ internal static class GameArchiveFileSystem
     private const string ZoneIdentifierStream = ":Zone.Identifier:$DATA";
     private const int ZoneIdentifierLimit = 64 * 1024;
 
+    // FILE_ATTRIBUTE_PINNED is a local storage preference. Keep offline and reparse checks intact.
+    internal static FileAttributes PortableAttributes(FileAttributes attributes)
+    {
+        const FileAttributes pinned = (FileAttributes)0x80000;
+        var portable = attributes & ~pinned;
+        return portable == 0 ? FileAttributes.Normal : portable;
+    }
+
     public const FileAttributes SupportedAttributes = FileAttributes.Archive | FileAttributes.Directory |
         FileAttributes.Hidden | FileAttributes.Normal | FileAttributes.NotContentIndexed |
         FileAttributes.ReadOnly | FileAttributes.System | FileAttributes.Temporary;
@@ -49,7 +57,7 @@ internal static class GameArchiveFileSystem
     {
         if (!GetFileInformationByHandle(handle, out var information))
             throw NativeError(path, Marshal.GetLastWin32Error());
-        if (((FileAttributes)information.Attributes & ~SupportedAttributes) != 0)
+        if ((PortableAttributes((FileAttributes)information.Attributes) & ~SupportedAttributes) != 0)
             throw new IOException($"The archive cannot preserve a changed file or reparse point: {path}");
         if (information.LinkCount > 1)
             throw new IOException($"The archive cannot preserve hard links: {path}");

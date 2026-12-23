@@ -359,7 +359,11 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task<string?> ChooseMoveLibrary(Game game, string source, bool archive)
+    private const string MoveOwnerLabel = "Use my Windows account as owner for copied files";
+
+    private sealed record MoveDestination(string Folder, bool UseCurrentOwner);
+
+    private async Task<MoveDestination?> ChooseMoveLibrary(Game game, string source, bool archive)
     {
         var dialog = new ModalDialog(archive ? "Move archive" : "Move game", 490);
         using var lifetime = new CancellationTokenSource();
@@ -374,6 +378,7 @@ internal sealed partial class Launcher
         warning.IsVisible = false;
         warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         string? selected = null;
+        var owner = DialogToggle(MoveOwnerLabel, out var ownerRow);
         var move = DialogActions(dialog, "Move", null, defaultAction: false);
         var picker = LibraryDestination(archive, current, null, path =>
         {
@@ -383,20 +388,31 @@ internal sealed partial class Launcher
         });
         Click(move, () => _ = Accept());
         Field(dialog.Body, archive ? "Archive library" : "Game library", picker);
+        if (!archive && OperatingSystem.IsWindows())
+        {
+            dialog.Body.Children.Add(ownerRow);
+            dialog.Body.Children.Add(Label("Applies when copying between drives. Supported access rules are preserved. Moving on the same drive keeps the existing owner.", muted: true));
+        }
         dialog.Body.Children.Add(warning);
-        return await ShowModal(dialog) ? selected : null;
+        return await ShowModal(dialog) && selected != null ? new MoveDestination(selected, owner.IsChecked == true) : null;
 
         async Task Accept()
         {
             if (selected is not { } directory || !move.IsEnabled) return;
-            move.IsEnabled = picker.IsEnabled = false;
+            move.IsEnabled = picker.IsEnabled = owner.IsEnabled = false;
+            var replaceOwner = owner.IsChecked == true;
             var token = lifetime.Token;
             try
             {
                 await Task.Run(() =>
                 {
                     if (archive) RequireMoveSpace(ProfileStorage.AvailableBytes(directory), new FileInfo(source).Length);
-                    else if (!ProfileStorage.SameVolume(source, directory)) RequireMoveSpace(ProfileStorage.AvailableBytes(directory), InstallationBytes(source, token));
+                    else if (!ProfileStorage.SameVolume(source, directory))
+                    {
+                        if (!replaceOwner && !GameArchiveAccessControl.HasReproducibleOwner(source, directory: true))
+                            throw new IOException($"This folder has a different Windows owner. Enable '{MoveOwnerLabel}' to move it.");
+                        RequireMoveSpace(ProfileStorage.AvailableBytes(directory), InstallationBytes(source, token));
+                    }
                     else _ = ProfileStorage.AvailableBytes(directory);
                 }, token);
                 if (!token.IsCancellationRequested) dialog.Close(true);
@@ -406,7 +422,7 @@ internal sealed partial class Launcher
             {
                 warning.Text = error.Message;
                 warning.IsVisible = true;
-                move.IsEnabled = picker.IsEnabled = true;
+                move.IsEnabled = picker.IsEnabled = owner.IsEnabled = true;
             }
         }
     }
@@ -416,7 +432,7 @@ internal sealed partial class Launcher
         if (game.Archive is not { } original || !ArchiveAvailable(game)) return;
         try
         {
-            if (await ChooseMoveLibrary(game, original.File, archive: true) is not { } directory ||
+            if (await ChooseMoveLibrary(game, original.File, archive: true) is not { Folder: var directory } ||
                 !ArchiveAvailable(game) || game.Archive != original || !_library.Games.Contains(game))
                 return;
             ValidateArchiveDestination(original.InstallRoot, directory);
@@ -593,12 +609,9 @@ internal sealed partial class Launcher
         beside.Content = WithLibrarySpace((TextBlock)beside.Content!, available);
         beside.IsEnabled = false;
         ToolTip.SetShowOnDisabled(beside, true);
-        var removeMods = new CheckBox { Content = "Remove launcher-managed mods before archiving" };
-        var retainRulesWithNewOwner = new CheckBox
-        {
-            Content = ArchiveOwnerLabel,
-            IsChecked = OperatingSystem.IsWindows() && prefs.ArchiveUseCurrentOwner
-        };
+        var removeMods = DialogToggle("Remove launcher-managed mods before archiving", out var modsRow);
+        var retainRulesWithNewOwner = DialogToggle(ArchiveOwnerLabel, out var restoreOwnerRow);
+        retainRulesWithNewOwner.IsChecked = OperatingSystem.IsWindows() && prefs.ArchiveUseCurrentOwner;
         var error = Label("");
         error.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         error.IsVisible = false;
@@ -622,9 +635,9 @@ internal sealed partial class Launcher
         {
             if (!GameArchiveAccessControl.HasReproducibleOwner(root, directory: true))
                 dialog.Body.Children.Add(Label("This folder has a different Windows owner. Choose the option below to archive it and preserve its supported access rules.", muted: true));
-            dialog.Body.Children.Add(retainRulesWithNewOwner);
+            dialog.Body.Children.Add(restoreOwnerRow);
         }
-        if (hasManagedMods) dialog.Body.Children.Add(removeMods);
+        if (hasManagedMods) dialog.Body.Children.Add(modsRow);
         dialog.Body.Children.Add(error);
         var submit = DialogActions(dialog, "Archive", null, defaultAction: false);
         Click(submit, () => _ = Accept());

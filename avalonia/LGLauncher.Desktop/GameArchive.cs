@@ -259,7 +259,7 @@ internal static class GameArchive
             if (!seen.Add(item.Name) || entries.Count >= EntryLimit)
                 throw new InvalidDataException($"The archive contains too many paths or conflicting names: {item.Path}");
 
-            var attributes = File.GetAttributes(item.Path);
+            var attributes = GameArchiveFileSystem.PortableAttributes(File.GetAttributes(item.Path));
             var directory = attributes.HasFlag(FileAttributes.Directory);
             var replaceOwner = allowGameOwnerReplacement &&
                 (item.Name == GameRoot || item.Name.StartsWith(GameRoot + "/", StringComparison.Ordinal));
@@ -594,7 +594,7 @@ internal static class GameArchive
         var attributes = entry.Attributes & ~FileAttributes.Directory;
         File.SetAttributes(path, attributes == 0 ? FileAttributes.Normal : attributes);
         if (File.GetCreationTimeUtc(path) != created || File.GetLastWriteTimeUtc(path) != modified ||
-            File.GetLastAccessTimeUtc(path) != accessed || File.GetAttributes(path) != entry.Attributes)
+            File.GetLastAccessTimeUtc(path) != accessed || GameArchiveFileSystem.PortableAttributes(File.GetAttributes(path)) != entry.Attributes)
             throw new IOException($"The destination could not preserve the archived timestamps or attributes: {path}");
     }
 

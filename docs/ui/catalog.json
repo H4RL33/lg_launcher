@@ -1559,6 +1559,7 @@
         "SavePreference",
         "PreferencesChanged",
         "CompactToggle",
+        "DialogToggle",
         "overrideReason"
       ],
       "related": [
@@ -1729,7 +1730,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Web.Browser.cs",
-      "summary": "Places the square address field and New tab icon above a full-height, evenly divided tab strip. Each tab contains its own close icon. The bookmark icon animates the saved list into view with the current-page action. The tab strip slides up and down when hidden or shown. Opens the native WebView2 page on first navigation. Reload retries the last address when a tab’s controller fails. Mouse Back and Forward follow the active tab’s history. The Magnet confirmation offers an Always open checkbox. Browser preferences control single-tab visibility, the homepage, address bar searches, ad blocking, and pop-ups.",
+      "summary": "Places the square address field and New tab icon above a full-height, evenly divided tab strip. Each tab contains its own close icon. The bookmark icon animates the saved list into view with the current-page action. The tab strip slides up and down when hidden or shown. Opens the native WebView2 page on first navigation. Reload retries the last address when a tab’s controller fails. Mouse Back and Forward follow the active tab’s history. The Magnet confirmation offers an Always open toggle. Browser preferences control single-tab visibility, the homepage, address bar searches, ad blocking, and pop-ups.",
       "symbols": [
         "BuildWebBrowser",
         "WebAddress",
