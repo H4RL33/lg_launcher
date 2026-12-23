@@ -14,9 +14,11 @@ The Operations pulse icon shows the active count. The fly-out lists current work
 
 While Operations is open, new rows slide in from the right and cleared rows slide out. The list adjusts row heights and spacing over 220 ms, including when it switches to the empty message. Departing rows leave the live index immediately and cannot receive input. A refresh resumes from the visible opacity. Reduce Motion skips these transitions.
 
+Game copies count five passes over the payload, covering the copy, two staging checks and two final checks. Archive moves count the copy and checksum verification. Operations shows byte counts within the current pass and overall progress across passes. The final percent waits for successful completion. Same-volume game renames have no copy pass.
+
 Queued archives and moves appear in execution order after active work. Drag a queued row's grip to preview its position. The picked-up row follows the pointer vertically and the intervening rows slide by the row height plus spacing. Reduce Motion removes the slide. The position labels preview the order until release. Escape cancels the drag without dismissing Operations. Focus a grip to reorder with Up, Down, Home, or End. Cancel removes that request. Progress and elapsed time start when the job starts.
 
-Rescan in Discoveries refreshes all available game libraries. Storage automatically scans changed game folders. **Items for review** in the footer opens Discoveries. Startup and watcher scans appear as active work and update the latest scan row without opening the fly-out. Scans wait during gameplay. Cancel stops a pending or running scan and keeps the existing discovery results.
+Rescan in Discoveries refreshes all available game libraries. Storage automatically scans changed game folders. **Items for review** in the footer opens Discoveries. Startup and watcher scans appear as active work and update the latest scan row without opening the fly-out. Scans wait during gameplay. Repeated watcher scans reuse one animation slot, with a 6 DIP bar bound to the launcher accent across activity and completion. Cancel stops a pending or running scan and keeps the existing discovery results.
 
 When **Pause archives during gameplay** is enabled, the stage reads **Paused during gameplay** once work reaches its checkpoint. The elapsed time stops until the job resumes, the estimate is hidden, and Cancel remains available.
 

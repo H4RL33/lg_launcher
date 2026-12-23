@@ -1084,7 +1084,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Operations.cs",
-      "summary": "Shows library scans and archive jobs with progress, quiet symbolic Cancel and Pause or Resume actions where supported, and ETA where available. Archive compression estimates use recent frame throughput. Queued archive and move rows track the pointer, make space for the drop and support keyboard reordering. New rows slide in and expired results slide out as the list resizes. Reduce Motion makes these changes immediate.",
+      "summary": "Shows library scans on a consistent 6 DIP accent bar and reports move progress by stage and bytes, with overall percentages, quiet symbolic Cancel and Pause or Resume actions where supported, and ETA where available. Archive compression estimates use recent frame throughput. Queued archive and move rows track the pointer, make space for the drop and support keyboard reordering. New rows slide in and expired results slide out as the list resizes. Reduce Motion makes these changes immediate.",
       "symbols": ["BeginFooterOperation", "BuildOperations", "BuildArchiveQueueHandle", "TrackLibraryScan", "FinishFooterOperation", "PruneExpiredFooterOperations"],
       "related": ["pattern.desktop.footer-flyout", "pattern.desktop.game-archives", "helper.lucide-icon-catalog", "style.button.quiet", "style.progress-bar", "icon.operations"]
     },
@@ -1356,7 +1356,7 @@
       "kind": "pattern",
       "scope": "desktop",
       "source": "avalonia/LGLauncher.Desktop/Launcher.Archives.cs",
-      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. Game and archive moves join the Operations queue and share a nickname picker filtered by library type with a separate Add new action. The current library uses its nickname. Destination rows show available GiB at the right and submissions check capacity. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move and accent Restore icon buttons with game-specific tooltips.",
+      "summary": "Opens archive options for the recorded installation with per-game compression memory and destination choices. Game and archive moves join the Operations queue and share a nickname picker filtered by library type with a separate Add new action. Move game starts with the Windows owner default from Storage. The current library uses its nickname. Destination rows show available GiB at the right and submissions check capacity. The memory picker offers presets, a Custom MiB dialog with a reserve warning, and system memory mode. The Archived games section uses shared game icons, bordered Move and accent Restore icon buttons with game-specific tooltips.",
       "symbols": ["BuildArchiveSettings", "BuildArchivedGamesSection", "BuildArchivedGames", "ShowArchiveOptions", "LibraryDestination", "WithLibrarySpace", "ChooseMoveLibrary", "ManageGameArchive", "ManageArchiveMove", "RunGameArchive", "ApplyGameplayArchivePreference"],
       "related": ["pattern.desktop.storage", "pattern.desktop.game-menu", "pattern.desktop.preference-controls", "pattern.desktop.local-picker", "pattern.desktop.mods", "component.modal-dialog", "style.toggle-switch", "style.progress-bar", "style.game-icon", "style.button.primary", "icon.archive", "icon.move"]
     },

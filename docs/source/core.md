@@ -145,6 +145,8 @@ Reads the selected Steam App ID's private roster and activity feed, verifies the
 - **Depends on** — .NET process, timing, and synchronisation APIs. File launches start the executable the user chose. The activation overload accepts a process factory so Windows apps use the PID returned by Windows with the same priority, completion and playtime handling.
 - **Used by** — Desktop `Launcher.axaml.cs` handles launch, pauses background work as appropriate, and persists playtime. `tests/CoreTests.cs` exercises a short-lived process, its completion event, and the High priority opt-in.
 
+`Discovery.WithPath` keeps a pending title when a launcher move changes its path. This lets the next scan identify it as already awaiting review.
+
 The picker, discovery scan, and folder watcher share the launch extensions `.exe`, `.cmd`, `.ps1`, and `.bat`. Windows Command Prompt runs batch files, and Windows PowerShell runs `.ps1` files with the effective execution policy. Scripts receive the saved arguments and run in their containing folder. Sessions follow the process the launcher starts, so a script that starts a separate process and exits ends the tracked session when the script exits.
 
 On Windows, Desktop can opt in to setting `ProcessPriorityClass.High` on the process started and tracked by `GameSessions.Launch`. The library stores the opt-in as `LauncherPreferences.SetProcessPriority`, with existing and fresh profiles defaulting to off. The priority change is best effort so short-lived processes and Windows access restrictions do not interrupt session tracking. High is the highest non-realtime Windows process priority class. [Windows scheduling priorities](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities)

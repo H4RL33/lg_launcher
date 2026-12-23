@@ -126,7 +126,9 @@ internal sealed partial class Launcher
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var checkpoints = 0;
-        var copy = Task.Run(() => GameArchiveFiles.CopyDirectory(source, destination, CancellationToken.None, Checkpoint));
+        long copiedBytes = 0;
+        var copy = Task.Run(() => GameArchiveFiles.CopyDirectory(source, destination, CancellationToken.None, Checkpoint,
+            reportBytes: count => copiedBytes += count));
         var output = Path.Combine(destination, "payload.bin");
         try
         {
@@ -136,6 +138,11 @@ internal sealed partial class Launcher
         }
         finally { resume.SetResult(); }
         await copy;
+        long hashedBytes = 0;
+        var fingerprint = await GameArchiveFiles.SnapshotAsync(destination, CancellationToken.None, reportBytes: count => hashedBytes += count);
+        Require(copiedBytes == payload.Length && hashedBytes == copiedBytes &&
+            fingerprint == await GameArchiveFiles.SnapshotAsync(source, CancellationToken.None),
+            "Move byte tracking changed the digest or skipped copied data.");
         Require(File.ReadAllBytes(output).SequenceEqual(payload), "A paused staging copy changed the file contents.");
 
         reached = new(TaskCreationOptions.RunContinuationsAsynchronously);

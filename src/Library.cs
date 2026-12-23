@@ -652,6 +652,8 @@ namespace LGLauncher
             Path = path;
         }
 
+        internal Discovery WithPath(string path) => new Discovery(Title, path);
+
         public static List<Discovery> Scan(string root, CancellationToken token, Func<string, bool> excludePath = null)
         {
             var games = new List<Discovery>();
