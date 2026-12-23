@@ -148,7 +148,7 @@ internal sealed partial class Launcher
     private Control BuildArchivedGames()
     {
         var list = new StackPanel { Spacing = 10 };
-        var rows = new List<(GameArchiveRecord Archive, Button Move, Button Restore, TextBlock Sizes)>();
+        var rows = new List<(Game Game, GameArchiveRecord Archive, Button Move, Button Restore, TextBlock Sizes)>();
         foreach (var game in _library.Games.Where(game => game.Archive != null)
             .OrderBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -158,7 +158,7 @@ internal sealed partial class Launcher
             var restore = ModSymbolButton($"Restore {game.Title}", "LG.Icon.Archive", () => _ = ManageGameArchive(game), "primary");
             var move = ModSymbolButton($"Move archive for {game.Title}", "LG.Icon.Move", () => _ = ManageArchiveMove(game));
             AddSettingsActionRow(list, SettingsActionRow(details, Actions(move, restore)));
-            rows.Add((archive, move, restore, sizes));
+            rows.Add((game, archive, move, restore, sizes));
         }
 
         if (rows.Count == 0)
@@ -187,7 +187,10 @@ internal sealed partial class Launcher
         void UpdateButtons()
         {
             foreach (var row in rows)
-                row.Move.IsEnabled = row.Restore.IsEnabled = !_archiveOperation && !_archiveRecoveryPending;
+            {
+                row.Move.IsEnabled = CanQueueStorageJob(row.Game);
+                row.Restore.IsEnabled = ArchiveAvailable(row.Game);
+            }
         }
 
         async Task ReadSizes(CancellationTokenSource lifetime)
@@ -223,7 +226,7 @@ internal sealed partial class Launcher
     private bool ArchiveAvailable(Game game) =>
         !_closed && !_allowClose && !_archiveOperation && !_archiveRecoveryPending && !_modFileOperation && !_updateHandoff &&
         _webFileOperationsActive == 0 && _webTransferActions.Count == 0 &&
-        !_playing.Contains(game.Id) && game.SetupTransferId == null &&
+        !IsGameArchiveQueued(game) && !_playing.Contains(game.Id) && game.SetupTransferId == null &&
         (game.Archive != null || File.Exists(game.Path));
 
     private bool ArchiveOwnsGame(Game game) => _archiveOperation && (_activeArchiveGameId == null || _activeArchiveGameId == game.Id);
@@ -429,17 +432,13 @@ internal sealed partial class Launcher
 
     private async Task ManageArchiveMove(Game game)
     {
-        if (game.Archive is not { } original || !ArchiveAvailable(game)) return;
+        if (game.Archive is not { } original || !CanQueueStorageJob(game)) return;
         try
         {
             if (await ChooseMoveLibrary(game, original.File, archive: true) is not { Folder: var directory } ||
-                !ArchiveAvailable(game) || game.Archive != original || !_library.Games.Contains(game))
+                !CanQueueStorageJob(game) || game.Archive != original || !_library.Games.Contains(game))
                 return;
-            ValidateArchiveDestination(original.InstallRoot, directory);
-            var path = Path.Combine(directory, Path.GetFileName(original.File));
-            if (String.Equals(path, original.File, StringComparison.OrdinalIgnoreCase)) return;
-            if (Path.Exists(path)) throw new IOException("A file with that archive name already exists in the destination.");
-            await MoveGameArchive(game, original, original with { File = path });
+            await EnqueueArchiveMove(game, original, directory);
         }
         catch (Exception error) when (IsArchiveError(error))
         {
@@ -447,7 +446,19 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task MoveGameArchive(Game game, GameArchiveRecord original, GameArchiveRecord destination)
+    private Task EnqueueArchiveMove(Game game, GameArchiveRecord original, string directory) =>
+        EnqueueStorageJob(game, "Moving archive", operation =>
+        {
+            if (game.Archive != original || !_library.Libraries.Any(entry => entry.IsArchive && SameDirectory(entry.Path, directory)))
+                throw new IOException("The archive or destination library changed before the move.");
+            ValidateArchiveDestination(original.InstallRoot, directory);
+            var path = Path.Combine(directory, Path.GetFileName(original.File));
+            if (String.Equals(path, original.File, StringComparison.OrdinalIgnoreCase)) throw new IOException("Choose another archive library.");
+            if (Path.Exists(path)) throw new IOException("A file with that archive name already exists in the destination.");
+            return MoveGameArchive(game, original, original with { File = path }, operation);
+        });
+
+    private async Task MoveGameArchive(Game game, GameArchiveRecord original, GameArchiveRecord destination, FooterOperation operation)
     {
         _archiveOperation = true;
         _activeArchiveGameId = game.Id;
@@ -456,7 +467,7 @@ internal sealed partial class Launcher
         ArchiveActivityChanged?.Invoke();
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
-        var operation = BeginFooterOperation("Moving archive", game.Title, "Copying the archive…", cancellation.Cancel);
+        BeginQueuedMove(operation, cancellation.Cancel, "Copying the archive…");
         var pause = AttachArchivePause(operation, pauseForGameplay: false);
         var progress = new Progress<int>(value =>
         {

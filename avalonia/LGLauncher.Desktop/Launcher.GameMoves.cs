@@ -24,7 +24,23 @@ internal sealed partial class Launcher
             var executable = game.Path;
             var source = GameMoveRoot(game);
             var choice = await ChooseMoveLibrary(game, source, archive: false);
-            if (choice is not { Folder: var folder } || !CanMove() || game.Path != executable || GameMoveRoot(game) != source) return;
+            if (choice == null || !CanMove() || game.Path != executable || GameMoveRoot(game) != source) return;
+            await EnqueueInstalledMove(game, source, choice);
+        }
+        catch (Exception error) when (IsArchiveError(error) || ModTransactions.ModFailure(error))
+        {
+            await Notice("Could not move game", error.Message);
+        }
+
+        bool CanMove() => game.Archive == null && game.WindowsAppId == null && CanQueueStorageJob(game) && _library.Games.Contains(game);
+    }
+
+    private Task EnqueueInstalledMove(Game game, string source, MoveDestination choice) =>
+        EnqueueStorageJob(game, "Moving game", operation =>
+        {
+            if (game.Archive != null || game.WindowsAppId != null || GameMoveRoot(game) != source)
+                throw new IOException("The game installation changed before the move.");
+            var folder = choice.Folder;
             var target = Path.Combine(folder, Path.GetFileName(source));
             if (!_library.GameFolders.Any(path => SameDirectory(path, folder)) || !Directory.Exists(folder) ||
                 GameArchiveFiles.Overlaps(source, target) || GameArchiveFiles.Overlaps(target, ArchiveProfile) ||
@@ -32,18 +48,11 @@ internal sealed partial class Launcher
                 throw new IOException("Choose another available game library outside the game folder.");
             GameArchiveFiles.CheckAncestors(folder);
             if (Path.Exists(target)) throw new IOException("The destination already contains a file or folder with that name.");
-            await MoveInstalledGame(game, source, target, copy: !ProfileStorage.SameVolume(source, folder), useCurrentOwner: choice.UseCurrentOwner);
-        }
-        catch (Exception error) when (IsArchiveError(error) || ModTransactions.ModFailure(error))
-        {
-            await Notice("Could not move game", error.Message);
-        }
+            return MoveInstalledGame(game, source, target, !ProfileStorage.SameVolume(source, folder), choice.UseCurrentOwner, operation);
+        });
 
-        bool CanMove() => game.Archive == null && game.WindowsAppId == null && !IsGameArchiveQueued(game) &&
-            ArchiveAvailable(game) && _library.Games.Contains(game);
-    }
-
-    private async Task MoveInstalledGame(Game game, string source, string target, bool copy, bool useCurrentOwner = false)
+    private async Task MoveInstalledGame(Game game, string source, string target, bool copy, bool useCurrentOwner,
+        FooterOperation? queuedOperation = null)
     {
         var executable = game.Path;
         var destination = Path.Combine(target, Path.GetRelativePath(source, executable));
@@ -53,7 +62,9 @@ internal sealed partial class Launcher
         ArchiveActivityChanged?.Invoke();
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
-        var operation = BeginFooterOperation("Moving game", game.Title, "Moving the installation…", cancellation.Cancel);
+        const string stageLabel = "Moving the installation…";
+        var operation = queuedOperation ?? BeginFooterOperation("Moving game", game.Title, stageLabel, cancellation.Cancel);
+        if (queuedOperation != null) BeginQueuedMove(operation, cancellation.Cancel, stageLabel);
         try
         {
             string? digest = null;
