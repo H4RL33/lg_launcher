@@ -390,9 +390,9 @@ internal sealed partial class Launcher
         SetArchiveFolderLabel(choose, selected, field);
         Field(dialog.Body, field, choose);
         Field(dialog.Body, "Nickname (optional)", nickname);
-        var primary = new CheckBox { Content = "Use as default" };
+        var primary = DialogToggle("Use as default", out var primaryRow);
         if (_library.Libraries.FirstOrDefault(item => item.IsArchive == archive) is { } first && first != entry)
-            dialog.Body.Children.Add(primary);
+            dialog.Body.Children.Add(primaryRow);
         dialog.Body.Children.Add(Label(archive
             ? "Choose this folder when archiving or moving games. Existing archives stay in their current locations."
             : "New games appear in Discoveries automatically. Changing the folder leaves existing games in place.", muted: true));

@@ -132,6 +132,34 @@ internal sealed partial class Launcher
         HandleKeys(this, new KeyEventArgs { Key = Key.Escape });
         Require(!IsFooterFlyoutOpen(OpenOperations), "Escape did not dismiss the Operations fly-out.");
         await VerifyFooterSlide(root);
+        StopWatchers();
+        var testScan = TrackLibraryScan(root, false);
+        OpenFooterFlyout(OpenOperations, "Operations", BuildOperations);
+        var scanKey = _footerOperationRows[testScan].Surface.Tag;
+        var scanBar = _footerOperationRows[testScan].Progress;
+        await Task.Delay(450);
+        UpdateLayout();
+        Require(scanBar.Height == 6 && scanBar.IsIndeterminate && Equals(scanBar.Foreground, this.FindResource("LG.Accent")),
+            "The running scan lost its height or dynamic accent.");
+        Capture(Path.Combine(root, "scan-running.png"));
+        FinishFooterOperation(testScan, "Library scan complete.", succeeded: true);
+        await Task.Delay(300);
+        Require(!scanBar.IsIndeterminate && scanBar.Height == 6 && Equals(scanBar.Foreground, this.FindResource("LG.Accent")),
+            "The completed scan changed its bar style.");
+        Capture(Path.Combine(root, "scan-finished.png"));
+        var nextScan = TrackLibraryScan(root, false);
+        Require(Equals(_footerOperationRows[nextScan].Surface.Tag, scanKey),
+            "Repeated watcher scans created separate animation slots.");
+        FinishFooterOperation(nextScan, "Library scan complete.", succeeded: true);
+        StartWatcher();
+        var moving = BeginFooterOperation("Moving game", "Move fixture", "Measuring…", () => { });
+        var report = MovePass(moving, "Verifying copy", 1024 * 1024, 1, 5, CancellationToken.None);
+        report(512 * 1024);
+        await WaitFor(() => moving.Progress is > 29 and < 30 && moving.Stage.Contains("512 KiB of 1 MiB"),
+            "The move did not report byte progress within its verification pass.");
+        await Task.Delay(350);
+        Capture(Path.Combine(root, "move-progress.png"));
+        FinishFooterOperation(moving, "Game moved.", succeeded: true);
         var canceled = false;
         var operation = BeginFooterOperation("Archiving game", "Progress fixture", "Compressing files…", () => canceled = true);
         var pause = AttachArchivePause(operation, pauseForGameplay: false);

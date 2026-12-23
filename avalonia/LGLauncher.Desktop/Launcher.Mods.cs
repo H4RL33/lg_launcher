@@ -832,7 +832,7 @@ internal sealed partial class Launcher
             setup.Body.Children.Add(apiNote);
             UpdateApiNote();
             AddModUsage(setup.Body, [ModProviderId.ReShade]);
-            var offline = ModToggle("I will use ReShade only for offline play", out var offlineRow);
+            var offline = DialogToggle("I will use ReShade only for offline play", out var offlineRow);
             setup.Body.Children.Add(offlineRow);
             var planner = new ModInstallPlanner(_modsCompatibility, _modPackages, _modTransactions.Vulkan);
             await ShowModSetupPreview(setup, list, game, snapshot, offline, "ReShade setup",
@@ -933,7 +933,7 @@ internal sealed partial class Launcher
             }
             if (provider == ModProviderId.ReFramework)
                 setup.Body.Children.Add(Label("The reviewed unified build supports selected 64-bit RE Engine games.", muted: true));
-            var offline = ModToggle($"I will use {name} only for offline play", out var offlineRow);
+            var offline = DialogToggle($"I will use {name} only for offline play", out var offlineRow);
             setup.Body.Children.Add(offlineRow);
             var planner = new ModInstallPlanner(_modsCompatibility, _modPackages, _modTransactions.Vulkan);
             var addonPackage = provider == ModProviderId.ReFramework
@@ -1090,7 +1090,7 @@ internal sealed partial class Launcher
             loader = name;
             return true;
         });
-        var offline = ModToggle("I will use OptiScaler only for offline play", out var offlineRow);
+        var offline = DialogToggle("I will use OptiScaler only for offline play", out var offlineRow);
         ModDxgiSpoofing? spoofing = assessment.Recipe?.Omit.Contains("OptiScaler.ini", StringComparer.OrdinalIgnoreCase) == true
             ? null : ModInstallPlanner.DefaultDxgiSpoofing(assessment.Recipe, assessment.Entry);
         var browseFolder = ActionButton("Choose game folder", () => _ = ChooseRoot());
@@ -1397,7 +1397,7 @@ internal sealed partial class Launcher
             ModSpoofingSetting? currentSpoofing = null;
             ModDxgiSpoofing draftSpoofing = default;
             var configRead = 0;
-            var archive = ModToggle("Save a copy of edited mod settings", out var archiveRow);
+            var archive = DialogToggle("Save a copy of edited mod settings", out var archiveRow);
             var action = "";
             var actions = Actions();
             dialog.Body.Children.Add(notes);
@@ -1867,14 +1867,6 @@ internal sealed partial class Launcher
         var close = ActionButton("Close", () => dialog.Close(), "quiet");
         dialog.InitialFocus = close;
         dialog.Footer.Children.Add(close);
-    }
-
-    private static ToggleSwitch ModToggle(string title, out Control row)
-    {
-        var toggle = CompactToggle();
-        AutomationProperties.SetName(toggle, title);
-        row = PreferenceRow(title, toggle);
-        return toggle;
     }
 
     private static bool ModUiFailure(Exception error) => ModTransactions.ModFailure(error) ||

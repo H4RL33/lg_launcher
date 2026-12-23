@@ -102,7 +102,7 @@ internal sealed partial class Launcher
         var memory = BuildArchiveMemoryPicker("Default compression memory budget", DefaultArchiveMemoryMiB,
             selected => SavePreference(prefs.ArchiveMemoryMiB, selected, value => prefs.ArchiveMemoryMiB = value, null));
         var owner = PreferenceToggle(ArchiveOwnerLabel,
-            "Set the default for new archives. You can change it for each game.",
+            "Set the default for new archives and game copies between drives. You can change it for each job.",
             prefs.ArchiveUseCurrentOwner, value => prefs.ArchiveUseCurrentOwner = value);
         owner.IsVisible = OperatingSystem.IsWindows();
         return Section("Game archives", new StackPanel
@@ -148,7 +148,7 @@ internal sealed partial class Launcher
     private Control BuildArchivedGames()
     {
         var list = new StackPanel { Spacing = 10 };
-        var rows = new List<(GameArchiveRecord Archive, Button Move, Button Restore, TextBlock Sizes)>();
+        var rows = new List<(Game Game, GameArchiveRecord Archive, Button Move, Button Restore, TextBlock Sizes)>();
         foreach (var game in _library.Games.Where(game => game.Archive != null)
             .OrderBy(game => game.Title, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -158,7 +158,7 @@ internal sealed partial class Launcher
             var restore = ModSymbolButton($"Restore {game.Title}", "LG.Icon.Archive", () => _ = ManageGameArchive(game), "primary");
             var move = ModSymbolButton($"Move archive for {game.Title}", "LG.Icon.Move", () => _ = ManageArchiveMove(game));
             AddSettingsActionRow(list, SettingsActionRow(details, Actions(move, restore)));
-            rows.Add((archive, move, restore, sizes));
+            rows.Add((game, archive, move, restore, sizes));
         }
 
         if (rows.Count == 0)
@@ -187,7 +187,10 @@ internal sealed partial class Launcher
         void UpdateButtons()
         {
             foreach (var row in rows)
-                row.Move.IsEnabled = row.Restore.IsEnabled = !_archiveOperation && !_archiveRecoveryPending;
+            {
+                row.Move.IsEnabled = CanQueueStorageJob(row.Game);
+                row.Restore.IsEnabled = ArchiveAvailable(row.Game);
+            }
         }
 
         async Task ReadSizes(CancellationTokenSource lifetime)
@@ -223,7 +226,7 @@ internal sealed partial class Launcher
     private bool ArchiveAvailable(Game game) =>
         !_closed && !_allowClose && !_archiveOperation && !_archiveRecoveryPending && !_modFileOperation && !_updateHandoff &&
         _webFileOperationsActive == 0 && _webTransferActions.Count == 0 &&
-        !_playing.Contains(game.Id) && game.SetupTransferId == null &&
+        !IsGameArchiveQueued(game) && !_playing.Contains(game.Id) && game.SetupTransferId == null &&
         (game.Archive != null || File.Exists(game.Path));
 
     private bool ArchiveOwnsGame(Game game) => _archiveOperation && (_activeArchiveGameId == null || _activeArchiveGameId == game.Id);
@@ -359,7 +362,11 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task<string?> ChooseMoveLibrary(Game game, string source, bool archive)
+    private const string MoveOwnerLabel = "Use my Windows account as owner for copied files";
+
+    private sealed record MoveDestination(string Folder, bool UseCurrentOwner);
+
+    private async Task<MoveDestination?> ChooseMoveLibrary(Game game, string source, bool archive)
     {
         var dialog = new ModalDialog(archive ? "Move archive" : "Move game", 490);
         using var lifetime = new CancellationTokenSource();
@@ -374,6 +381,8 @@ internal sealed partial class Launcher
         warning.IsVisible = false;
         warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         string? selected = null;
+        var owner = DialogToggle(MoveOwnerLabel, out var ownerRow);
+        owner.IsChecked = !archive && OperatingSystem.IsWindows() && _library.Preferences.ArchiveUseCurrentOwner;
         var move = DialogActions(dialog, "Move", null, defaultAction: false);
         var picker = LibraryDestination(archive, current, null, path =>
         {
@@ -383,20 +392,31 @@ internal sealed partial class Launcher
         });
         Click(move, () => _ = Accept());
         Field(dialog.Body, archive ? "Archive library" : "Game library", picker);
+        if (!archive && OperatingSystem.IsWindows())
+        {
+            dialog.Body.Children.Add(ownerRow);
+            dialog.Body.Children.Add(Label("Applies when copying between drives. Supported access rules are preserved. Moving on the same drive keeps the existing owner.", muted: true));
+        }
         dialog.Body.Children.Add(warning);
-        return await ShowModal(dialog) ? selected : null;
+        return await ShowModal(dialog) && selected != null ? new MoveDestination(selected, owner.IsChecked == true) : null;
 
         async Task Accept()
         {
             if (selected is not { } directory || !move.IsEnabled) return;
-            move.IsEnabled = picker.IsEnabled = false;
+            move.IsEnabled = picker.IsEnabled = owner.IsEnabled = false;
+            var replaceOwner = owner.IsChecked == true;
             var token = lifetime.Token;
             try
             {
                 await Task.Run(() =>
                 {
                     if (archive) RequireMoveSpace(ProfileStorage.AvailableBytes(directory), new FileInfo(source).Length);
-                    else if (!ProfileStorage.SameVolume(source, directory)) RequireMoveSpace(ProfileStorage.AvailableBytes(directory), InstallationBytes(source, token));
+                    else if (!ProfileStorage.SameVolume(source, directory))
+                    {
+                        if (!replaceOwner && !GameArchiveAccessControl.HasReproducibleOwner(source, directory: true))
+                            throw new IOException($"This folder has a different Windows owner. Enable '{MoveOwnerLabel}' to move it.");
+                        RequireMoveSpace(ProfileStorage.AvailableBytes(directory), InstallationBytes(source, token));
+                    }
                     else _ = ProfileStorage.AvailableBytes(directory);
                 }, token);
                 if (!token.IsCancellationRequested) dialog.Close(true);
@@ -406,24 +426,20 @@ internal sealed partial class Launcher
             {
                 warning.Text = error.Message;
                 warning.IsVisible = true;
-                move.IsEnabled = picker.IsEnabled = true;
+                move.IsEnabled = picker.IsEnabled = owner.IsEnabled = true;
             }
         }
     }
 
     private async Task ManageArchiveMove(Game game)
     {
-        if (game.Archive is not { } original || !ArchiveAvailable(game)) return;
+        if (game.Archive is not { } original || !CanQueueStorageJob(game)) return;
         try
         {
-            if (await ChooseMoveLibrary(game, original.File, archive: true) is not { } directory ||
-                !ArchiveAvailable(game) || game.Archive != original || !_library.Games.Contains(game))
+            if (await ChooseMoveLibrary(game, original.File, archive: true) is not { Folder: var directory } ||
+                !CanQueueStorageJob(game) || game.Archive != original || !_library.Games.Contains(game))
                 return;
-            ValidateArchiveDestination(original.InstallRoot, directory);
-            var path = Path.Combine(directory, Path.GetFileName(original.File));
-            if (String.Equals(path, original.File, StringComparison.OrdinalIgnoreCase)) return;
-            if (Path.Exists(path)) throw new IOException("A file with that archive name already exists in the destination.");
-            await MoveGameArchive(game, original, original with { File = path });
+            await EnqueueArchiveMove(game, original, directory);
         }
         catch (Exception error) when (IsArchiveError(error))
         {
@@ -431,7 +447,19 @@ internal sealed partial class Launcher
         }
     }
 
-    private async Task MoveGameArchive(Game game, GameArchiveRecord original, GameArchiveRecord destination)
+    private Task EnqueueArchiveMove(Game game, GameArchiveRecord original, string directory) =>
+        EnqueueStorageJob(game, "Moving archive", operation =>
+        {
+            if (game.Archive != original || !_library.Libraries.Any(entry => entry.IsArchive && SameDirectory(entry.Path, directory)))
+                throw new IOException("The archive or destination library changed before the move.");
+            ValidateArchiveDestination(original.InstallRoot, directory);
+            var path = Path.Combine(directory, Path.GetFileName(original.File));
+            if (String.Equals(path, original.File, StringComparison.OrdinalIgnoreCase)) throw new IOException("Choose another archive library.");
+            if (Path.Exists(path)) throw new IOException("A file with that archive name already exists in the destination.");
+            return MoveGameArchive(game, original, original with { File = path }, operation);
+        });
+
+    private async Task MoveGameArchive(Game game, GameArchiveRecord original, GameArchiveRecord destination, FooterOperation operation)
     {
         _archiveOperation = true;
         _activeArchiveGameId = game.Id;
@@ -440,15 +468,8 @@ internal sealed partial class Launcher
         ArchiveActivityChanged?.Invoke();
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
-        var operation = BeginFooterOperation("Moving archive", game.Title, "Copying the archive…", cancellation.Cancel);
+        BeginQueuedMove(operation, cancellation.Cancel, "Copying the archive…");
         var pause = AttachArchivePause(operation, pauseForGameplay: false);
-        var progress = new Progress<int>(value =>
-        {
-            if (operation.Finished || !operation.CanCancel) return;
-            operation.Progress = value;
-            if (value >= 80) operation.Stage = "Verifying the archive copy…";
-            UpdateOperationRow(operation);
-        });
         GameArchiveTransaction? transaction = null;
         var committed = false;
         var backupUpdated = false;
@@ -459,16 +480,18 @@ internal sealed partial class Launcher
             var move = transaction;
             await Task.Run(async () =>
             {
-                RequireMoveSpace(ProfileStorage.AvailableBytes(Path.GetDirectoryName(destination.File)!),
-                    new FileInfo(original.File).Length);
-                await move.CopyMoveAsync(progress, token, pause.CheckpointAsync);
+                var size = new FileInfo(original.File).Length;
+                RequireMoveSpace(ProfileStorage.AvailableBytes(Path.GetDirectoryName(destination.File)!), size);
+                await move.CopyMoveAsync(token, pause.CheckpointAsync,
+                    MovePass(operation, "Copying archive", size, 0, 2, token),
+                    MovePass(operation, "Verifying archive", size, 1, 2, token));
             }, token);
             await pause.CheckpointAsync(token);
             token.ThrowIfCancellationRequested();
             if (!_library.Games.Contains(game) || game.Archive != original)
                 throw new IOException("The game archive changed while it was being copied.");
             operation.CanCancel = false;
-            operation.Progress = null;
+            operation.Progress = 99;
             operation.Stage = "Saving the archive location…";
             UpdateOperationRow(operation);
             await Task.Run(move.PublishMove);
@@ -593,12 +616,9 @@ internal sealed partial class Launcher
         beside.Content = WithLibrarySpace((TextBlock)beside.Content!, available);
         beside.IsEnabled = false;
         ToolTip.SetShowOnDisabled(beside, true);
-        var removeMods = new CheckBox { Content = "Remove launcher-managed mods before archiving" };
-        var retainRulesWithNewOwner = new CheckBox
-        {
-            Content = ArchiveOwnerLabel,
-            IsChecked = OperatingSystem.IsWindows() && prefs.ArchiveUseCurrentOwner
-        };
+        var removeMods = DialogToggle("Remove launcher-managed mods before archiving", out var modsRow);
+        var retainRulesWithNewOwner = DialogToggle(ArchiveOwnerLabel, out var restoreOwnerRow);
+        retainRulesWithNewOwner.IsChecked = OperatingSystem.IsWindows() && prefs.ArchiveUseCurrentOwner;
         var error = Label("");
         error.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         error.IsVisible = false;
@@ -622,9 +642,9 @@ internal sealed partial class Launcher
         {
             if (!GameArchiveAccessControl.HasReproducibleOwner(root, directory: true))
                 dialog.Body.Children.Add(Label("This folder has a different Windows owner. Choose the option below to archive it and preserve its supported access rules.", muted: true));
-            dialog.Body.Children.Add(retainRulesWithNewOwner);
+            dialog.Body.Children.Add(restoreOwnerRow);
         }
-        if (hasManagedMods) dialog.Body.Children.Add(removeMods);
+        if (hasManagedMods) dialog.Body.Children.Add(modsRow);
         dialog.Body.Children.Add(error);
         var submit = DialogActions(dialog, "Archive", null, defaultAction: false);
         Click(submit, () => _ = Accept());

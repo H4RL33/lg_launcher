@@ -53,7 +53,7 @@ internal sealed partial class Launcher
         Require(outsideToggle.IsChecked == true && outsideFolder.IsVisible && !outsideFolder.IsEnabled &&
             outsideFolder.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == games) &&
             Equals(ToolTip.GetTip(outsideFolder), games) && ToolTip.GetShowOnDisabled(outsideFolder) &&
-            outsideDialog.Body.Children.OfType<CheckBox>().All(choice => choice.IsChecked != true),
+            outsideDialog.GetVisualDescendants().OfType<ToggleSwitch>().All(choice => choice == outsideToggle || choice.IsChecked != true),
             "The options did not show the full in-place path or default to keeping existing mods.");
         var destinationHeight = outsideFolder.Bounds.Height;
         var dialogHeight = outsideDialog.Bounds.Height;
@@ -126,6 +126,7 @@ internal sealed partial class Launcher
         Require(_store.Load().Preferences.ArchiveMemoryMiB == 4096, "Storage did not save the compression budget.");
         var overrideWork = ShowArchiveOptions(game, install, hasManagedMods: false);
         var overrideDialog = ActiveModDialog!;
+        UpdateLayout();
         var ownerOverride = ArchiveOwnerChoice(overrideDialog);
         Require(ownerOverride.IsChecked == true, "Archive did not start with the saved owner default.");
         ownerOverride.IsChecked = false;
@@ -404,6 +405,13 @@ internal sealed partial class Launcher
             [new("bin/loader.dll", ModFileSnapshot.Read(original)?.Hash, "managed"u8.ToArray(), package.Provider)], [package]), token);
         var installed = _modTransactions.FindForGame(executable).Single();
         RefreshManagedGameStatus();
+        var ignored = Path.Combine(install, "ignored.exe");
+        File.WriteAllText(ignored, "ignored");
+        _library.IgnoredPaths.Add(ignored);
+        await ScanLibrary();
+        Require(_discoveries.Any(item => item.Path == renderExe), "Missing secondary executable before moving.");
+        Navigate(Page.Storage);
+        (await ArchiveOwnerToggle()).IsChecked = true;
         var moving = ManageInstalledMove(game);
         UpdateLayout();
         var moveGame = ActiveModDialog!;
@@ -418,6 +426,7 @@ internal sealed partial class Launcher
         UpdateLayout();
         var addLibrary = ActiveModDialog!;
         addLibrary.GetVisualDescendants().OfType<TextBox>().Single().Text = "Second drive";
+        Capture(Path.Combine(root, "add-game-library.png"));
         ArchiveSubmit(addLibrary, "Add library");
         await WaitFor(() => ActiveModDialog == moveGame && moveGame.GetVisualDescendants().OfType<Button>()
             .Any(button => AutomationProperties.GetHelpText(button) == "Current value Second drive"), "New library not selected.");
@@ -425,22 +434,42 @@ internal sealed partial class Launcher
             "The destination game library omitted available space.");
         Require(moveGame.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Installed"),
             "Move game did not show the current library nickname.");
+        if (OperatingSystem.IsWindows())
+        {
+            var owner = moveGame.GetVisualDescendants().OfType<ToggleSwitch>().Single(choice => AutomationProperties.GetName(choice) == MoveOwnerLabel);
+            Require(owner.IsChecked == true, "The move did not use the Storage ownership default.");
+            owner.IsChecked = false;
+            UpdateLayout();
+        }
         Capture(Path.Combine(root, "move-game.png"));
         ArchiveSubmit(moveGame, "Move");
         await moving;
         var movedPath = Path.Combine(other, "Fixture", "fixture.exe");
         Require(game.Path == movedPath && !Directory.Exists(install) && File.ReadAllBytes(movedPath).SequenceEqual(payload) &&
             _store.Load().Games.Single(entry => entry.Id == game.Id).Path == movedPath, "Game move did not preserve the installation.");
+        Require(_discoveries.Any(item => item.Path == Path.Combine(other, "Fixture", "bin", "render.exe")),
+            "Pending discoveries did not follow the game before the next scan.");
+        var movedIgnored = Path.Combine(other, "Fixture", "ignored.exe");
+        Require(_store.Load().Preferences.ArchiveUseCurrentOwner && _store.Load().IgnoredPaths.Contains(movedIgnored),
+            "Moving changed the owner preference or lost an ignored executable.");
+        var unrelated = Path.Combine(other, "fixture.exe");
+        File.WriteAllText(unrelated, "new");
+        await ScanLibrary();
+        Require(!_discoveries.Any(item => item.Path == movedPath || item.Path == movedIgnored || item.Path == executable) &&
+            _discoveries.Any(item => item.Path == unrelated), "Move discovery hid a new game or rediscovered a known executable.");
         var moved = _modTransactions.FindForGame(movedPath).Single();
         Require(game.IsModded && moved.Id == installed.Id && moved.Target.ExePath == Path.Combine(other, "Fixture", "bin", "render.exe") &&
             !_modTransactions.FindForGame(executable).Any(), "The move lost the managed renderer or left stale ownership.");
         await _modTransactions.InstallAsync(new(moved.Target,
             [new("bin/loader.dll", moved.Files.Single().DeployedHash, "updated"u8.ToArray(), package.Provider)],
             [package], ExistingInstallation: moved.Id, ReplacingPackage: package), token);
-        await MoveInstalledGame(game, Path.GetDirectoryName(movedPath)!, install, copy: true);
+        await MoveInstalledGame(game, Path.GetDirectoryName(movedPath)!, install, copy: true, useCurrentOwner: true);
         Require(game.Path == executable && File.ReadAllBytes(executable).SequenceEqual(payload) && !File.Exists(movedPath) &&
             _store.Load().Games.Single(item => item.Id == game.Id).Path == executable,
             "Staged installation move failed to verify and retire its source.");
+        await ScanLibrary();
+        Require(_library.IgnoredPaths.Contains(ignored) && !_discoveries.Any(item => item.Path == ignored || item.Path == executable),
+            "The staged copy did not preserve discovery exclusions.");
         var inspection = await _modTransactions.InspectAsync(installed.Id, token);
         Require(inspection.Installation?.Target.ExePath == renderExe && !inspection.BuildChanged &&
             inspection.Missing.Length == 0 && inspection.Changed.Length == 0 && File.ReadAllText(original) == "updated",
@@ -459,8 +488,8 @@ internal sealed partial class Launcher
             return setting!;
         }
 
-        static CheckBox ArchiveOwnerChoice(ModalDialog dialog) => dialog.Body.Children.OfType<CheckBox>()
-            .Single(choice => Equals(choice.Content, ArchiveOwnerLabel));
+        static ToggleSwitch ArchiveOwnerChoice(ModalDialog dialog) => dialog.GetVisualDescendants().OfType<ToggleSwitch>()
+            .Single(choice => AutomationProperties.GetName(choice) == ArchiveOwnerLabel);
 
         static Button ArchiveButton(Control surface, string name) => surface.GetVisualDescendants().OfType<Button>()
             .Single(button => AutomationProperties.GetName(button) == name);
@@ -481,7 +510,11 @@ internal sealed partial class Launcher
         var record = new GameArchiveRecord { File = destination, InstallRoot = install };
         var journal = new GameArchiveJournal(Guid.NewGuid(), game.Id, record, false, null, MoveSource: source);
         var move = GameArchiveTransaction.Begin(ArchiveProfile, journal, _modTransactions.GetArchiveInstallationPath);
-        await move.CopyMoveAsync(null, CancellationToken.None, _ => Task.CompletedTask);
+        long copied = 0;
+        long verified = 0;
+        await move.CopyMoveAsync(CancellationToken.None, _ => Task.CompletedTask,
+            count => copied += count, count => verified += count);
+        Require(copied == new FileInfo(source).Length && verified == copied, "Archive move byte counts were incomplete.");
         Require(File.Exists(source) && !File.Exists(destination) && move.Journal.MoveSha256 != null,
             "Move removed the source or published an uncommitted copy.");
         move.PublishMove();

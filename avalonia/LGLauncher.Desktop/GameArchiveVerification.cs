@@ -30,6 +30,11 @@ internal static class GameArchiveVerification
             "custom memory warning starts below the 4 GiB reserve");
         if (Environment.ProcessorCount > 2)
             await VerifySystemPoolGrowthAsync(token);
+        const FileAttributes pinned = (FileAttributes)524288;
+        Require(GameArchiveFileSystem.PortableAttributes(pinned) == FileAttributes.Normal &&
+            GameArchiveFileSystem.PortableAttributes(pinned | FileAttributes.Archive) == FileAttributes.Archive &&
+            GameArchiveFileSystem.PortableAttributes(pinned | FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint,
+            "pinned files omit only the local storage preference");
         var fixture = Directory.CreateDirectory(Path.Combine(root, "archive-codec"));
         if (OperatingSystem.IsWindows())
             await VerifyZoneIdentifierAsync(fixture.FullName, token);
@@ -498,6 +503,15 @@ internal static class GameArchiveVerification
             }
 
             await GameArchive.ValidateSourceAsync(source.FullName, token, allowGameOwnerReplacement: true);
+            var copied = Path.Combine(fixture, "acl-owner-move");
+            GameArchiveFiles.CopyDirectory(source.FullName, copied, token, allowGameOwnerReplacement: true);
+            var copy = new FileInfo(Path.Combine(copied, "child", "game.exe"));
+            Require(GameArchiveAccessControl.HasReproducibleOwner(copy.FullName, directory: false) &&
+                copy.GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(AccessControlSections.Access) == expectedAccess &&
+                await GameArchiveFiles.SnapshotAsync(copied, token) ==
+                await GameArchiveFiles.SnapshotAsync(source.FullName, token, allowGameOwnerReplacement: true),
+                "verified game copy preserves permissions under the current Windows owner");
+
             var archive = Path.Combine(fixture, "acl-owner.tar.zst");
             var result = await GameArchive.CreateAsync(source.FullName, @"child\game.exe", archive, ArchiveAlgorithm.ZStandard,
                 ArchiveEffort.Fast, null, null, token, allowGameOwnerReplacement: true);

@@ -22,6 +22,7 @@ internal sealed partial class Launcher
     private sealed class FooterOperation(string title, string target, Action cancel)
     {
         internal Guid Id { get; } = Guid.NewGuid();
+        internal object? RowKey { get; init; }
         internal string Title { get; } = title;
         internal string Target { get; } = target;
         internal string? TargetLabel { get; init; }
@@ -109,12 +110,12 @@ internal sealed partial class Launcher
 
     private FooterOperation BeginFooterOperation(string title, string target, string stage, Action cancel,
         bool pausedForGameplay = false, bool openFlyout = true, bool showEstimate = true, string? targetLabel = null,
-        bool queuedForArchive = false)
+        bool queuedForArchive = false, object? rowKey = null)
     {
         var operation = new FooterOperation(title, target, cancel)
         {
             Stage = stage, IsPaused = pausedForGameplay, ShowEstimate = showEstimate, TargetLabel = targetLabel,
-            QueuedForArchive = queuedForArchive
+            QueuedForArchive = queuedForArchive, RowKey = rowKey
         };
         if (pausedForGameplay || queuedForArchive) operation.Elapsed.Stop();
         _footerOperations.Insert(0, operation);
@@ -150,7 +151,7 @@ internal sealed partial class Launcher
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
         return _libraryScanOperation = BeginFooterOperation("Library scan", folder, "Looking for game executables…",
             CancelLibraryScan, pausedForGameplay: paused, openFlyout: false, showEstimate: false,
-            targetLabel: String.IsNullOrEmpty(name) ? folder : name);
+            targetLabel: String.IsNullOrEmpty(name) ? folder : name, rowKey: nameof(_libraryScanOperation));
     }
 
     private void FinishFooterOperation(FooterOperation operation, string status, bool succeeded = false)
@@ -229,7 +230,9 @@ internal sealed partial class Launcher
             title.VerticalAlignment = VerticalAlignment.Center;
             var stage = Label("", muted: true);
             var estimate = Label("", muted: true);
-            var progress = new ProgressBar { Minimum = 0, Maximum = 100, Classes = { "lg-progress" } };
+            // Keep flyout rows styled even while they move between popup visual trees.
+            var progress = new ProgressBar { Height = 6, CornerRadius = new CornerRadius(3), Classes = { "lg-progress" } };
+            progress.Bind(ProgressBar.ForegroundProperty, this.GetResourceObservable("LG.Accent"));
             progress.Bind(ProgressBar.BackgroundProperty, this.GetResourceObservable("LG.Line"));
             AutomationProperties.SetName(progress, operation.Title + " progress");
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { pause, cancel } };
@@ -239,7 +242,7 @@ internal sealed partial class Launcher
             Grid.SetColumn(title, 1);
             Grid.SetColumn(actions, 2);
             var row = new StackPanel { Spacing = 5, Children = { top, stage, progress, estimate } };
-            var box = new Border { Tag = operation, Padding = new Thickness(10, 6), Child = row, BorderThickness = new Thickness(1) };
+            var box = new Border { Tag = operation.RowKey ?? operation, Padding = new Thickness(10, 6), Child = row, BorderThickness = new Thickness(1) };
             box.Bind(Border.BorderBrushProperty, this.GetResourceObservable("LG.Line"));
             box.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("LG.ControlRadius"));
             list.Children.Add(box);
@@ -266,7 +269,7 @@ internal sealed partial class Launcher
         handle.Content = new SymbolIcon { Data = LucideIconCatalog.Find("grip-vertical")?.Geometry, Width = 16, Height = 16 };
         handle.Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
         handle.IsEnabled = _archiveQueue.Count > 1;
-        AutomationProperties.SetName(handle, $"Reorder archive for {operation.Target}");
+        AutomationProperties.SetName(handle, $"Reorder operation for {operation.Target}");
         AutomationProperties.SetAutomationId(handle, $"archive-queue-handle-{operation.Id:N}");
         const string instructions = "Drag to reorder. Use Up or Down when focused.";
         AutomationProperties.SetHelpText(handle, instructions);
@@ -401,6 +404,30 @@ internal sealed partial class Launcher
                 if (index != source) ((TranslateTransform)rows[index].RenderTransform!).Y = step * gap;
             }
         }
+    }
+
+    private Action<int> MovePass(FooterOperation operation, string stage, long total, int pass, int passes,
+        CancellationToken token)
+    {
+        // Each pass reads the same payload. Reserve the final percent for publication and cleanup.
+        long processed = 0;
+        var throttle = new Stopwatch();
+        return count =>
+        {
+            processed += count;
+            if (processed < total && throttle.IsRunning && throttle.ElapsedMilliseconds < 125) return;
+            throttle.Restart();
+            var bytes = processed;
+            var fraction = Math.Min(1, bytes / (double)Math.Max(1, total));
+            var percent = 99 * (pass + fraction) / passes;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (operation.Finished || token.IsCancellationRequested || operation.Progress >= percent) return;
+                operation.Progress = percent;
+                operation.Stage = $"{stage} · {FormatWebTransferSize(bytes)} of {FormatWebTransferSize(total)}";
+                UpdateOperationRow(operation);
+            });
+        };
     }
 
     private void UpdateOperationRow(FooterOperation operation)
