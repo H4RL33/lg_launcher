@@ -875,7 +875,7 @@ internal sealed partial class Launcher
             if (edit != null) edit.IsEnabled = !ArchiveOwnsGame(game);
             refresh.IsEnabled = game.SteamId > 0 && _playing.Count == 0 && !_steamRefreshes.Contains(game.SteamId);
             archive.IsEnabled = CanRequestGameArchive(game);
-            if (move != null) move.IsEnabled = ArchiveAvailable(game) && !IsGameArchiveQueued(game);
+            if (move != null) move.IsEnabled = CanQueueStorageJob(game);
         }
     }
 

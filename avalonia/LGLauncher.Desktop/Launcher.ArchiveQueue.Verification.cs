@@ -16,6 +16,7 @@ internal sealed partial class Launcher
         var canceled = Create("Canceled archive");
         var changed = Create("Changed archive");
         var games = new[] { first, second, priority, canceled, changed };
+        var libraries = _library.Libraries.ToList();
         var jobs = new List<Task>();
         var started = new List<string>();
         var size = (Width, Height);
@@ -114,6 +115,42 @@ internal sealed partial class Launcher
                 first.Archive != null && priority.Archive != null && second.Archive != null &&
                 canceled.Archive == null && changed.Archive == null && changedOperation.Finished,
                 "Archive queue did not honor priority, cancellation, and revalidation.");
+
+            var installed = Directory.CreateDirectory(Path.Combine(root, "moved-games")).FullName;
+            var cold = Directory.CreateDirectory(Path.Combine(root, "moved-archives")).FullName;
+            _library.SetLibraries([new(directory), new(installed), new(cold, IsArchive: true)]);
+            var source = GameMoveRoot(canceled);
+            var original = first.Archive!;
+            _webFileOperationsActive++;
+            try
+            {
+                jobs.Add(EnqueueInstalledMove(canceled, source, new(installed, false)));
+                jobs.Add(EnqueueArchiveMove(first, original, cold));
+                jobs.Add(EnqueueArchiveMove(second, second.Archive!, cold));
+                Require(_archiveQueue.Count == 3 && !CanQueueStorageJob(canceled) && !CanQueueStorageJob(first),
+                    "Moves did not share the queue or allowed duplicate requests.");
+                CancelQueuedArchive(second);
+                Require(File.Exists(second.Archive!.File) && MoveQueuedArchive(_archiveQueue[1].Operation, 0),
+                    "Canceling or reordering moves failed.");
+                await Task.Delay(300);
+                UpdateLayout();
+                Capture(Path.Combine(root, "queued-moves.png"));
+                jobs.Add(EnqueueArchiveMove(priority, priority.Archive!, cold));
+                MoveQueuedArchive(_archiveQueue[2].Operation, 0);
+                File.WriteAllText(Path.Combine(cold, Path.GetFileName(priority.Archive!.File)), "occupied");
+            }
+            finally
+            {
+                _webFileOperationsActive--;
+            }
+            PumpArchiveQueue();
+            await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(15));
+            Require(File.Exists(priority.Archive!.File) &&
+                File.ReadAllText(Path.Combine(cold, Path.GetFileName(priority.Archive.File))) == "occupied",
+                "A queued move overwrote an occupied destination or lost its source.");
+            Require(Path.GetDirectoryName(first.Archive!.File) == cold && File.Exists(first.Archive.File) &&
+                !File.Exists(original.File) && GameArchiveFiles.Contains(installed, canceled.Path) &&
+                File.Exists(canceled.Path) && !Directory.Exists(source), "Queued archive and game moves did not finish.");
         }
         finally
         {
@@ -124,6 +161,7 @@ internal sealed partial class Launcher
             _library.Preferences.PauseArchivesDuringGameplay = pause;
             ApplyGameplayArchivePreference();
             await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(15));
+            _library.SetLibraries(libraries);
             foreach (var game in games) _library.Games.Remove(game);
             Save();
             (Width, Height) = size;

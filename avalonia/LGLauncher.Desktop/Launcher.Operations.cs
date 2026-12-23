@@ -266,7 +266,7 @@ internal sealed partial class Launcher
         handle.Content = new SymbolIcon { Data = LucideIconCatalog.Find("grip-vertical")?.Geometry, Width = 16, Height = 16 };
         handle.Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
         handle.IsEnabled = _archiveQueue.Count > 1;
-        AutomationProperties.SetName(handle, $"Reorder archive for {operation.Target}");
+        AutomationProperties.SetName(handle, $"Reorder operation for {operation.Target}");
         AutomationProperties.SetAutomationId(handle, $"archive-queue-handle-{operation.Id:N}");
         const string instructions = "Drag to reorder. Use Up or Down when focused.";
         AutomationProperties.SetHelpText(handle, instructions);

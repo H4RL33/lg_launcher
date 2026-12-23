@@ -94,7 +94,7 @@ Archives preserve Windows download markers (Mark of the Web). Restoring a marked
 The sidebar groups archived titles under **Archived**, below **Collections**, and shows their icons in grayscale.
 Use **Settings → Library → Game Tiles → Show archive indicator** to control the archive badge on game cards.
 
-Request Archive on more games while an archive is running to add them to **Operations**. Drag the handles to preview a new order and release to apply it. Press Escape to cancel or use Up and Down on a focused handle. The list resizes as new operations slide in and completed results slide out. Reduce Motion makes these changes immediate.
+Choose **Archive**, **Move game** or **Move archive** on another title while a job runs to add it to **Operations**. Jobs run one at a time. You can cancel waiting jobs, and closing the launcher clears the queue. Drag the handles to preview a new order and release to apply it. Press Escape to cancel or use Up and Down on a focused handle. The list resizes as new operations slide in and completed results slide out. Reduce Motion makes these changes immediate.
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
 
