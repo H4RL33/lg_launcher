@@ -933,8 +933,8 @@ internal sealed partial class Launcher
             {
                 var dialog = new ModalDialog("Open Magnet link", 453);
                 dialog.Body.Children.Add(Label("Add this Magnet link to Downloads? BitTorrent shares pieces with other peers while downloading.", muted: true));
-                var alwaysOpen = new CheckBox { Content = "Always open", IsChecked = false };
-                dialog.Body.Children.Add(alwaysOpen);
+                var alwaysOpen = DialogToggle("Always open", out var alwaysOpenRow);
+                dialog.Body.Children.Add(alwaysOpenRow);
                 _ = DialogActions(dialog, "Add download", () => dialog.Close(true), defaultAction: false);
                 if (!await ShowModal(dialog) || _closed) return;
 

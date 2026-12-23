@@ -649,6 +649,14 @@ internal sealed partial class Launcher
         list.Children.Add(row);
     }
 
+    private static ToggleSwitch DialogToggle(string title, out Control row)
+    {
+        var toggle = CompactToggle();
+        AutomationProperties.SetName(toggle, title);
+        row = PreferenceRow(title, toggle);
+        return toggle;
+    }
+
     private static ToggleSwitch CompactToggle(bool isChecked = false) => new()
     {
         Classes = { "lg-compact" },

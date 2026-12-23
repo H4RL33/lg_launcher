@@ -106,8 +106,9 @@ internal sealed partial class Launcher
             SubmitWebAddress();
             Require(DialogHost.HasModal && _webNativeHost?.IsVisible == false, "The Magnet link did not open a native launcher confirmation.");
             var magnetDialog = DialogHost.Children.OfType<ModalDialog>().Single();
-            var alwaysOpen = magnetDialog.Body.Children.OfType<CheckBox>()
-                .SingleOrDefault(check => Equals(check.Content, "Always open"));
+            UpdateLayout();
+            var alwaysOpen = magnetDialog.GetVisualDescendants().OfType<ToggleSwitch>()
+                .SingleOrDefault(check => AutomationProperties.GetName(check) == "Always open");
             Require(alwaysOpen?.IsChecked == false, "The Magnet confirmation did not offer an unchecked Always open option.");
             Capture(Path.Combine(directory, "web-magnet-confirmation.png"));
             alwaysOpen!.IsChecked = true;
@@ -1237,7 +1238,7 @@ internal sealed partial class Launcher
         await ClickMagnetLink(browser);
         await WaitFor(() => DialogHost.HasModal, "The Magnet link did not prompt before Always open was enabled.");
         var dialog = DialogHost.Children.OfType<ModalDialog>().Single();
-        dialog.Body.Children.OfType<CheckBox>().Single().IsChecked = true;
+        dialog.Body.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked = true;
         dialog.Footer.Children.OfType<Button>().Single(button => Equals(button.Content, "Add download"))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var destination = Directory.CreateDirectory(Path.Combine(WebDataDirectory, "Magnet fixture folder")).FullName;

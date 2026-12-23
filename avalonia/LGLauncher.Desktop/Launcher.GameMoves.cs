@@ -23,8 +23,8 @@ internal sealed partial class Launcher
         {
             var executable = game.Path;
             var source = GameMoveRoot(game);
-            var folder = await ChooseMoveLibrary(game, source, archive: false);
-            if (folder == null || !CanMove() || game.Path != executable || GameMoveRoot(game) != source) return;
+            var choice = await ChooseMoveLibrary(game, source, archive: false);
+            if (choice is not { Folder: var folder } || !CanMove() || game.Path != executable || GameMoveRoot(game) != source) return;
             var target = Path.Combine(folder, Path.GetFileName(source));
             if (!_library.GameFolders.Any(path => SameDirectory(path, folder)) || !Directory.Exists(folder) ||
                 GameArchiveFiles.Overlaps(source, target) || GameArchiveFiles.Overlaps(target, ArchiveProfile) ||
@@ -32,7 +32,7 @@ internal sealed partial class Launcher
                 throw new IOException("Choose another available game library outside the game folder.");
             GameArchiveFiles.CheckAncestors(folder);
             if (Path.Exists(target)) throw new IOException("The destination already contains a file or folder with that name.");
-            await MoveInstalledGame(game, source, target, copy: !ProfileStorage.SameVolume(source, folder));
+            await MoveInstalledGame(game, source, target, copy: !ProfileStorage.SameVolume(source, folder), useCurrentOwner: choice.UseCurrentOwner);
         }
         catch (Exception error) when (IsArchiveError(error) || ModTransactions.ModFailure(error))
         {
@@ -43,7 +43,7 @@ internal sealed partial class Launcher
             ArchiveAvailable(game) && _library.Games.Contains(game);
     }
 
-    private async Task MoveInstalledGame(Game game, string source, string target, bool copy)
+    private async Task MoveInstalledGame(Game game, string source, string target, bool copy, bool useCurrentOwner = false)
     {
         var executable = game.Path;
         var destination = Path.Combine(target, Path.GetRelativePath(source, executable));
@@ -86,7 +86,7 @@ internal sealed partial class Launcher
                     Directory.Move(source, retired);
                     try
                     {
-                        if (await GameArchiveFiles.SnapshotAsync(retired, CancellationToken.None) != digest)
+                        if (await GameArchiveFiles.SnapshotAsync(retired, CancellationToken.None, allowGameOwnerReplacement: useCurrentOwner) != digest)
                             throw new IOException("The source changed. Both copies have been kept.");
                     }
                     catch
@@ -125,9 +125,9 @@ internal sealed partial class Launcher
                         digest = await Task.Run(async () =>
                         {
                             RequireMoveSpace(ProfileStorage.AvailableBytes(Path.GetDirectoryName(target)!), InstallationBytes(source, token));
-                            GameArchiveFiles.CopyDirectory(source, stage, token);
+                            GameArchiveFiles.CopyDirectory(source, stage, token, allowGameOwnerReplacement: useCurrentOwner);
                             var fingerprint = await GameArchiveFiles.SnapshotAsync(stage, token);
-                            if (fingerprint != await GameArchiveFiles.SnapshotAsync(source, token))
+                            if (fingerprint != await GameArchiveFiles.SnapshotAsync(source, token, allowGameOwnerReplacement: useCurrentOwner))
                                 throw new IOException("The game changed or its copy could not be verified.");
                             return fingerprint;
                         }, token);
@@ -146,6 +146,12 @@ internal sealed partial class Launcher
                 operation.CanCancel = false;
                 published = true;
             }
+        }
+        catch (GameOwnerException error)
+        {
+            var message = $"The game cannot keep the Windows owner at {error.SourcePath}. Reopen Move game and enable '{MoveOwnerLabel}'.";
+            FinishFooterOperation(operation, message);
+            throw new IOException(message, error);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

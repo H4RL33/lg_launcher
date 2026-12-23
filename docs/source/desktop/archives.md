@@ -28,7 +28,7 @@ Framed archives run compression and decompression in temporary worker processes.
 
 The Move game action resolves the installation as the first folder inside its most specific registered game library. The shared [destination picker](#avalonialglauncherdesktoplauncherarchivescs) excludes that library. Movement requires a dedicated installation without shared games, pending setup, active sessions or transfers. Packaged Windows apps remain managed by Windows.
 
-The launcher uses a directory rename on one volume and a staged copy with [snapshot verification](#avalonialglauncherdesktopgamearchivefilescs) between drives. It keeps the relative executable path, updates both profile copies and refreshes discovery, Storage and game views. Cross-volume copies check for space before staging. Same-volume renames do not allocate a second installation. The [mod transaction service](mods.md#avalonialglauncherdesktopmodsmodtransactionsarchivescs) updates managed ownership before the library save and restores it if that save fails. Cross-volume cleanup checks the saved destination and moves the old folder aside for a final snapshot check before deleting that retired copy. [Move source](../../../avalonia/LGLauncher.Desktop/Launcher.GameMoves.cs)
+The launcher uses a directory rename on one volume and a staged copy with [snapshot verification](#avalonialglauncherdesktopgamearchivefilescs) between drives. It keeps the relative executable path, updates both profile copies and refreshes discovery, Storage and game views. Cross-volume copies check for space before staging. On Windows, Move game offers a per-copy owner toggle, initially off. It permits a different owner on the source and retired folder while verifying permissions and the destination under the current account. A rename keeps the existing owner. The Archive dialog uses the same toggle style for restore ownership and mod removal. Same-volume renames do not allocate a second installation. The [mod transaction service](mods.md#avalonialglauncherdesktopmodsmodtransactionsarchivescs) updates managed ownership before the library save and restores it if that save fails. Cross-volume cleanup checks the saved destination and moves the old folder aside for a final snapshot check before deleting that retired copy. [Move source](../../../avalonia/LGLauncher.Desktop/Launcher.GameMoves.cs)
 
 ## `avalonia/LGLauncher.Desktop/GameArchiveFiles.cs`
 
@@ -48,7 +48,7 @@ The Archives-only desktop fixture checks filtered game and archive selectors, ne
 
 [Desktop archive fixture](../../../avalonia/LGLauncher.Desktop/Launcher.Archives.Verification.cs) · [Build and test guide](../build-and-tests.md)
 
-The fixture also verifies that Storage saves the ownership default, an individual archive can override it, and changing it leaves existing archives governed by their recorded choice.
+The fixture checks that Move game starts with owner replacement off and exercises an opted-in staged copy. It also verifies that Storage saves the ownership default, an individual archive can override it, and changing it leaves existing archives governed by their recorded choice.
 
 On Windows, the fixture archives an executable carrying a Windows download marker and checks its exact bytes after Restore from Storage.
 

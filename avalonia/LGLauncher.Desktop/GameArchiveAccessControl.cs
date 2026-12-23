@@ -4,6 +4,13 @@ using System.Security.Principal;
 
 namespace LGLauncher;
 
+internal sealed class GameOwnerException(string path) : IOException(
+    $"The archive cannot preserve the Windows owner at {path}. " +
+    "For files in the selected game folder, reopen Archive and enable 'Use my Windows account as owner on restore' to continue.")
+{
+    internal string SourcePath { get; } = path;
+}
+
 internal static class GameArchiveAccessControl
 {
     private const int MaximumDescriptorBytes = 16 * 1024;
@@ -103,8 +110,7 @@ internal static class GameArchiveAccessControl
         bool allowGameOwnerReplacement)
     {
         if (!allowGameOwnerReplacement && !MatchesOwner(security, identity))
-            throw new IOException($"The archive cannot preserve the Windows owner at {path}. " +
-                "For files in the selected game folder, reopen Archive and enable 'Use my Windows account as owner on restore' to continue.");
+            throw new GameOwnerException(path);
     }
 
     [SupportedOSPlatform("windows")]
