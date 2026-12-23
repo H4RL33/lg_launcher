@@ -102,7 +102,7 @@ internal sealed partial class Launcher
         var memory = BuildArchiveMemoryPicker("Default compression memory budget", DefaultArchiveMemoryMiB,
             selected => SavePreference(prefs.ArchiveMemoryMiB, selected, value => prefs.ArchiveMemoryMiB = value, null));
         var owner = PreferenceToggle(ArchiveOwnerLabel,
-            "Set the default for new archives. You can change it for each game.",
+            "Set the default for new archives and game copies between drives. You can change it for each job.",
             prefs.ArchiveUseCurrentOwner, value => prefs.ArchiveUseCurrentOwner = value);
         owner.IsVisible = OperatingSystem.IsWindows();
         return Section("Game archives", new StackPanel
@@ -382,6 +382,7 @@ internal sealed partial class Launcher
         warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("LG.Error"));
         string? selected = null;
         var owner = DialogToggle(MoveOwnerLabel, out var ownerRow);
+        owner.IsChecked = !archive && OperatingSystem.IsWindows() && _library.Preferences.ArchiveUseCurrentOwner;
         var move = DialogActions(dialog, "Move", null, defaultAction: false);
         var picker = LibraryDestination(archive, current, null, path =>
         {
@@ -469,13 +470,6 @@ internal sealed partial class Launcher
         var token = cancellation.Token;
         BeginQueuedMove(operation, cancellation.Cancel, "Copying the archive…");
         var pause = AttachArchivePause(operation, pauseForGameplay: false);
-        var progress = new Progress<int>(value =>
-        {
-            if (operation.Finished || !operation.CanCancel) return;
-            operation.Progress = value;
-            if (value >= 80) operation.Stage = "Verifying the archive copy…";
-            UpdateOperationRow(operation);
-        });
         GameArchiveTransaction? transaction = null;
         var committed = false;
         var backupUpdated = false;
@@ -486,16 +480,18 @@ internal sealed partial class Launcher
             var move = transaction;
             await Task.Run(async () =>
             {
-                RequireMoveSpace(ProfileStorage.AvailableBytes(Path.GetDirectoryName(destination.File)!),
-                    new FileInfo(original.File).Length);
-                await move.CopyMoveAsync(progress, token, pause.CheckpointAsync);
+                var size = new FileInfo(original.File).Length;
+                RequireMoveSpace(ProfileStorage.AvailableBytes(Path.GetDirectoryName(destination.File)!), size);
+                await move.CopyMoveAsync(token, pause.CheckpointAsync,
+                    MovePass(operation, "Copying archive", size, 0, 2, token),
+                    MovePass(operation, "Verifying archive", size, 1, 2, token));
             }, token);
             await pause.CheckpointAsync(token);
             token.ThrowIfCancellationRequested();
             if (!_library.Games.Contains(game) || game.Archive != original)
                 throw new IOException("The game archive changed while it was being copied.");
             operation.CanCancel = false;
-            operation.Progress = null;
+            operation.Progress = 99;
             operation.Stage = "Saving the archive location…";
             UpdateOperationRow(operation);
             await Task.Run(move.PublishMove);

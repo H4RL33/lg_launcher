@@ -593,9 +593,18 @@ internal static class GameArchive
         }
         var attributes = entry.Attributes & ~FileAttributes.Directory;
         File.SetAttributes(path, attributes == 0 ? FileAttributes.Normal : attributes);
-        if (File.GetCreationTimeUtc(path) != created || File.GetLastWriteTimeUtc(path) != modified ||
-            File.GetLastAccessTimeUtc(path) != accessed || GameArchiveFileSystem.PortableAttributes(File.GetAttributes(path)) != entry.Attributes)
+        FileSystemInfo restored = entry.Directory ? new DirectoryInfo(path) : new FileInfo(path);
+        if (entry.Directory && restored.LastAccessTimeUtc != accessed)
+        {
+            // A watcher can enumerate a freshly created directory between metadata writes.
+            Directory.SetLastAccessTimeUtc(path, accessed);
+            restored.Refresh();
+        }
+        if (restored.CreationTimeUtc != created || restored.LastWriteTimeUtc != modified ||
+            GameArchiveFileSystem.PortableAttributes(restored.Attributes) != entry.Attributes)
             throw new IOException($"The destination could not preserve the archived timestamps or attributes: {path}");
+        if (restored.LastAccessTimeUtc != accessed)
+            throw new IOException($"The destination could not preserve the archived access time: {path}");
     }
 
     private static PaxTarEntry MakeTarEntry(string name, bool directory, DateTime modified, Stream? stream)

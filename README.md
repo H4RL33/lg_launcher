@@ -85,7 +85,7 @@ With **Use system memory**, a running archive can add compression workers as mor
 
 Framed archive verification and restore use short-lived decoder processes so their memory is released when the operation finishes.
 
-On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. You can adjust the choice for each game.
+On Windows, enable **Use my Windows account as owner on restore** in **Settings → Storage → Game archives** to preselect it for new archives. The same preference sets the initial choice for game copies between drives. You can override it for each job.
 
 Use **Restore** from the game or the **Archived games** section in Storage to return it to its original folder. The section shows both sizes and offers a **Move archive** button for choosing a new destination.
 
@@ -94,7 +94,7 @@ Archives preserve Windows download markers (Mark of the Web). Restoring a marked
 The sidebar groups archived titles under **Archived**, below **Collections**, and shows their icons in grayscale.
 Use **Settings → Library → Game Tiles → Show archive indicator** to control the archive badge on game cards.
 
-Choose **Archive**, **Move game** or **Move archive** on another title while a job runs to add it to **Operations**. Jobs run one at a time. You can cancel waiting jobs, and closing the launcher clears the queue. Drag the handles to preview a new order and release to apply it. Press Escape to cancel or use Up and Down on a focused handle. The list resizes as new operations slide in and completed results slide out. Reduce Motion makes these changes immediate.
+Choose **Archive**, **Move game** or **Move archive** on another title while a job runs to add it to **Operations**. Jobs run one at a time. Copies show the current stage, bytes processed in that stage, overall progress and an estimated time remaining. Library scans wait for game moves to finish. Ignored executables and items already awaiting review follow the installation to its new folder. You can cancel waiting jobs, and closing the launcher clears the queue. Drag the handles to preview a new order and release to apply it. Press Escape to cancel or use Up and Down on a focused handle. The list resizes as new operations slide in and completed results slide out. Reduce Motion makes these changes immediate.
 
 Turn on **Pause archives during gameplay** in Storage to suspend archive and restore work while a launcher-tracked game is running. Jobs save their progress to disk and release their codec before waiting. Operations shows when a job is paused.
 

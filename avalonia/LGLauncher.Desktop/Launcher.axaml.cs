@@ -869,6 +869,8 @@ internal sealed partial class Launcher : Window
 
     private async Task ScanLibrary()
     {
+        // A move always rescans after committing or rolling back both paths.
+        if (_movingInstallation) return;
         var folders = _library.GameFolders.ToArray();
         if (folders.Length == 0 || _closed) return;
         var folder = folders.Length == 1 ? folders[0] : $"{folders.Length} game libraries";

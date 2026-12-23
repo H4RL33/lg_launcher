@@ -27,7 +27,8 @@ internal static class GameArchiveFiles
     }
 
     internal static void CopyDirectory(string source, string destination, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false,
+        Action<int>? reportBytes = null)
     {
         if (Directory.Exists(destination) || File.Exists(destination))
             throw new IOException("The staging directory already exists.");
@@ -64,8 +65,8 @@ internal static class GameArchiveFiles
                     var fileZone = GameArchiveFileSystem.ReadZoneIdentifier(item.FullName);
                     using var input = File.OpenRead(item.FullName);
                     using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    if (checkpoint == null) input.CopyToAsync(output, token).GetAwaiter().GetResult();
-                    else ProcessFileChunksAsync(input, output.WriteAsync, checkpoint, token).GetAwaiter().GetResult();
+                    if (checkpoint == null && reportBytes == null) input.CopyToAsync(output, token).GetAwaiter().GetResult();
+                    else ProcessFileChunksAsync(input, output.WriteAsync, checkpoint, token, reportBytes).GetAwaiter().GetResult();
                     output.Dispose();
                     if (fileZone != null)
                         GameArchiveFileSystem.RestoreZoneIdentifier(path, fileZone);
@@ -91,7 +92,8 @@ internal static class GameArchiveFiles
     }
 
     internal static async Task<string> SnapshotAsync(string root, CancellationToken token,
-        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false)
+        Func<CancellationToken, Task>? checkpoint = null, bool allowGameOwnerReplacement = false,
+        Action<int>? reportBytes = null)
     {
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var windowsPaths = OperatingSystem.IsWindows() ? new List<string>() : null;
@@ -133,7 +135,7 @@ internal static class GameArchiveFiles
                 {
                     AppendInfo(item);
                     using var input = File.OpenRead(item.FullName);
-                    if (checkpoint == null)
+                    if (checkpoint == null && reportBytes == null)
                     {
                         fingerprint.AppendData(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
                     }
@@ -144,7 +146,7 @@ internal static class GameArchiveFiles
                         {
                             fileHash.AppendData(chunk.Span);
                             return ValueTask.CompletedTask;
-                        }, checkpoint, token).ConfigureAwait(false);
+                        }, checkpoint, token, reportBytes).ConfigureAwait(false);
                         fingerprint.AppendData(fileHash.GetHashAndReset());
                     }
                 }
@@ -166,7 +168,7 @@ internal static class GameArchiveFiles
     }
 
     private static async Task ProcessFileChunksAsync(Stream input, Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> process,
-        Func<CancellationToken, Task> checkpoint, CancellationToken token)
+        Func<CancellationToken, Task>? checkpoint, CancellationToken token, Action<int>? reportBytes)
     {
         const int bufferSize = 128 * 1024;
         var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
@@ -174,10 +176,11 @@ internal static class GameArchiveFiles
         {
             while (true)
             {
-                await checkpoint(token).ConfigureAwait(false);
+                if (checkpoint != null) await checkpoint(token).ConfigureAwait(false);
                 var read = await input.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
                 if (read == 0) return;
                 await process(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                reportBytes?.Invoke(read);
             }
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
