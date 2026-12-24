@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 9,
-  "revision": "dd007b1d6b8149804042036e0fff4b6272f74495",
+  "version": 10,
+  "revision": "6205694be2dcc7f721844a677f6d6018cf296e77",
   "entries": [
     {"title":"007 First Light","steamId":0,"status":"Notes","page":"007-First-Light","inputs":"DLSS, FSR3.1/4","note":"FSR3.1 inputs are now supported with PT update, check compat entry for more info"},
     {"title":"1666: Amsterdam","steamId":0,"status":"Notes","page":"","inputs":"DLSS, FSR3.1/4, XeSS","note":"Using FSR4 through XeSS or DLSS inputs requires enabling Non-Linear Color Space to avoid black screens and flickering."},
@@ -723,6 +723,7 @@
     {"title":"WUCHANG: Fallen Feathers","steamId":0,"status":"Reported","page":"WUCHANG-Fallen-Feathers","inputs":"DLSS, FSR3.1","note":""},
     {"title":"Wuthering Waves","steamId":0,"status":"Notes","page":"Wuthering-Waves","inputs":"DLSS, FSR3.1","note":"Online game, use at your own risk! Works with dxgi.dll or winmm.dll in latest game update, launch game from Client-Win64-Shipping.exe."},
     {"title":"Xuan-Yuan Sword VII","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Use DX12 mode"},
+    {"title":"Yakuza Kiwami 2","steamId":0,"status":"Reported","page":"","inputs":"DLSS, FSR3.1, XeSS","note":""},
     {"title":"Yet Another Zombie Survivors","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Set Dxgi=false as spoofing isn't required for DLSS inputs. DX12 can be forced via launch option force-d3d12. Game has a fake FSR3.1 toggle that is also DLSS."},
     {"title":"Yooka-Replaylee","steamId":0,"status":"Notes","page":"","inputs":"DLSS","note":"Unity game - FSR2 inputs are not supported"},
     {"title":"Zenless Zone Zero","steamId":0,"status":"Notes","page":"Zenless-Zone-Zero","inputs":"DLSS, FSR3.1","note":"Online game, use at your own risk! Click on the game's name for the detailed entry."},
