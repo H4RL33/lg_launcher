@@ -30,7 +30,7 @@
     <Reference Include="Microsoft.Web.WebView2.Core"
                HintPath="$(PkgMicrosoft_Web_WebView2)/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.Core.dll" />
     <PackageReference Include="MonoTorrent" Version="3.0.2" />
-    <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
